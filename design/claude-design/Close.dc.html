@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>อัปเดตและปิดเหตุขัดข้อง</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#1D4E89}a:hover{color:#123A6B}
+.lab{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px}
+.inp{font:inherit;font-weight:400;color:#14202E;padding:10px 12px;min-height:44px;box-sizing:border-box;border:1px solid #98A2B3;border-radius:8px;background:#FFFFFF}
+</style>
+</helmet>
+<div style="min-height: 100vh; font-family: 'IBM Plex Sans Thai', system-ui, sans-serif; color: #14202E; font-size: 15px; line-height: 1.5">
+  <header style="background: #1D3557; color: #FFFFFF; padding: 12px 32px; display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center">
+    <div style="display: flex; flex-direction: column; flex: 1 1 280px">
+      <span style="font-weight: 700; font-size: 17px">ระบบเครื่องกั้นถนน</span>
+      <span style="font-size: 13px; color: #C9D6E8">ฝ่ายการอาณัติสัญญาณและโทรคมนาคม</span>
+    </div>
+    <nav aria-label="เมนูหลัก" style="display: flex; flex-wrap: wrap; gap: 4px">
+      <a href="Main.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">ภาพรวมทั้งประเทศ</a>
+      <a href="Khaeng.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">หน้าแขวง</a>
+      <a href="Report.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">แจ้งเหตุขัดข้อง</a>
+      <a href="Close.dc.html" aria-current="page" style="color: #FFFFFF; background: rgba(255,255,255,0.14); padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 600">งานค้าง <span style="background: #D92D20; color: #FFFFFF; border-radius: 999px; padding: 0 8px; font-size: 13px">{{openCount}}</span></a>
+    </nav>
+    <div style="font-size: 13px; background: rgba(255,255,255,0.1); padding: 8px 12px; border-radius: 8px">STLx07 · สสญ.ขอ. · แก้ไขได้</div>
+  </header>
+
+  <main style="max-width: 1320px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between">
+      <div>
+        <h1 style="margin: 0; font-size: 28px; font-weight: 700">อัปเดตและปิดเหตุขัดข้อง</h1>
+        <p style="margin: 4px 0 0; color: #55606E">เหตุขัดข้องที่ยังไม่ยกเลิกของแขวงขอนแก่น · เลือกรายการ แล้วบันทึกความคืบหน้าหรือปิดงาน</p>
+      </div>
+      <nav aria-label="ประเภทงาน" style="display: flex; gap: 4px; background: #E6EAF0; padding: 4px; border-radius: 10px">
+        <a href="Report.dc.html" style="padding: 10px 16px; min-height: 44px; box-sizing: border-box; border-radius: 8px; text-decoration: none; color: #344054; font-weight: 600; display: inline-flex; align-items: center">แจ้งเหตุใหม่</a>
+        <a href="Close.dc.html" aria-current="page" style="padding: 10px 16px; min-height: 44px; box-sizing: border-box; border-radius: 8px; text-decoration: none; color: #14202E; background: #FFFFFF; font-weight: 700; display: inline-flex; align-items: center">อัปเดต / ปิดงาน</a>
+      </nav>
+    </div>
+
+    <sc-if value="{{flash.show}}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="background: #ECFDF3; border: 1px solid #ABEFC6; color: #054F31; border-radius: 10px; padding: 12px 16px">{{flash.text}}</div>
+    </sc-if>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <section aria-labelledby="list-h" style="flex: 1 1 340px; min-width: 0; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+        <h2 id="list-h" style="margin: 0 0 4px; font-size: 16px; font-weight: 700">งานค้าง {{openCount}} รายการ</h2>
+        <p style="margin: 0 0 6px; font-size: 13px; color: #55606E">เรียงตามวันที่ไม่ได้อัปเดตนานที่สุด ขึ้นสีส้มเมื่อเกิน 7 วัน</p>
+        <sc-for list="{{items}}" as="it" hint-placeholder-count="7">
+          <button type="button" onClick="{{it.pick}}" aria-pressed="{{it.selStr}}" style="font: inherit; text-align: left; cursor: pointer; border-radius: 10px; padding: 10px 12px; border: {{it.border}}; background: {{it.bg}}; display: flex; flex-direction: column; gap: 2px; min-height: 44px">
+            <span style="display: flex; justify-content: space-between; gap: 8px"><strong>กม.{{it.km}}</strong><span style="font-size: 13px; font-weight: 600; color: #B42318">ค้าง {{it.days}} วัน</span></span>
+            <span style="font-size: 13px; color: #344054">{{it.sym}} · {{it.work}}</span>
+            <span style="font-size: 12px; color: {{it.staleColor}}; font-weight: 600">อัปเดตล่าสุด {{it.stale}}</span>
+          </button>
+        </sc-for>
+        <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #067647; font-weight: 600">ไม่มีงานค้าง</p></sc-if>
+      </section>
+
+      <sc-if value="{{hasCur}}" hint-placeholder-val="{{ true }}">
+        <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+          <section aria-labelledby="cur-h" style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px">
+            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline">
+              <h2 id="cur-h" style="margin: 0; font-size: 20px; font-weight: 700">ข.1 กม.{{cur.km}}</h2>
+              <a href="Gate.dc.html" style="font-size: 14px; font-weight: 600">ดูประวัติเครื่องกั้น</a>
+            </div>
+            <p style="margin: 0; color: #344054">{{cur.between}} · ตอน{{cur.ton}} · แจ้ง {{cur.tel}} {{cur.date}} · {{cur.cause}}</p>
+            <h3 style="margin: 8px 0 0; font-size: 15px; font-weight: 700">ความคืบหน้า</h3>
+            <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+              <sc-for list="{{cur.log}}" as="l" hint-placeholder-count="2">
+                <li style="display: flex; gap: 12px; font-size: 14px"><span style="flex: 0 0 110px; color: #55606E">{{l.when}}</span><span>{{l.text}}</span></li>
+              </sc-for>
+            </ol>
+          </section>
+
+          <section aria-labelledby="upd-h" style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px">
+            <h2 id="upd-h" style="margin: 0; font-size: 18px; font-weight: 700">1. บันทึกความคืบหน้า (งานยังไม่เสร็จ)</h2>
+            <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+              <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+                <legend style="font-weight: 600; font-size: 14px; padding: 0; margin-bottom: 8px">{{g.label}}</legend>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <sc-for list="{{g.opts}}" as="o" hint-placeholder-count="4">
+                    <sc-if value="{{o.on}}" hint-placeholder-val="{{ false }}"><button type="button" aria-pressed="true" onClick="{{o.pick}}" style="font: inherit; font-size: 14px; min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 2px solid #1D3557; background: #1D3557; color: #FFFFFF; font-weight: 600; cursor: pointer">{{o.label}}</button></sc-if>
+                    <sc-if value="{{o.off}}" hint-placeholder-val="{{ true }}"><button type="button" aria-pressed="false" onClick="{{o.pick}}" style="font: inherit; font-size: 14px; min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 1px solid #98A2B3; background: #FFFFFF; color: #14202E; cursor: pointer">{{o.label}}</button></sc-if>
+                  </sc-for>
+                </div>
+              </fieldset>
+            </sc-for>
+            <label class="lab">หมายเหตุความคืบหน้า<input class="inp" type="text" value="{{note}}" onChange="{{setNote}}" placeholder="เช่น ส่งเรื่องขอหม้อแปลงไปที่กอง, แจ้งความแล้ว เลขที่ ..."></label>
+            <button type="button" onClick="{{saveProgress}}" style="align-self: flex-start; font: inherit; font-weight: 600; background: #FFFFFF; color: #1D3557; border: 1px solid #1D3557; border-radius: 8px; padding: 10px 20px; min-height: 44px; cursor: pointer">บันทึกความคืบหน้า</button>
+          </section>
+
+          <section aria-labelledby="close-h" style="background: #FFFFFF; border: 2px solid #1D3557; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px">
+            <h2 id="close-h" style="margin: 0; font-size: 18px; font-weight: 700">2. ยกเลิกขัดข้อง (ปิดงาน เมื่อใช้การได้ปกติ)</h2>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px">
+              <label class="lab">วันที่ใช้การได้ปกติ *<input class="inp" type="text" placeholder="เลือกวันที่"></label>
+              <label class="lab">เวลา *<input class="inp" type="text" placeholder="เช่น 16:30"></label>
+              <label class="lab">เลขที่โทรเลขยกเลิกขัดข้อง *<input class="inp" type="text" placeholder="เช่น สง.14"></label>
+            </div>
+            <label class="lab">รายละเอียดการซ่อม *<input class="inp" type="text" placeholder="เช่น เปลี่ยนหม้อแปลง 30 kVA ทดลองระบบ ใช้การได้ปกติ"></label>
+            <div style="display: flex; flex-wrap: wrap; gap: 12px">
+              <label class="lab" style="flex: 3 1 260px">อะไหล่ที่ใช้<input class="inp" type="text" placeholder="เช่น หม้อแปลงไฟฟ้า 30 kVA"></label>
+              <label class="lab" style="flex: 1 1 100px">จำนวน<input class="inp" type="number" min="1" placeholder="1"></label>
+            </div>
+            <p style="margin: 0; font-size: 13px; color: #55606E">ระบบตรวจว่าวันที่ใช้การได้ไม่ก่อนวันที่ชำรุด · ปิดแล้วรายการย้ายไปหน้าประวัติเครื่องกั้น และหายจากรายงานประจำวัน</p>
+            <button type="button" onClick="{{closeJob}}" style="align-self: flex-start; font: inherit; font-weight: 700; background: #1D3557; color: #FFFFFF; border: 0; border-radius: 8px; padding: 10px 24px; min-height: 44px; cursor: pointer">ปิดงาน (ยกเลิกขัดข้อง)</button>
+          </section>
+        </div>
+      </sc-if>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sel: 0, closed: {}, extra: {}, upd: {}, note: '', flash: '' };
+  }
+  renderVals() {
+    var self = this, st = this.state;
+    var base = [
+      { km: '486+254.50', between: 'น้ำพอง – ห้วยเสียว', ton: 'ขอนแก่น', sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง 30 kVA', tel: '—', date: '4 ส.ค. 69', days: 97, work: 'รอดำเนินการ', use: 'ใช้ไม่ได้', guard: 'ยังไม่ระบุ', lastDays: 97, lastLabel: '4 ส.ค. 69' },
+      { km: '497+029.00', between: 'ห้วยเสียว – เขาสวนกวาง', ton: 'ขอนแก่น', sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง', tel: 'สง.13', date: '17 ส.ค. 69', days: 84, work: 'รอดำเนินการ', use: 'ใช้ไม่ได้', guard: 'ยังไม่ระบุ', lastDays: 84, lastLabel: '17 ส.ค. 69' },
+      { km: '613+116.30', between: 'นาพู่ – นาทา', ton: 'หนองคาย', sym: 'ยังไม่ระบุ', cause: 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', tel: 'ยน.12', date: '21 ส.ค. 69', days: 80, work: 'ยังไม่ระบุ', use: 'ใช้ไม่ได้', guard: 'จัดแล้ว', lastDays: 80, lastLabel: '21 ส.ค. 69' },
+      { km: '614+558.92', between: 'นาพู่ – นาทา', ton: 'หนองคาย', sym: 'ยังไม่ระบุ', cause: 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', tel: 'ยน.13', date: '21 ส.ค. 69', days: 80, work: 'ยังไม่ระบุ', use: 'ใช้ไม่ได้', guard: 'จัดไม่ได้', lastDays: 80, lastLabel: '21 ส.ค. 69' },
+      { km: '481+724.00', between: 'โนนพยอม – น้ำพอง', ton: 'ขอนแก่น', sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · สายวงจร', tel: 'อง.20', date: '21 ก.ย. 69', days: 49, work: 'กำลังดำเนินการ', use: 'ใช้ไม่ได้', guard: 'ยังไม่ระบุ', lastDays: 49, lastLabel: '21 ก.ย. 69' },
+      { km: '504+642.00', between: 'เขาสวนกวาง – โนนสะอาด', ton: 'ขอนแก่น', sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง', tel: 'สง.5', date: '6 ต.ค. 69', days: 34, work: 'รอดำเนินการ', use: 'ใช้ไม่ได้', guard: 'ยังไม่ระบุ', lastDays: 34, lastLabel: '6 ต.ค. 69' },
+      { km: '539+715.50', between: 'กุมภวาปี – ห้วยสามพาด', ton: 'อุดรธานี', sym: 'คานลงช้า', cause: 'ระบบไฟฟ้า · ตัวต้านทานชำรุด', tel: 'หพ.01', date: '7 พ.ย. 69', days: 2, work: 'รออะไหล่', use: 'ใช้ได้บางส่วน', guard: 'ไม่ต้องจัด', lastDays: 2, lastLabel: '7 พ.ย. 69' }
+    ];
+    var rows = base.map(function (b, i) {
+      var u = st.upd[i] || {};
+      return Object.assign({}, b, { idx: i, work: u.work || b.work, use: u.use || b.use, guard: u.guard || b.guard,
+        lastDays: st.extra[i] ? 0 : b.lastDays, log: [{ when: b.date, text: 'แจ้งขัดข้อง ' + b.tel + ' · ' + b.sym + ' · ' + b.work }].concat(st.extra[i] || []) });
+    }).filter(function (r) { return !st.closed[r.idx]; });
+    rows.sort(function (a, b) { return b.lastDays - a.lastDays; });
+    var cur = rows.filter(function (r) { return r.idx === st.sel; })[0] || rows[0];
+    var items = rows.map(function (r) {
+      var on = cur && r.idx === cur.idx;
+      return { km: r.km, days: r.days, sym: r.sym, work: r.work, selStr: on ? 'true' : 'false',
+        border: on ? '2px solid #1D3557' : '1px solid #D5DBE3', bg: on ? '#EEF2F6' : '#FFFFFF',
+        stale: r.lastDays === 0 ? 'วันนี้' : r.lastDays + ' วันก่อน', staleColor: r.lastDays > 7 ? '#B54708' : '#067647',
+        pick: function () { self.setState({ sel: r.idx, note: '', flash: '' }); } };
+    });
+    var mk = function (key, label, list) {
+      return { label: label, opts: list.map(function (x) {
+        var on = cur && cur[key] === x;
+        return { label: x, on: !!on, off: !on, pick: function () { var u = Object.assign({}, st.upd); u[cur.idx] = Object.assign({}, u[cur.idx] || {}); u[cur.idx][key] = x; self.setState({ upd: u }); } };
+      }) };
+    };
+    return {
+      items: items, openCount: rows.length, empty: rows.length === 0, hasCur: !!cur,
+      cur: cur || { km: '', between: '', ton: '', tel: '', date: '', cause: '', log: [] },
+      groups: cur ? [
+        mk('work', 'สถานะงานซ่อม', ['รอดำเนินการ', 'กำลังดำเนินการ', 'รออะไหล่']),
+        mk('use', 'สภาพการใช้งานตอนนี้', ['ใช้งานได้ปกติ', 'ใช้ได้บางส่วน', 'ใช้ไม่ได้']),
+        mk('guard', 'จัดคนเฝ้า (เป็นแผง)', ['จัดแล้ว', 'ยังไม่จัด', 'จัดไม่ได้', 'ไม่ต้องจัด'])
+      ] : [],
+      note: st.note,
+      setNote: function (e) { self.setState({ note: e && e.target ? e.target.value : '' }); },
+      saveProgress: function () {
+        if (!cur) return;
+        var ex = Object.assign({}, st.extra); var list = (ex[cur.idx] || []).slice();
+        list.push({ when: 'วันนี้', text: cur.work + ' · ' + cur.use + ' · คนเฝ้า: ' + cur.guard + (st.note ? ' · ' + st.note : '') });
+        ex[cur.idx] = list; self.setState({ extra: ex, note: '', flash: 'บันทึกความคืบหน้า กม.' + cur.km + ' แล้ว' });
+      },
+      closeJob: function () {
+        if (!cur) return;
+        var c = Object.assign({}, st.closed); c[cur.idx] = true;
+        self.setState({ closed: c, sel: -1, note: '', flash: 'ปิดงาน กม.' + cur.km + ' แล้ว · ย้ายไปหน้าประวัติเครื่องกั้น' });
+      },
+      flash: { show: !!st.flash, text: st.flash }
+    };
+  }
+}
+</script>
+</body>
+</html>

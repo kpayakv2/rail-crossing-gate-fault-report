@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>แขวงขอนแก่น สถานะเครื่องกั้นถนน</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#1D4E89}a:hover{color:#123A6B}
+.th{padding:10px 12px;text-align:left;font-weight:600;color:#55606E;font-size:13px;border-bottom:1px solid #D5DBE3;white-space:nowrap}
+.td{padding:10px 12px;text-align:left;border-bottom:1px solid #E6EAF0;vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="min-height: 100vh; font-family: 'IBM Plex Sans Thai', system-ui, sans-serif; color: #14202E; font-size: 15px; line-height: 1.5">
+  <header style="background: #1D3557; color: #FFFFFF; padding: 12px 32px; display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center">
+    <div style="display: flex; flex-direction: column; flex: 1 1 280px">
+      <span style="font-weight: 700; font-size: 17px">ระบบเครื่องกั้นถนน</span>
+      <span style="font-size: 13px; color: #C9D6E8">ฝ่ายการอาณัติสัญญาณและโทรคมนาคม</span>
+    </div>
+    <nav aria-label="เมนูหลัก" style="display: flex; flex-wrap: wrap; gap: 4px">
+      <a href="Main.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">ภาพรวมทั้งประเทศ</a>
+      <a href="Khaeng.dc.html" aria-current="page" style="color: #FFFFFF; background: rgba(255,255,255,0.14); padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 600">หน้าแขวง</a>
+      <a href="Report.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">แจ้งเหตุขัดข้อง</a>
+      <a href="Close.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">งานค้าง <span style="background: #D92D20; color: #FFFFFF; border-radius: 999px; padding: 0 8px; font-size: 13px">7</span></a>
+    </nav>
+    <div style="font-size: 13px; background: rgba(255,255,255,0.1); padding: 8px 12px; border-radius: 8px">STLx07 · สสญ.ขอ. · แก้ไขได้</div>
+  </header>
+
+  <main style="max-width: 1320px; margin: 0 auto; padding: 20px 32px 48px; display: flex; flex-direction: column; gap: 24px">
+    <nav aria-label="ตำแหน่ง" style="font-size: 14px; color: #55606E; display: flex; flex-wrap: wrap; gap: 6px"><a href="Main.dc.html">ภาพรวมทั้งประเทศ</a><span aria-hidden="true">›</span><span>ศูนย์บำรุงรักษาส่วนภูมิภาค</span><span aria-hidden="true">›</span><span style="color: #14202E; font-weight: 600">แขวงขอนแก่น</span></nav>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between">
+      <div>
+        <h1 style="margin: 0; font-size: 28px; font-weight: 700">แขวงบำรุงรักษาอาณัติสัญญาณขอนแก่น</h1>
+        <p style="margin: 4px 0 0; color: #55606E">เครื่องกั้นถนน 180 แห่ง · 6 ตอน · ข้อมูล ณ 9 พ.ย. 2569</p>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <a href="#daily" style="font-weight: 600; background: #FFFFFF; color: #1D3557; border: 1px solid #1D3557; border-radius: 8px; padding: 10px 18px; min-height: 44px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center">นำเข้ารายงานจาก LINE</a>
+        <a href="Report.dc.html" style="font-weight: 600; background: #1D3557; color: #FFFFFF; border-radius: 8px; padding: 10px 18px; min-height: 44px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center">แจ้งเหตุขัดข้อง</a>
+      </div>
+    </div>
+
+    <section aria-label="สรุปแขวง" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px">
+      <div style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px 20px"><div style="font-size: 14px; color: #55606E">ทั้งหมด</div><div style="font-size: 32px; font-weight: 700">180</div></div>
+      <div style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px 20px"><div style="font-size: 14px; color: #55606E">ปกติ</div><div style="font-size: 32px; font-weight: 700; color: #067647">171</div></div>
+      <a href="#open" style="text-decoration: none; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px 20px"><div style="font-size: 14px; color: #55606E">ชำรุด</div><div style="font-size: 32px; font-weight: 700; color: #B42318">7</div><div style="font-size: 13px; color: #55606E">ใช้ไม่ได้ 6 · บางส่วน 1 · ค้างเกิน 30 วัน 6</div></a>
+      <a href="#off" style="text-decoration: none; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px 20px"><div style="font-size: 14px; color: #55606E">ไม่ได้ใช้งาน</div><div style="font-size: 32px; font-weight: 700; color: #344054">2</div><div style="font-size: 13px; color: #55606E">ก.3 ใต้ทางยกระดับขอนแก่น</div></a>
+    </section>
+
+    <section id="open" aria-labelledby="open-h" style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 12px">
+        <h2 id="open-h" style="margin: 0; font-size: 18px; font-weight: 700">เหตุขัดข้องที่ยังไม่ยกเลิก (7)</h2>
+        <span style="font-size: 13px; color: #55606E">เรียงตามวันที่ค้างนานสุด · คลิก กม. เพื่อดูประวัติเครื่องกั้น</span>
+      </div>
+      <div style="overflow-x: auto">
+        <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 1200px">
+          <thead><tr>
+            <th scope="col" class="th">กม.</th><th scope="col" class="th">ระหว่างสถานี / ตอน</th><th scope="col" class="th">อาการ</th><th scope="col" class="th">สาเหตุ</th><th scope="col" class="th">สภาพการใช้งาน</th><th scope="col" class="th">คนเฝ้า</th><th scope="col" class="th">สถานะงานซ่อม</th><th scope="col" class="th">โทรเลขแจ้ง</th><th scope="col" class="th num">ค้าง</th><th scope="col" class="th">จัดการ</th>
+          </tr></thead>
+          <tbody>
+            <sc-for list="{{open}}" as="r" hint-placeholder-count="7">
+              <tr>
+                <th scope="row" class="td" style="font-weight: 600; white-space: nowrap"><a href="Gate.dc.html">{{r.km}}</a></th>
+                <td class="td">{{r.between}}<div style="font-size: 12px; color: #55606E">ตอน{{r.ton}}</div></td>
+                <td class="td">
+                  <sc-if value="{{r.symKnown}}" hint-placeholder-val="{{ true }}"><span>{{r.sym}}</span></sc-if>
+                  <sc-if value="{{r.symMissing}}" hint-placeholder-val="{{ false }}"><span style="color: #55606E; font-style: italic">ยังไม่ระบุ</span></sc-if>
+                </td>
+                <td class="td">{{r.cause}}</td>
+                <td class="td">
+                  <sc-if value="{{r.down}}" hint-placeholder-val="{{ true }}"><span style="background: #FEF3F2; color: #B42318; padding: 2px 10px; border-radius: 999px; font-weight: 600; white-space: nowrap">ใช้ไม่ได้</span></sc-if>
+                  <sc-if value="{{r.partial}}" hint-placeholder-val="{{ false }}"><span style="background: #FFFAEB; color: #93370D; padding: 2px 10px; border-radius: 999px; font-weight: 600; white-space: nowrap">ใช้ได้บางส่วน</span></sc-if>
+                </td>
+                <td class="td">
+                  <sc-if value="{{r.guardKnown}}" hint-placeholder-val="{{ false }}"><span>{{r.guard}}</span></sc-if>
+                  <sc-if value="{{r.guardMissing}}" hint-placeholder-val="{{ true }}"><span style="color: #55606E; font-style: italic">ยังไม่ระบุ</span></sc-if>
+                </td>
+                <td class="td">{{r.work}}</td>
+                <td class="td" style="white-space: nowrap">{{r.tel}}<div style="font-size: 12px; color: #55606E">{{r.date}}</div></td>
+                <td class="td num" style="font-weight: 700; white-space: nowrap">{{r.days}} วัน</td>
+                <td class="td"><a href="Close.dc.html" style="font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; min-height: 44px">อัปเดต / ปิดงาน</a></td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin: 12px 0 0; font-size: 13px; color: #55606E">"ยังไม่ระบุ" = ช่องใหม่ที่ข้อมูลเดิมไม่มี ตอนแรกจะว่าง แขวงเติมทีละรายการได้ · กม.486+254.50 ไม่มีเลขโทรเลขในรายงานประจำวัน</p>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+      <section aria-labelledby="split-h" style="flex: 1 1 520px; min-width: 0; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px">
+        <h2 id="split-h" style="margin: 0 0 12px; font-size: 18px; font-weight: 700">แยกตามชนิด และทางคู่</h2>
+        <div style="overflow-x: auto">
+          <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 460px">
+            <thead><tr><th scope="col" class="th">ชนิด</th><th scope="col" class="th num">นอกทางคู่</th><th scope="col" class="th num">ในทางคู่</th><th scope="col" class="th num">รวม</th><th scope="col" class="th num">ชำรุด</th><th scope="col" class="th num">ไม่ได้ใช้งาน</th></tr></thead>
+            <tbody>
+              <sc-for list="{{types}}" as="t" hint-placeholder-count="7">
+                <tr><th scope="row" class="td" style="font-weight: 600">{{t.name}}</th><td class="td num">{{t.out}}</td><td class="td num">{{t.inn}}</td><td class="td num">{{t.total}}</td><td class="td num" style="color: #B42318; font-weight: 700">{{t.broken}}</td><td class="td num">{{t.off}}</td></tr>
+              </sc-for>
+            </tbody>
+            <tfoot><tr><th scope="row" class="td" style="font-weight: 700">รวม</th><td class="td num" style="font-weight: 700">98</td><td class="td num" style="font-weight: 700">82</td><td class="td num" style="font-weight: 700">180</td><td class="td num" style="font-weight: 700; color: #B42318">7</td><td class="td num" style="font-weight: 700">2</td></tr></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <section aria-labelledby="ton-h" style="flex: 1 1 420px; min-width: 0; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px">
+        <h2 id="ton-h" style="margin: 0 0 12px; font-size: 18px; font-weight: 700">แยกตามตอนนายตรวจสาย</h2>
+        <div style="overflow-x: auto">
+          <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 360px">
+            <thead><tr><th scope="col" class="th">ตอน</th><th scope="col" class="th num">ทั้งหมด</th><th scope="col" class="th num">ชำรุด</th><th scope="col" class="th num">ไม่ได้ใช้งาน</th></tr></thead>
+            <tbody>
+              <sc-for list="{{tons}}" as="t" hint-placeholder-count="6">
+                <tr><th scope="row" class="td" style="font-weight: 500">{{t.name}}</th><td class="td num">{{t.total}}</td><td class="td num" style="color: #B42318; font-weight: 700">{{t.broken}}</td><td class="td num">{{t.off}}</td></tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+      <section id="off" aria-labelledby="off-h" style="flex: 1 1 420px; min-width: 0; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px">
+        <h2 id="off-h" style="margin: 0 0 8px; font-size: 18px; font-weight: 700">ไม่ได้ใช้งาน (2)</h2>
+        <p style="margin: 0; font-size: 14px">ก.3 กม.448+517.30 และ กม.449+130.48 ท่าพระ – ขอนแก่น · ถูกขโมย ไม่ได้ใช้งานใต้ทางยกระดับขอนแก่น</p>
+        <h2 style="margin: 20px 0 8px; font-size: 18px; font-weight: 700">ยกเลิกขัดข้องวันนี้ (1)</h2>
+        <p style="margin: 0; font-size: 14px">ข.1 กม.241+515 นอกทางคู่ · ระบบไฮดรอลิค คานต้น เอ ขัดข้อง · แก้ไขแล้ว 20.00 น.</p>
+      </section>
+
+      <section id="daily" aria-labelledby="daily-h" style="flex: 1 1 100%; min-width: 0; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline">
+          <h2 id="daily-h" style="margin: 0; font-size: 18px; font-weight: 700">นำเข้ารายงานประจำวันจาก LINE</h2>
+          <span style="font-size: 13px; color: #55606E">ข้อความที่แขวงส่งในกลุ่ม LINE ไหลเข้าระบบ แทนการพิมพ์ลงเว็บซ้ำ</span>
+        </div>
+        <ol style="margin: 0; padding-left: 20px; font-size: 14px; color: #344054; display: flex; flex-wrap: wrap; gap: 4px 28px">
+          <li>รับข้อความจากกลุ่ม LINE (บอทของระบบ) หรือวางข้อความเอง</li>
+          <li>ระบบอ่านแยก กม. อาการ สาเหตุ โทรเลข วันที่ สถานะ</li>
+          <li>เทียบกับงานในเว็บ แล้วให้คนตรวจก่อนกดนำเข้า</li>
+        </ol>
+        <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
+          <div style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+            <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 13px"><span style="font-weight: 600; color: #14202E">ข้อความจาก LINE กลุ่ม สสญ.ขอ.</span><span style="color: #06C755; font-weight: 600">● รับอัตโนมัติ 9 พ.ย. 20:15 น.</span></div>
+            <label for="linemsg" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">ข้อความรายงานจาก LINE</label>
+            <textarea id="linemsg" rows="14" readonly style="font: inherit; font-size: 13px; line-height: 1.6; color: #14202E; background: #F4F6F8; border: 1px solid #D5DBE3; border-radius: 8px; padding: 12px 14px; resize: vertical">แจ้งสถานะเครื่องกั้นถนนในเขตแขวง สสญ.ขอ. ทั้งหมด 180 แห่ง ประจำวันที่ 09 พ.ย.69
+นอกทางโครงการทางคู่ขอนแก่น-หนองคาย 98 แห่ง
+ก.1 = 11 แห่ง ปกติ 11 เสีย -
+ก.3 = 2 แห่ง ชำรุด 2 ถูกขโมย กม. 448+517.30 และ กม.449+130.48 ไม่ได้ใช้งานใต้ทางยกระดับขอนแก่น
+ข.1 = 85 แห่ง ปกติ 84 เสีย 1
+ 1) กม.241+515 ระบบไฮดรอลิค คานต้น เอ.ขัดข้อง แก้ไขแล้ว เวลา 20.00 น.
+เครื่องกั้นถนน ในเขตโครงการทางคู่ขอนแก่น - หนองคาย 82 แห่ง
+ข.1 = 65 แห่ง ปกติ 58 เสีย 7
+ 1) กม.481+724.00 คานลงแล้วไม่ขึ้นโดนงัดตู้ขโมยสายวงจร โทรเลข อง.20 ลว.21 ก.ย.69 กำลังดำเนินการ
+ 2) กม.486+254.50 คานลงแล้วไม่ขึ้น ถูกลักขโมยหม้อแปลงไฟฟ้า ขนาด 30 kva ชำรุดวันที่ 4 ส.ค.69 รอดำเนินการแก้ไข
+ 3) กม.497+029.00 คานลงแล้วไม่ขึ้น ชำรุดวันที่ 17 ส.ค.69 คนร้ายลักขโมยหม้อแปลงไฟฟ้า โทรเลข สง.13 ลว.17 ส.ค.69 รอดำเนินการ
+ 4) กม.504+642.00 คานลงแล้วไม่ขึ้น ถูกลักขโมยหม้อแปลงไฟฟ้า โทรเลข สง.5 ลว.6 ต.ค.69 รอดำเนินการ
+ 5) กม.539+715.50 คานลงช้า โทรเลข หพ.01 ลว.7 พ.ย.69 กำลังตรวจสอบแก้ไข ตัวต้านทานชำรุดและรออะไหล่
+ 6) กม.613+116.30 โดนขโมยสายไฟและอุปกรณ์ในตู้ โทรเลข ยน.12 ลว.21 ส.ค.69
+ 7) กม.614+558.92 โดนขโมยสายไฟและอุปกรณ์ในตู้ โทรเลข ยน.13 ลว.21 ส.ค.69</textarea>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px">
+              <button type="button" onClick="{{parse}}" style="font: inherit; font-weight: 600; background: #1D3557; color: #FFFFFF; border: 0; border-radius: 8px; padding: 10px 18px; min-height: 44px; cursor: pointer">อ่านข้อความและเทียบกับเว็บ</button>
+              <span style="font-size: 13px; color: #55606E; align-self: center">หรือวางข้อความที่คัดลอกจาก LINE ลงช่องนี้เอง</span>
+            </div>
+          </div>
+          <div style="flex: 1.4 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+            <sc-if value="{{notParsed}}" hint-placeholder-val="{{ true }}">
+              <div style="flex: 1; border: 1px dashed #98A2B3; border-radius: 8px; padding: 20px; color: #55606E; font-size: 14px; display: flex; align-items: center; justify-content: center; text-align: center; min-height: 200px">กด "อ่านข้อความและเทียบกับเว็บ" เพื่อดูว่าข้อความ LINE จะเปลี่ยนอะไรในระบบ</div>
+            </sc-if>
+            <sc-if value="{{parsed}}" hint-placeholder-val="{{ false }}">
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <span style="font-weight: 600; font-size: 14px">ผลการอ่าน · {{parsedSummary}}</span>
+                <div style="overflow-x: auto">
+                  <table style="width: 100%; border-collapse: collapse; font-size: 13px; min-width: 520px">
+                    <thead><tr><th scope="col" class="th">กม.</th><th scope="col" class="th">อ่านได้จาก LINE</th><th scope="col" class="th">เทียบกับเว็บ</th><th scope="col" class="th">ระบบจะทำ</th></tr></thead>
+                    <tbody>
+                      <sc-for list="{{rows}}" as="x" hint-placeholder-count="5">
+                        <tr>
+                          <th scope="row" class="td" style="font-weight: 600; white-space: nowrap">{{x.km}}</th>
+                          <td class="td">{{x.read}}</td>
+                          <td class="td"><span style="font-weight: 600; color: {{x.color}}">{{x.diff}}</span></td>
+                          <td class="td">{{x.act}}</td>
+                        </tr>
+                      </sc-for>
+                    </tbody>
+                  </table>
+                </div>
+                <sc-if value="{{notImported}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" onClick="{{doImport}}" style="align-self: flex-start; font: inherit; font-weight: 700; background: #067647; color: #FFFFFF; border: 0; border-radius: 8px; padding: 10px 18px; min-height: 44px; cursor: pointer">ยืนยันนำเข้า {{changeCount}} รายการ</button>
+                </sc-if>
+                <sc-if value="{{imported}}" hint-placeholder-val="{{ false }}">
+                  <p role="status" style="margin: 0; background: #ECFDF3; border: 1px solid #ABEFC6; color: #054F31; border-radius: 8px; padding: 10px 14px">นำเข้าแล้ว · บันทึกว่าข้อมูลมาจาก LINE โดย STLx07 เวลา 08:45 น.</p>
+                </sc-if>
+              </div>
+            </sc-if>
+          </div>
+        </div>
+        <p style="margin: 0; font-size: 13px; color: #55606E">ระบบจริง: เชื่อม LINE Official Account เข้ากลุ่มแขวง ใช้ AI อ่านข้อความภาษาไทยที่เขียนไม่ตายตัว และให้คนกดยืนยันทุกครั้งก่อนข้อมูลเข้าระบบ</p>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { parsed: false, imported: false }; }
+  renderVals() {
+    var r = function (km, between, ton, sym, cause, state, guard, work, tel, date, days) {
+      return { km: km, between: between, ton: ton, sym: sym, symKnown: !!sym, symMissing: !sym, cause: cause,
+        down: state === 'down', partial: state === 'partial', guard: guard, guardKnown: !!guard, guardMissing: !guard,
+        work: work || '—', tel: tel, date: date, days: days };
+    };
+    var open = [
+      r('486+254.50', 'น้ำพอง – ห้วยเสียว', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · หม้อแปลง 30 kVA', 'down', '', 'รอดำเนินการ', '—', '4 ส.ค. 69', 97),
+      r('497+029.00', 'ห้วยเสียว – เขาสวนกวาง', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · หม้อแปลง', 'down', '', 'รอดำเนินการ', 'สง.13', '17 ส.ค. 69', 84),
+      r('613+116.30', 'นาพู่ – นาทา', 'หนองคาย', '', 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', 'down', 'จัดแล้ว', '', 'ยน.12', '21 ส.ค. 69', 80),
+      r('614+558.92', 'นาพู่ – นาทา', 'หนองคาย', '', 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', 'down', 'จัดไม่ได้', '', 'ยน.13', '21 ส.ค. 69', 80),
+      r('481+724.00', 'โนนพยอม – น้ำพอง', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · สายวงจร', 'down', '', 'กำลังดำเนินการ', 'อง.20', '21 ก.ย. 69', 49),
+      r('504+642.00', 'เขาสวนกวาง – โนนสะอาด', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · หม้อแปลง', 'down', '', 'รอดำเนินการ', 'สง.5', '6 ต.ค. 69', 34),
+      r('539+715.50', 'กุมภวาปี – ห้วยสามพาด', 'อุดรธานี', 'คานลงช้า', 'ระบบไฟฟ้า · ตัวต้านทานชำรุด', 'partial', '', 'รออะไหล่', 'หพ.01', '7 พ.ย. 69', 2)
+    ];
+    var types = [
+      { name: 'ก.0', out: 0, inn: 1, total: 1, broken: 0, off: 0 },
+      { name: 'ก.1', out: 11, inn: 5, total: 16, broken: 0, off: 0 },
+      { name: 'ก.2', out: 0, inn: 1, total: 1, broken: 0, off: 0 },
+      { name: 'ก.3', out: 2, inn: 9, total: 11, broken: 0, off: 2 },
+      { name: 'ก.4', out: 0, inn: 1, total: 1, broken: 0, off: 0 },
+      { name: 'ข.1', out: 85, inn: 65, total: 150, broken: 7, off: 0 },
+      { name: 'ข.2', out: 0, inn: 0, total: 0, broken: 0, off: 0 }
+    ];
+    var tons = [
+      { name: 'ลำนารายณ์', total: 36, broken: 0, off: 0 },
+      { name: 'จัตุรัส', total: 46, broken: 0, off: 0 },
+      { name: 'บัวใหญ่', total: 12, broken: 0, off: 0 },
+      { name: 'ขอนแก่น', total: 33, broken: 4, off: 2 },
+      { name: 'อุดรธานี', total: 39, broken: 1, off: 0 },
+      { name: 'หนองคาย', total: 14, broken: 2, off: 0 }
+    ];
+    var self = this;
+    var rows = [
+      { km: '539+715.50', read: 'คานลงช้า · ตัวต้านทานชำรุด · หพ.01 7 พ.ย. · รออะไหล่', diff: 'ไม่มีในเว็บ', color: '#B42318', act: 'สร้างเหตุขัดข้องใหม่', change: true },
+      { km: '486+254.50', read: 'คานลงแล้วไม่ขึ้น · หม้อแปลง 30 kVA · ชำรุด 4 ส.ค. · รอดำเนินการ', diff: 'วันที่ไม่ตรง (เว็บ 7 ส.ค.)', color: '#B54708', act: 'ถามยืนยันวันที่ที่ถูก', change: true },
+      { km: '241+515', read: 'ไฮดรอลิค คานต้น เอ ขัดข้อง · แก้ไขแล้ว 20.00 น.', diff: 'ไม่มีในเว็บ', color: '#B42318', act: 'บันทึกเป็นประวัติ เปิดและปิดในวันเดียว', change: true },
+      { km: '481+724.00', read: 'อง.20 · กำลังดำเนินการ', diff: 'สถานะใหม่', color: '#1D4E89', act: 'อัปเดตสถานะงานซ่อม', change: true },
+      { km: '497 / 504 / 613 / 614', read: 'ข้อมูลเดิม ไม่มีอะไรเปลี่ยน', diff: 'ตรงกัน', color: '#067647', act: '—', change: false },
+      { km: 'สทบ.468/11-22', read: 'ไม่อยู่ในข้อความ LINE', diff: 'มีในเว็บ (แจ้ง 9 พ.ย.)', color: '#B54708', act: 'เตือนให้แขวงรวมในรายงานพรุ่งนี้', change: false }
+    ];
+    var n = rows.filter(function (r) { return r.change; }).length;
+    return { open: open, types: types, tons: tons, rows: rows, changeCount: n,
+      parsed: !!this.state.parsed, notParsed: !this.state.parsed, imported: !!this.state.imported, notImported: !this.state.imported,
+      parsedSummary: 'พบ 10 จุด · ต้องเปลี่ยนในเว็บ ' + n + ' รายการ',
+      parse: function () { self.setState({ parsed: true }); },
+      doImport: function () { self.setState({ imported: true }); } };
+  }
+}
+</script>
+</body>
+</html>

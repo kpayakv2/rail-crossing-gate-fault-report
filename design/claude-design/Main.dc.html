@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ภาพรวมเครื่องกั้นถนนทั่วประเทศ</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+.mapbg{background-color:#E8EEF1;background-image:linear-gradient(#DCE4E9 1px,transparent 1px),linear-gradient(90deg,#DCE4E9 1px,transparent 1px);background-size:48px 48px}
+a{color:#1D4E89}a:hover{color:#123A6B}
+.th{padding:10px 12px;text-align:right;font-weight:600;color:#55606E;font-size:13px;border-bottom:1px solid #D5DBE3;white-space:nowrap}
+.td{padding:10px 12px;text-align:right;border-bottom:1px solid #E6EAF0;font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="min-height: 100vh; font-family: 'IBM Plex Sans Thai', system-ui, sans-serif; color: #14202E; font-size: 15px; line-height: 1.5">
+  <header style="background: #1D3557; color: #FFFFFF; padding: 12px 32px; display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center">
+    <div style="display: flex; flex-direction: column; flex: 1 1 280px">
+      <span style="font-weight: 700; font-size: 17px">ระบบเครื่องกั้นถนน</span>
+      <span style="font-size: 13px; color: #C9D6E8">ฝ่ายการอาณัติสัญญาณและโทรคมนาคม</span>
+    </div>
+    <nav aria-label="เมนูหลัก" style="display: flex; flex-wrap: wrap; gap: 4px">
+      <a href="Main.dc.html" aria-current="page" style="color: #FFFFFF; background: rgba(255,255,255,0.14); padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 600">ภาพรวมทั้งประเทศ</a>
+      <a href="Khaeng.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">หน้าแขวง</a>
+      <a href="Report.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">แจ้งเหตุขัดข้อง</a>
+    </nav>
+    <div style="font-size: 13px; background: rgba(255,255,255,0.1); padding: 8px 12px; border-radius: 8px">ฝ่าย สส. · ดูอย่างเดียว</div>
+  </header>
+
+  <main style="max-width: 1320px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 24px">
+    <div style="background: #FFFAEB; border: 1px solid #F5D9A8; color: #7A2E0E; padding: 10px 14px; border-radius: 8px; font-size: 13px">ภาพร่าง · ตัวเลขชำรุดจากรายงานรายสัปดาห์ 26 ต.ค.–1 พ.ย. 2569 และรายงาน สสญ.ขอ. 9 พ.ย. 2569 · จำนวนเครื่องกั้นจากไฟล์เขตพื้นที่รับผิดชอบ สส.</div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between">
+      <div>
+        <h1 style="margin: 0; font-size: 28px; font-weight: 700">สถานะเครื่องกั้นถนนทั่วประเทศ</h1>
+        <p style="margin: 4px 0 0; color: #55606E">ข้อมูล ณ 9 พ.ย. 2569 เวลา 16:00 น.</p>
+      </div>
+      <button type="button" style="font: inherit; font-weight: 600; background: #FFFFFF; color: #1D3557; border: 1px solid #1D3557; border-radius: 8px; padding: 10px 18px; min-height: 44px; cursor: pointer">พิมพ์รายงานรายสัปดาห์ (แบบฟอร์มเดิม)</button>
+    </div>
+
+    <form aria-label="ตัวกรอง" style="display: flex; flex-direction: column; gap: 12px; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 14px 16px">
+      <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px">
+        <legend style="font-size: 14px; font-weight: 600; color: #14202E; padding: 0; margin-bottom: 8px">หน่วยงาน · เลือกจากบนลงล่าง ตัวเลือกถัดไปจะแสดงเฉพาะหน่วยที่อยู่ภายใต้</legend>
+        <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #55606E; flex: 1 1 180px">ศูนย์
+          <select value="{{f.c}}" onChange="{{on.c}}" style="font: inherit; color: #14202E; padding: 8px 10px; min-height: 44px; border: 1px solid #98A2B3; border-radius: 8px; background: #FFFFFF"><sc-for list="{{opt.c}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.l}}</option></sc-for></select>
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #55606E; flex: 1 1 180px">กอง
+          <select disabled="" style="font: inherit; color: #14202E; padding: 8px 10px; min-height: 44px; border: 1px solid #98A2B3; border-radius: 8px; background: #FFFFFF; color: #55606E; background: #F4F6F8"><option>[รอรายชื่อกอง]</option></select>
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #55606E; flex: 1 1 180px">แขวง
+          <select value="{{f.k}}" onChange="{{on.k}}" style="font: inherit; color: #14202E; padding: 8px 10px; min-height: 44px; border: 1px solid #98A2B3; border-radius: 8px; background: #FFFFFF"><sc-for list="{{opt.k}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.l}}</option></sc-for></select>
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #55606E; flex: 1 1 180px">ตอน (นายตรวจสาย)
+          <select value="{{f.t}}" onChange="{{on.t}}" disabled="{{tonDisabled}}" style="font: inherit; color: #14202E; padding: 8px 10px; min-height: 44px; border: 1px solid #98A2B3; border-radius: 8px; background: #FFFFFF"><sc-for list="{{opt.t}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.l}}</option></sc-for></select>
+        </label>
+      </fieldset>
+      <fieldset style="border: 0; border-top: 1px solid #E6EAF0; margin: 0; padding: 12px 0 0; display: flex; flex-wrap: wrap; gap: 12px">
+        <legend style="font-size: 14px; font-weight: 600; color: #14202E; padding: 0; float: left; width: 100%; margin-bottom: 8px">ตัวกรองเพิ่มเติม</legend>
+        <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #55606E; flex: 1 1 160px">ชนิด
+          <select value="{{f.ty}}" onChange="{{on.ty}}" style="font: inherit; color: #14202E; padding: 8px 10px; min-height: 44px; border: 1px solid #98A2B3; border-radius: 8px; background: #FFFFFF"><sc-for list="{{opt.ty}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.l}}</option></sc-for></select>
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #55606E; flex: 1 1 160px">ทางคู่
+          <select value="{{f.tr}}" onChange="{{on.tr}}" style="font: inherit; color: #14202E; padding: 8px 10px; min-height: 44px; border: 1px solid #98A2B3; border-radius: 8px; background: #FFFFFF"><sc-for list="{{opt.tr}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.l}}</option></sc-for></select>
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #55606E; flex: 1 1 160px">ผู้ดูแล
+          <select value="{{f.o}}" onChange="{{on.o}}" style="font: inherit; color: #14202E; padding: 8px 10px; min-height: 44px; border: 1px solid #98A2B3; border-radius: 8px; background: #FFFFFF"><sc-for list="{{opt.o}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.l}}</option></sc-for></select>
+        </label>
+      </fieldset>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; border-top: 1px solid #E6EAF0; padding-top: 10px">
+        <p role="status" style="margin: 0; font-size: 14px; color: #14202E"><span style="color: #55606E">กำลังแสดง:</span> <strong>{{scope}}</strong></p>
+        <button type="button" onClick="{{on.reset}}" style="font: inherit; font-size: 14px; font-weight: 600; color: #1D4E89; background: transparent; border: 0; padding: 10px 4px; min-height: 44px; cursor: pointer">ล้างตัวกรอง</button>
+      </div>
+      <sc-if value="{{hasNote}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 13px; color: #93370D; background: #FFFAEB; border-radius: 8px; padding: 8px 12px">{{note}}</p></sc-if>
+    </form>
+
+    <section aria-label="สรุป" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px">
+      <a href="#units" style="text-decoration: none; color: #14202E; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 14px; color: #55606E; font-weight: 500">ชำรุดอยู่</span>
+        <span style="font-size: 36px; font-weight: 700; line-height: 1.1; color: #B42318">{{c1.x}} <span style="font-size: 18px; color: #55606E; font-weight: 500">{{c1.y}}</span></span>
+        <span style="font-size: 13px; color: #55606E">{{c1.sub}}</span>
+      </a>
+      <a href="Khaeng.dc.html" style="text-decoration: none; color: #14202E; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 14px; color: #55606E; font-weight: 500">ใช้งานไม่ได้</span>
+        <span style="font-size: 36px; font-weight: 700; line-height: 1.1; color: #B42318">{{c2.x}} <span style="font-size: 18px; color: #55606E; font-weight: 500">{{c2.unit}}</span></span>
+        <span style="font-size: 13px; color: #55606E">{{c2.sub}}</span>
+        <sc-if value="{{c2.hasTag}}" hint-placeholder-val="{{ true }}"><span style="align-self: flex-start; font-size: 12px; background: #EEF2F6; color: #344054; padding: 2px 8px; border-radius: 999px">{{c2.tag}}</span></sc-if>
+      </a>
+      <a href="Khaeng.dc.html" style="text-decoration: none; color: #14202E; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 14px; color: #55606E; font-weight: 500">ค้างเกิน 30 วัน</span>
+        <span style="font-size: 36px; font-weight: 700; line-height: 1.1; color: #93370D">{{c3.x}} <span style="font-size: 18px; color: #55606E; font-weight: 500">{{c3.unit}}</span></span>
+        <span style="font-size: 13px; color: #55606E">{{c3.sub}}</span>
+        <sc-if value="{{c2.hasTag}}" hint-placeholder-val="{{ true }}"><span style="align-self: flex-start; font-size: 12px; background: #EEF2F6; color: #344054; padding: 2px 8px; border-radius: 999px">{{c2.tag}}</span></sc-if>
+      </a>
+      <div style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px">
+        <span style="font-size: 14px; color: #55606E; font-weight: 500">ชำรุดแยกตามชนิด · ชำรุด / ทั้งหมด</span>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; font-size: 14px">
+          <sc-for list="{{types}}" as="t" hint-placeholder-count="7">
+            <div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-weight: 600">{{t.name}}</span><span style="font-variant-numeric: tabular-nums">{{t.broken}} / {{t.total}}</span></div>
+          </sc-for>
+        </div>
+      </div>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+      <section aria-labelledby="map-h" style="flex: 1 1 100%; min-width: 0; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline">
+          <h2 id="map-h" style="margin: 0; font-size: 18px; font-weight: 700">แผนที่เครื่องกั้นที่ยังชำรุด</h2>
+          <span style="font-size: 13px; color: #55606E">ระบบจริงใช้พื้นแผนที่ Google Maps · คลิกกลุ่มหรือจุดเพื่อซูมเข้า</span>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
+          <div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+            <nav aria-label="ระดับการซูม" style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; color: #55606E; align-items: center">
+              <span style="font-weight: 600; color: #14202E">{{crumb}}</span>
+            </nav>
+            <div class="mapbg" ref="{{mapRef}}" onWheel="{{wheel}}" onMouseDown="{{dragStart}}" onMouseMove="{{dragMove}}" onMouseUp="{{dragEnd}}" onMouseLeave="{{dragEnd}}" style="position: relative; height: 560px; border-radius: 10px; overflow: hidden; border: 1px solid #C9D2DC; display: flex; justify-content: center; cursor: {{zt.cursor}}; user-select: none">
+              <div style="position: absolute; inset: 0; display: flex; justify-content: center; transform: translate({{zt.x}}px, {{zt.y}}px) scale({{zt.s}}); transform-origin: 0 0">
+              <sc-if value="{{map.isTh}}" hint-placeholder-val="{{ true }}">
+                <div style="position: relative; height: 100%; aspect-ratio: 1098 / 1492; flex: 0 0 auto">
+                  <img src="/_blob/3ecd7f82af7f3ef3886a5c6fe1417c6d" alt="แผนที่เส้นทางรถไฟ การรถไฟแห่งประเทศไทย แบ่งเขตรับผิดชอบตามแขวง" style="position: absolute; inset: 0; width: 100%; height: 100%">
+                  <sc-for list="{{clusters}}" as="k" hint-placeholder-count="5">
+                    <button type="button" onClick="{{k.pick}}" aria-label="{{k.label}}" style="position: absolute; left: {{k.x}}%; top: {{k.y}}%; transform: translate(-50%, -50%); width: 36px; height: 36px; border-radius: 50%; border: 3px solid #FFFFFF; background: {{k.bg}}; color: #FFFFFF; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; box-shadow: 0 1px 4px rgba(16,24,40,0.45)">{{k.n}}</button>
+                  </sc-for>
+                  <div style="position: absolute; left: 65.2%; top: 48.6%; width: 31%; height: 47.5%; padding: 2.2% 2.6%; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; font-size: 11px; line-height: 1.35; overflow: hidden">
+                    <span style="font-weight: 700; font-size: 13px; color: #14202E; margin-bottom: 2px">เขตรับผิดชอบ · ชำรุด</span>
+                    <sc-for list="{{zones}}" as="z" hint-placeholder-count="14">
+                      <span style="display: flex; align-items: center; gap: 6px; color: #14202E"><span aria-hidden="true" style="flex: 0 0 auto; width: 12px; height: 12px; border-radius: 3px; background: {{z.rgb}}"></span><span style="flex: 1 1 auto">{{z.name}}</span><span style="font-weight: 600">{{z.n}}</span></span>
+                    </sc-for>
+                    <span style="margin-top: auto; color: #55606E">เส้นสีบนแผนที่เดิม = โครงการก่อสร้างทางคู่</span>
+                  </div>
+                </div>
+              </sc-if>
+              <sc-if value="{{map.notTh}}" hint-placeholder-val="{{ false }}">
+                <div style="position: relative; width: 100%; height: 100%">
+              <sc-if value="{{map.isKk}}" hint-placeholder-val="{{ false }}"><img src="/_blob/8844c7b82949c88a3265164d52448cf7" alt="แผนที่ช่วงขอนแก่นถึงหนองคายพร้อมเส้นทางรถไฟ" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill"></sc-if>
+              <sc-if value="{{map.g0}}" hint-placeholder-val="{{ false }}"><img src="/_blob/412c806d38937f5c9b22edadfa53abc1" alt="แผนที่รอบเครื่องกั้นที่เลือกพร้อมเส้นทางรถไฟ" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill"></sc-if>
+              <sc-if value="{{map.g1}}" hint-placeholder-val="{{ false }}"><img src="/_blob/af0eeade635cabaca7f67b9470b30bd6" alt="แผนที่รอบเครื่องกั้นที่เลือกพร้อมเส้นทางรถไฟ" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill"></sc-if>
+              <sc-if value="{{map.g2}}" hint-placeholder-val="{{ false }}"><img src="/_blob/9829eb47bd451d4c056dafb2ccd95476" alt="แผนที่รอบเครื่องกั้นที่เลือกพร้อมเส้นทางรถไฟ" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill"></sc-if>
+              <sc-if value="{{map.g3}}" hint-placeholder-val="{{ false }}"><img src="/_blob/c87b9b6e3da570e3901a2a82af649c7c" alt="แผนที่รอบเครื่องกั้นที่เลือกพร้อมเส้นทางรถไฟ" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill"></sc-if>
+              <sc-if value="{{map.g4}}" hint-placeholder-val="{{ false }}"><img src="/_blob/38b7c007993622573eb71f53874ec5b6" alt="แผนที่รอบเครื่องกั้นที่เลือกพร้อมเส้นทางรถไฟ" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill"></sc-if>
+              <sc-if value="{{map.g5}}" hint-placeholder-val="{{ false }}"><img src="/_blob/241cdf41988ace36a9519b515e8c09f8" alt="แผนที่รอบเครื่องกั้นที่เลือกพร้อมเส้นทางรถไฟ" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill"></sc-if>
+              <sc-for list="{{cities}}" as="c" hint-placeholder-count="0">
+                <span style="position: absolute; left: {{c.x}}%; top: {{c.y}}%; transform: translate(-50%, -50%); font-size: 12px; color: #475467; white-space: nowrap; pointer-events: none">{{c.name}}</span>
+              </sc-for>
+              <sc-for list="{{dots}}" as="d" hint-placeholder-count="0">
+                <button type="button" onClick="{{d.pick}}" aria-label="{{d.label}}" style="position: absolute; left: {{d.x}}%; top: {{d.y}}%; transform: translate(-50%, -100%); width: 32px; height: 40px; border: 0; padding: 0; background: transparent; cursor: pointer">
+                  <svg aria-hidden="true" viewBox="0 0 32 40" width="32" height="40"><path d="M16 39C16 39 30 24 30 15A14 14 0 0 0 2 15C2 24 16 39 16 39Z" fill="{{d.fill}}" stroke="#FFFFFF" stroke-width="2.5"></path><circle cx="16" cy="15" r="5" fill="#FFFFFF"></circle></svg>
+                </button>
+              </sc-for>
+              <sc-for list="{{tags}}" as="t" hint-placeholder-count="0">
+                <span style="position: absolute; left: {{t.x}}%; top: {{t.y}}%; transform: translate(14px, -34px); font-size: 12px; font-weight: 600; background: #FFFFFF; color: #14202E; padding: 1px 6px; border-radius: 4px; box-shadow: 0 1px 2px rgba(16,24,40,0.2); white-space: nowrap; pointer-events: none">{{t.name}}</span>
+              </sc-for>
+                </div>
+              </sc-if>
+              </div>
+              <div style="position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px">
+                <button type="button" onClick="{{zoomIn}}" aria-label="ซูมเข้า" style="width: 44px; height: 44px; border-radius: 8px; border: 1px solid #C9D2DC; background: #FFFFFF; font: inherit; font-size: 22px; font-weight: 600; color: #14202E; cursor: pointer">+</button>
+                <button type="button" onClick="{{zoomOut}}" aria-label="ซูมออก" style="width: 44px; height: 44px; border-radius: 8px; border: 1px solid #C9D2DC; background: #FFFFFF; font: inherit; font-size: 22px; font-weight: 600; color: #14202E; cursor: pointer">−</button>
+              </div>
+              <span style="position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: #344054; background: rgba(255,255,255,0.85); padding: 2px 6px; border-radius: 4px">{{attrib}}</span>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: #344054">
+              <span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 50%; background: #D92D20"></span>ใช้งานไม่ได้</span>
+              <span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 50%; background: #F79009"></span>ใช้ได้บางส่วน</span>
+              <span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 50%; background: #475467"></span>แขวงที่ยังไม่มีพิกัดรายจุด</span>
+              <span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 26px; height: 0; border-top: 4px dashed #3F4A59"></span>ทางรถไฟ</span>
+            </div>
+          </div>
+          <aside aria-label="รายละเอียดจุดที่เลือก" style="flex: 1 1 280px; min-width: 0; background: #F4F6F8; border: 1px solid #E6EAF0; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+            <sc-if value="{{noSel}}" hint-placeholder-val="{{ true }}">
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <h3 style="margin: 0; font-size: 16px; font-weight: 700">เลือกจุดบนแผนที่</h3>
+                <p style="margin: 0; font-size: 14px; color: #344054">{{hint}}</p>
+              </div>
+            </sc-if>
+            <sc-if value="{{hasSel}}" hint-placeholder-val="{{ false }}">
+              <div style="display: flex; flex-direction: column; gap: 10px">
+                <div>
+                  <h3 style="margin: 0; font-size: 18px; font-weight: 700">ข.1 กม.{{sel.km}}</h3>
+                  <p style="margin: 2px 0 0; font-size: 14px; color: #55606E">{{sel.between}} · แขวงขอนแก่น</p>
+                </div>
+                <dl style="margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px">
+                  <dt style="color: #55606E">อาการ</dt><dd style="margin: 0">{{sel.sym}}</dd>
+                  <dt style="color: #55606E">สาเหตุ</dt><dd style="margin: 0">{{sel.cause}}</dd>
+                  <dt style="color: #55606E">สภาพ</dt><dd style="margin: 0; color: #B42318; font-weight: 600">ใช้งานไม่ได้</dd>
+                  <dt style="color: #55606E">ค้าง</dt><dd style="margin: 0; font-weight: 600">{{sel.days}} วัน</dd>
+                  <dt style="color: #55606E">พิกัด</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">{{sel.ll}}</dd>
+                </dl>
+                <a href="{{sel.sv}}" target="_blank" rel="noopener" style="font-weight: 600; background: #1D3557; color: #FFFFFF; border-radius: 8px; padding: 10px 16px; min-height: 44px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center; justify-content: center">ดูภาพถนน (Street View)</a>
+                <a href="{{sel.gm}}" target="_blank" rel="noopener" style="font-weight: 600; background: #FFFFFF; color: #1D3557; border: 1px solid #1D3557; border-radius: 8px; padding: 10px 16px; min-height: 44px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center; justify-content: center">เปิดใน Google Maps / นำทาง</a>
+                <a href="Gate.dc.html" style="font-size: 14px; font-weight: 600; text-align: center; padding: 8px 0">ดูประวัติเครื่องกั้นนี้</a>
+              </div>
+            </sc-if>
+            <p style="margin: auto 0 0; font-size: 12px; color: #55606E">พิกัดจากระบบรายงานเดิม · กม.539+715.50 ยังไม่มีพิกัด จึงไม่แสดงบนแผนที่</p>
+          </aside>
+        </div>
+      </section>
+
+      <section id="units" aria-labelledby="units-h" style="flex: 1 1 520px; min-width: 0; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px">
+        <h2 id="units-h" style="margin: 0 0 12px; font-size: 18px; font-weight: 700">แยกตามแขวง</h2>
+        <div style="overflow-x: auto">
+          <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 480px">
+            <thead>
+              <tr><th scope="col" class="th" style="text-align: left">แขวง</th><th scope="col" class="th">ทั้งหมด</th><th scope="col" class="th">ปกติ</th><th scope="col" class="th">ชำรุด</th><th scope="col" class="th">ไม่ได้ใช้งาน</th><th scope="col" class="th">ค้างนานสุด</th></tr>
+            </thead>
+            <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+              <tbody>
+                <tr><th scope="rowgroup" colspan="6" style="text-align: left; padding: 14px 12px 6px; font-size: 13px; color: #1D3557; background: #F4F6F8">{{g.name}}</th></tr>
+                <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="4">
+                  <tr>
+                    <th scope="row" class="td" style="text-align: left; font-weight: 500">
+                      <sc-if value="{{r.link}}" hint-placeholder-val="{{ false }}"><a href="Khaeng.dc.html" style="font-weight: 600">{{r.name}}</a></sc-if>
+                      <sc-if value="{{r.nolink}}" hint-placeholder-val="{{ true }}"><span>{{r.name}}</span></sc-if>
+                    </th>
+                    <td class="td">{{r.total}}</td>
+                    <td class="td">{{r.ok}}</td>
+                    <td class="td" style="font-weight: 700; color: #B42318">{{r.broken}}</td>
+                    <td class="td">{{r.off}}</td>
+                    <td class="td">{{r.longest}}</td>
+                  </tr>
+                </sc-for>
+              </tbody>
+            </sc-for>
+            <tfoot>
+              <tr><th scope="row" class="td" style="text-align: left; font-weight: 700">รวมหน่วยที่เลือก</th><td class="td" style="font-weight: 700">{{foot.total}}</td><td class="td" style="font-weight: 700">{{foot.ok}}</td><td class="td" style="font-weight: 700; color: #B42318">{{foot.broken}}</td><td class="td" style="font-weight: 700">{{foot.off}}</td><td class="td" style="font-weight: 700">{{foot.longest}}</td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <p style="margin: 12px 0 0; font-size: 13px; color: #55606E">"ยังไม่ส่ง" = ไม่มีรายงานในรอบนี้ ไม่ได้แปลว่าไม่เสีย · คลิกชื่อแขวงเพื่อดูรายละเอียด</p>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { level: 'th', sel: -1, msg: '', fc: 'all', fk: 'all', ft: 'all', fty: 'all', ftr: 'all', fo: 'all' }; }
+  mapVals() {
+    var self = this;
+    var gates = [
+      { km: '486+254.50', ton: 'ขอนแก่น', between: 'น้ำพอง – ห้วยเสียว', lat: 16.726017, lng: 102.869518, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง 30 kVA', days: 97 },
+      { km: '497+029.00', ton: 'ขอนแก่น', between: 'ห้วยเสียว – เขาสวนกวาง', lat: 16.819485, lng: 102.871762, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง', days: 84 },
+      { km: '613+116.30', ton: 'หนองคาย', between: 'นาพู่ – นาทา', lat: 17.800099, lng: 102.75987, sym: 'ยังไม่ระบุ', cause: 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', days: 80 },
+      { km: '614+558.92', ton: 'หนองคาย', between: 'นาพู่ – นาทา', lat: 17.812736, lng: 102.756053, sym: 'ยังไม่ระบุ', cause: 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', days: 80 },
+      { km: '481+724.00', ton: 'ขอนแก่น', between: 'โนนพยอม – น้ำพอง', lat: 16.689084, lng: 102.851123, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · สายวงจร', days: 49 },
+      { km: '504+642.00', ton: 'ขอนแก่น', between: 'เขาสวนกวาง – โนนสะอาด', lat: 16.88648, lng: 102.88349, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง', days: 34 }
+    ];
+    var lv = this.state.level, sel = this.state.sel;
+    var box;
+    if (lv === 'th') box = { n: 20.6, s: 5.5, w: 89.0, e: 114.0 };
+    else if (lv === 'kk') box = { n: 17.95, s: 16.35, w: 101.49, e: 104.16 };
+    else { var g0 = gates[sel]; box = { n: g0.lat + 0.06, s: g0.lat - 0.06, w: g0.lng - 0.1, e: g0.lng + 0.1 }; }
+    var P = function (lat, lng) { return { x: ((lng - box.w) / (box.e - box.w) * 100).toFixed(2), y: ((box.n - lat) / (box.n - box.s) * 100).toFixed(2) }; };
+    var inside = function (q) { return q.x >= 0 && q.x <= 100 && q.y >= 0 && q.y <= 100; };
+    var cities = [], clusters = [], dots = [], tags = [], rail = '';
+    if (lv === 'th') {
+      [["ขอนแก่น", 61.71, 28.23, 7, true], ["ลำปาง", 35.66, 16.94, 4, false], ["ทุ่งสง", 32.3, 73.98, 4, false], ["ฉะเชิงเทรา", 56.86, 45.03, 8, false], ["ศรีราชา", 46.06, 50.02, 1, false]].forEach(function (c) {
+        if (!self.unitVisible(c[0])) return;
+        clusters.push({ x: c[1], y: c[2], n: c[3], bg: c[4] ? '#D92D20' : '#475467', label: 'แขวง' + c[0] + ' ชำรุด ' + c[3] + ' เครื่อง',
+          pick: function () { if (c[4]) self.setState({ level: 'kk', sel: -1, msg: '' }); else self.setState({ msg: 'แขวง' + c[0] + ' ชำรุด ' + c[3] + ' เครื่อง แต่ยังไม่มีพิกัดรายจุดในระบบ จึงซูมเข้าไม่ได้' }); } });
+      });
+    } else {
+      var pts = [[16.43, 102.83]].concat(gates.map(function (g) { return [g.lat, g.lng]; })).concat([[17.41, 102.79], [17.88, 102.74]]);
+      pts.sort(function (a, b) { return a[0] - b[0]; });
+      rail = pts.map(function (p) { var q = P(p[0], p[1]); return q.x + ',' + q.y; }).join(' ');
+      if (lv === 'kk') [['ขอนแก่น', 16.43, 102.95], ['อุดรธานี', 17.41, 102.92], ['หนองคาย', 17.88, 102.9]].forEach(function (c) { var q = P(c[1], c[2]); cities.push({ name: c[0], x: q.x, y: q.y }); });
+      gates.forEach(function (g, i) {
+        var q = P(g.lat, g.lng);
+        if (!inside(q)) return;
+        if (self.state.ft !== 'all' && g.ton !== self.state.ft) return;
+        var on = lv === 'gate' && i === sel;
+        dots.push({ x: q.x, y: q.y, fill: on ? '#1D3557' : '#D92D20', label: 'กม.' + g.km + ' ' + g.between + ' ค้าง ' + g.days + ' วัน',
+          pick: function () { self.setState({ level: 'gate', sel: i, msg: '' }); } });
+        if (lv === 'gate' || i === 0 || i === 2) tags.push({ x: q.x, y: q.y, name: 'กม.' + g.km });
+      });
+    }
+    var s = sel >= 0 && lv === 'gate' ? gates[sel] : null;
+    var selV = s ? { km: s.km, between: s.between, sym: s.sym, cause: s.cause, days: s.days, ll: s.lat.toFixed(6) + ', ' + s.lng.toFixed(6),
+      sv: 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + s.lat + ',' + s.lng,
+      gm: 'https://www.google.com/maps/search/?api=1&query=' + s.lat + ',' + s.lng } : { km: '', between: '', sym: '', cause: '', days: '', ll: '', sv: '#', gm: '#' };
+    var crumb = lv === 'th' ? 'ทั้งประเทศ' : (lv === 'kk' ? 'ทั้งประเทศ › แขวงขอนแก่น' + (this.state.ft !== 'all' ? ' › ตอน' + this.state.ft : '') : 'ทั้งประเทศ › แขวงขอนแก่น › กม.' + gates[sel].km);
+    var hint = this.state.msg || (lv === 'th' ? 'สีบนแผนที่คือเขตรับผิดชอบของแต่ละแขวง ตัวเลขในวงกลมคือจำนวนเครื่องที่ยังชำรุด คลิกวงกลมเพื่อซูมเข้า' : 'คลิกหมุดเพื่อซูมเข้าไปที่เครื่องกั้น และเปิดภาพถนนจริงด้วย Street View');
+    return { zones: [{"name": "ภาคกลาง", "rgb": "#663399", "n": "ยังไม่ส่ง"}, {"name": "ย่านพิเศษ", "rgb": "#9966CC", "n": "ยังไม่ส่ง"}, {"name": "อยุธยา", "rgb": "#008080", "n": "ยังไม่ส่ง"}, {"name": "ธนบุรี", "rgb": "#E377C2", "n": "ยังไม่ส่ง"}, {"name": "แก่งคอย", "rgb": "#CC6600", "n": "0"}, {"name": "ลำชี", "rgb": "#1F77B4", "n": "0"}, {"name": "ขอนแก่น", "rgb": "#D62728", "n": "7"}, {"name": "นครสวรรค์", "rgb": "#2CA02C", "n": "0"}, {"name": "ลำปาง", "rgb": "#8C564B", "n": "4"}, {"name": "หัวหิน", "rgb": "#17BECF", "n": "0"}, {"name": "ทุ่งสง", "rgb": "#BCBD22", "n": "4"}, {"name": "หาดใหญ่", "rgb": "#7F7F7F", "n": "ยังไม่ส่ง"}, {"name": "ฉะเชิงเทรา", "rgb": "#FF7F0E", "n": "8"}, {"name": "ศรีราชา", "rgb": "#9467BD", "n": "1"}], attrib: lv === 'th' ? 'แผนที่: การรถไฟแห่งประเทศไทย · เขตรับผิดชอบวาดเพิ่มโดยประมาณ' : 'พื้นแผนที่และชั้นทางรถไฟ: Natural Earth · ระบบจริงใช้ Google Maps ที่เปิดชั้นทางรถไฟ', map: { notTh: lv !== 'th', isTh: lv === 'th', isKk: lv === 'kk', g0: lv === 'gate' && sel === 0, g1: lv === 'gate' && sel === 1, g2: lv === 'gate' && sel === 2, g3: lv === 'gate' && sel === 3, g4: lv === 'gate' && sel === 4, g5: lv === 'gate' && sel === 5 }, cities: cities, clusters: clusters, dots: dots, tags: tags, rail: rail, crumb: crumb, hint: hint, sel: selV, hasSel: !!s, noSel: !s,
+      zoomIn: function () { if (lv === 'th') self.setState({ level: 'kk', sel: -1, msg: '' }); else if (lv === 'kk') self.setState({ level: 'gate', sel: 0, msg: '' }); },
+      zoomOut: function () { if (lv === 'gate') self.setState({ level: 'kk', sel: -1 }); else self.setState({ level: 'th', sel: -1 }); } };
+  }
+  unitData() {
+    return [
+      ['ภาคกลาง', 'กลาง', 11, null, null, '—'], ['ย่านพิเศษ', 'กลาง', 39, null, null, '—'], ['อยุธยา', 'กลาง', 24, null, null, '—'], ['ธนบุรี', 'กลาง', 160, null, null, '—'],
+      ['แก่งคอย', 'ภูมิภาค', 53, 0, 0, '—'], ['ลำชี', 'ภูมิภาค', 124, 0, 0, '—'], ['ขอนแก่น', 'ภูมิภาค', 180, 7, 2, '97 วัน'], ['นครสวรรค์', 'ภูมิภาค', 91, 0, 0, '—'],
+      ['ลำปาง', 'ภูมิภาค', 106, 4, 0, '—'], ['หัวหิน', 'ภูมิภาค', 17, 0, 0, '—'], ['ทุ่งสง', 'ภูมิภาค', 147, 4, 0, '—'], ['หาดใหญ่', 'ภูมิภาค', 96, null, null, '—'],
+      ['ฉะเชิงเทรา', 'ภูมิภาค', 106, 8, 0, '—'], ['ศรีราชา', 'ภูมิภาค', 80, 1, 0, '—']
+    ].map(function (u) { return { name: u[0], center: u[1], total: u[2], broken: u[3], off: u[4], longest: u[5] }; });
+  }
+  unitVisible(name) {
+    var st = this.state, u = this.unitData().filter(function (x) { return x.name === name; })[0];
+    if (!u) return true;
+    return (st.fc === 'all' || u.center === st.fc) && (st.fk === 'all' || st.fk === name);
+  }
+  filterVals() {
+    var self = this, st = this.state;
+    var units = this.unitData().filter(function (u) { return self.unitVisible(u.name); });
+    var tons = [
+      { name: 'ลำนารายณ์', total: 36, broken: 0, off: 0, down: 0, part: 0, gOk: 0, gNo: 0, over: 0, max: 0, km: '' },
+      { name: 'จัตุรัส', total: 46, broken: 0, off: 0, down: 0, part: 0, gOk: 0, gNo: 0, over: 0, max: 0, km: '' },
+      { name: 'บัวใหญ่', total: 12, broken: 0, off: 0, down: 0, part: 0, gOk: 0, gNo: 0, over: 0, max: 0, km: '' },
+      { name: 'ขอนแก่น', total: 33, broken: 4, off: 2, down: 4, part: 0, gOk: 0, gNo: 0, over: 4, max: 97, km: '486+254.50' },
+      { name: 'อุดรธานี', total: 39, broken: 1, off: 0, down: 0, part: 1, gOk: 0, gNo: 0, over: 0, max: 2, km: '539+715.50' },
+      { name: 'หนองคาย', total: 14, broken: 2, off: 0, down: 2, part: 0, gOk: 1, gNo: 1, over: 2, max: 80, km: '613+116.30' }
+    ];
+    var KT = { 'ก.0': [0, 1, 0, 0, 0, 0], 'ก.1': [11, 5, 0, 0, 0, 0], 'ก.2': [0, 1, 0, 0, 0, 0], 'ก.3': [2, 9, 0, 0, 2, 0], 'ก.4': [0, 1, 0, 0, 0, 0], 'ข.1': [85, 65, 0, 7, 0, 0], 'ข.2': [0, 0, 0, 0, 0, 0] };
+    var NT = { 'ก.0': [55, 1], 'ก.1': [280, 2], 'ก.2': [1, 0], 'ก.3': [20, 0], 'ก.4': [16, 0], 'ข.1': [858, 21], 'ข.2': [4, 0] };
+    var TN = ['ก.0', 'ก.1', 'ก.2', 'ก.3', 'ก.4', 'ข.1', 'ข.2'];
+    var notes = [], fmt = function (n) { return n.toLocaleString('en-US'); };
+    var kk = st.fk === 'ขอนแก่น', ton = st.ft !== 'all' ? tons.filter(function (t) { return t.name === st.ft; })[0] : null;
+    var kkType = function (name) { var r = KT[name], o = st.ftr !== 'in', i = st.ftr !== 'out';
+      return { total: (o ? r[0] : 0) + (i ? r[1] : 0), broken: (o ? r[2] : 0) + (i ? r[3] : 0), off: (o ? r[4] : 0) + (i ? r[5] : 0) }; };
+    var c1;
+    if (ton) {
+      c1 = { x: ton.broken, y: 'จาก ' + fmt(ton.total) + ' เครื่อง', sub: 'ตอน' + ton.name + ' · ไม่ได้ใช้งาน ' + ton.off + ' เครื่อง' };
+      if (st.fty !== 'all' || st.ftr !== 'all') notes.push('ภาพร่างยังไม่มีข้อมูลชนิดหรือทางคู่รายตอน จึงแสดงทั้งตอน');
+    } else if (kk) {
+      var list = st.fty === 'all' ? TN : [st.fty], t = 0, b = 0, f = 0;
+      list.forEach(function (n) { var k = kkType(n); t += k.total; b += k.broken; f += k.off; });
+      c1 = { x: b, y: 'จาก ' + fmt(t) + ' เครื่อง', sub: 'แขวงขอนแก่น' + (st.fty !== 'all' ? ' · ' + st.fty : '') + (st.ftr === 'in' ? ' · ในทางคู่' : st.ftr === 'out' ? ' · นอกทางคู่' : '') + ' · ไม่ได้ใช้งาน ' + f + ' เครื่อง' };
+    } else if (st.fty !== 'all' || st.ftr !== 'all') {
+      if (st.fk === 'all' && st.fc === 'all' && st.ftr === 'all') { var nt = NT[st.fty]; c1 = { x: nt[1], y: 'จาก ' + fmt(nt[0]) + ' เครื่อง', sub: 'ชนิด ' + st.fty + ' ทั้งประเทศ' }; }
+      else { c1 = { x: '—', y: '', sub: 'ไม่มีข้อมูลแยกระดับนี้' }; notes.push('ภาพร่างมีข้อมูลแยกชนิดเฉพาะทั้งประเทศ และแยกทางคู่เฉพาะแขวงขอนแก่น ระบบจริงจะแยกได้ทุกแขวง'); }
+    } else {
+      var tt = 0, bb = 0, ff = 0, nd = 0;
+      units.forEach(function (u) { tt += u.total; if (u.broken === null) nd++; else { bb += u.broken; ff += u.off; } });
+      if (nd === units.length) c1 = { x: '—', y: 'จาก ' + fmt(tt) + ' เครื่อง', sub: 'ยังไม่ส่งรายงาน ' + nd + ' หน่วย' }; else
+      c1 = { x: bb, y: 'จาก ' + fmt(tt) + ' เครื่อง', sub: 'คิดเป็น ' + (tt ? (bb / tt * 100).toFixed(1) : '0') + '% · ไม่ได้ใช้งาน ' + ff + ' เครื่อง' + (nd ? ' · ยังไม่ส่งรายงาน ' + nd + ' หน่วย' : '') };
+    }
+    if (st.fo !== 'all') notes.push('ภาพร่างยังไม่มีข้อมูลผู้ดูแล ตัวเลขจึงยังไม่เปลี่ยนตามตัวกรองนี้');
+    var scopeKK = kk || (st.fk === 'all' && st.fc !== 'กลาง');
+    var c2, c3;
+    if (ton) {
+      c2 = { x: ton.down, unit: 'เครื่อง', sub: 'ใช้ได้บางส่วน ' + ton.part + ' · มีคนเฝ้า ' + ton.gOk + ' · จัดคนเฝ้าไม่ได้ ' + ton.gNo, hasTag: false, tag: '' };
+      c3 = { x: ton.over, unit: 'เครื่อง', sub: ton.max ? 'นานสุด ' + ton.max + ' วัน · กม.' + ton.km : 'ไม่มีรายการค้าง' };
+    } else if (scopeKK) {
+      c2 = { x: 6, unit: 'เครื่อง', sub: 'ใช้ได้บางส่วน 1 · มีคนเฝ้า 1 · จัดคนเฝ้าไม่ได้ 1 · ยังไม่ระบุ 4', hasTag: !kk, tag: 'ข้อมูลจากแขวงขอนแก่นเท่านั้น' };
+      c3 = { x: 6, unit: 'เครื่อง', sub: 'นานสุด 97 วัน · กม.486+254.50 แขวงขอนแก่น' };
+    } else {
+      c2 = { x: '—', unit: '', sub: 'หน่วยที่เลือกยังไม่ได้กรอกช่องสภาพการใช้งาน', hasTag: false, tag: '' };
+      c3 = { x: '—', unit: '', sub: 'หน่วยที่เลือกยังไม่มีข้อมูลวันที่แจ้ง' };
+    }
+    var types;
+    if (kk) types = TN.map(function (n) { var k = kkType(n); return { name: n, broken: k.broken, total: k.total }; });
+    else if (st.fk === 'all' && st.fc === 'all') types = TN.map(function (n) { return { name: n, broken: NT[n][1], total: NT[n][0] }; });
+    else types = TN.map(function (n) { return { name: n, broken: '—', total: '—' }; });
+    var mkRow = function (u) { var nd = u.broken === null;
+      return { name: u.name, total: fmt(u.total), ok: nd ? 'ยังไม่ส่ง' : fmt(u.total - u.broken - u.off), broken: nd ? '—' : u.broken, off: nd ? '—' : u.off, longest: u.longest, link: u.name === 'ขอนแก่น', nolink: u.name !== 'ขอนแก่น' }; };
+    var groups = [['กลาง', 'ศูนย์บำรุงรักษาส่วนกลาง'], ['ภูมิภาค', 'ศูนย์บำรุงรักษาส่วนภูมิภาค']].map(function (g) {
+      return { name: g[1], rows: units.filter(function (u) { return u.center === g[0]; }).map(mkRow) }; }).filter(function (g) { return g.rows.length; });
+    var all = this.unitData();
+    var opt = {
+      c: [{ v: 'all', l: 'ทุกศูนย์' }, { v: 'กลาง', l: 'ศูนย์บำรุงรักษาส่วนกลาง' }, { v: 'ภูมิภาค', l: 'ศูนย์บำรุงรักษาส่วนภูมิภาค' }],
+      k: [{ v: 'all', l: 'ทุกแขวง' }].concat(all.filter(function (u) { return st.fc === 'all' || u.center === st.fc; }).map(function (u) { return { v: u.name, l: u.name }; })),
+      t: [{ v: 'all', l: kk ? 'ทุกตอน' : 'เลือกแขวงขอนแก่นก่อน' }].concat(kk ? tons.map(function (t) { return { v: t.name, l: t.name }; }) : []),
+      ty: [{ v: 'all', l: 'ทุกชนิด' }].concat(TN.map(function (n) { return { v: n, l: n }; })),
+      tr: [{ v: 'all', l: 'ทั้งหมด' }, { v: 'in', l: 'ในทางคู่' }, { v: 'out', l: 'นอกทางคู่' }],
+      o: [{ v: 'all', l: 'ทั้งหมด' }, { v: 'srt', l: 'การรถไฟฯ' }, { v: 'contract', l: 'ตามสัญญา' }]
+    };
+    var val = function (e) { return e && e.target ? e.target.value : e; };
+    var on = {
+      c: function (e) { self.setState({ fc: val(e), fk: 'all', ft: 'all', level: 'th', sel: -1, msg: '' }); },
+      k: function (e) { var v = val(e); self.setState({ fk: v, ft: 'all', level: v === 'ขอนแก่น' ? 'kk' : 'th', sel: -1, msg: '' }); },
+      t: function (e) { self.setState({ ft: val(e), level: 'kk', sel: -1, msg: '' }); },
+      ty: function (e) { self.setState({ fty: val(e) }); },
+      tr: function (e) { self.setState({ ftr: val(e) }); },
+      o: function (e) { self.setState({ fo: val(e) }); },
+      reset: function () { self.setState({ fc: 'all', fk: 'all', ft: 'all', fty: 'all', ftr: 'all', fo: 'all', level: 'th', sel: -1, msg: '' }); }
+    };
+    var parts = [st.fc === 'all' ? 'ทั้งประเทศ' : (st.fc === 'กลาง' ? 'ศูนย์ส่วนกลาง' : 'ศูนย์ส่วนภูมิภาค')];
+    if (st.fk !== 'all') parts.push('แขวง' + st.fk);
+    if (st.ft !== 'all') parts.push('ตอน' + st.ft);
+    var extra = [];
+    if (st.fty !== 'all') extra.push(st.fty);
+    if (st.ftr !== 'all') extra.push(st.ftr === 'in' ? 'ในทางคู่' : 'นอกทางคู่');
+    if (st.fo !== 'all') extra.push(st.fo === 'srt' ? 'ผู้ดูแล การรถไฟฯ' : 'ผู้ดูแล ตามสัญญา');
+    return { f: { c: st.fc, k: st.fk, t: st.ft, ty: st.fty, tr: st.ftr, o: st.fo }, opt: opt, on: on, tonDisabled: !kk,
+      scope: parts.join(' › ') + (extra.length ? ' · ' + extra.join(' · ') : ''), note: notes.join(' · '), hasNote: notes.length > 0,
+      c1: c1, c2: c2, c3: c3, types: types, groups: groups, foot: (function () { var t = 0, b = 0, f = 0, okn = 0, rep = true, lg = '—'; units.forEach(function (u) { t += u.total; if (u.broken === null) rep = false; else { b += u.broken; f += u.off; okn += u.total - u.broken - u.off; } if (u.longest !== '—') lg = u.longest; }); return { total: fmt(t), ok: rep ? fmt(okn) : (okn ? fmt(okn) + ' + ยังไม่ส่ง' : 'ยังไม่ส่ง'), broken: okn || rep ? b : '—', off: f, longest: lg }; })() };
+  }
+  zoomVals() {
+    var self = this, st = this.state;
+    var on = st.zl === st.level;
+    var s = on ? (st.zs || 1) : 1, x = on ? (st.zx || 0) : 0, y = on ? (st.zy || 0) : 0;
+    var order = ['th', 'kk', 'gate'];
+    return {
+      zt: { s: s.toFixed(3), x: Math.round(x), y: Math.round(y), cursor: st.zdrag ? 'grabbing' : (s > 1 ? 'grab' : 'default') },
+      mapRef: function (el) { if (el && !el.__wz) { el.__wz = true; el.addEventListener('wheel', function (ev) { ev.preventDefault(); }, { passive: false }); } },
+      wheel: function (e) {
+        var r = e.currentTarget.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+        var zin = e.deltaY < 0, ns = Math.min(6, Math.max(1, s * (zin ? 1.2 : 1 / 1.2)));
+        var now = Date.now();
+        if (!zin && s <= 1.001) {
+          if (now - (self.__lz || 0) > 600 && st.level !== 'th') { self.__lz = now; var i = order.indexOf(st.level); self.setState({ level: order[i - 1], sel: -1, msg: '', zl: null }); }
+          return;
+        }
+        if (ns <= 1.001) { self.setState({ zl: st.level, zs: 1, zx: 0, zy: 0 }); return; }
+        self.setState({ zl: st.level, zs: ns, zx: mx - (mx - x) * (ns / s), zy: my - (my - y) * (ns / s) });
+      },
+      dragStart: function (e) { if (s <= 1) return; self.__d = { cx: e.clientX, cy: e.clientY, x: x, y: y }; self.setState({ zdrag: true }); },
+      dragMove: function (e) { var d = self.__d; if (!d) return; self.setState({ zl: st.level, zx: d.x + e.clientX - d.cx, zy: d.y + e.clientY - d.cy }); },
+      dragEnd: function () { if (self.__d) { self.__d = null; self.setState({ zdrag: false }); } }
+    };
+  }
+  renderVals() {
+    var R = function (n) { var a = []; for (var i = 0; i < n; i++) a.push({ red: true, amber: false, grey: false }); return a; };
+    var G = function (n) { var a = []; for (var i = 0; i < n; i++) a.push({ red: false, amber: false, grey: true }); return a; };
+    var seg = function (name, grow, dots, nodata) {
+      return { name: name, grow: grow, dots: dots, nodata: !!nodata, hasdata: !nodata,
+        sr: name + (nodata ? ' ยังไม่ส่งรายงาน' : ' ชำรุด ' + dots.length + ' เครื่อง') };
+    };
+    var kk = R(6).concat([{ red: false, amber: true, grey: false }]);
+    var lines = [
+      { name: 'สายเหนือ', segs: [seg('ย่านพิเศษ', 1, [], true), seg('อยุธยา', 1, [], true), seg('นครสวรรค์', 2, []), seg('ลำปาง', 3, G(4))] },
+      { name: 'สายหนองคาย', segs: [seg('ภาคกลาง', 1, [], true), seg('อยุธยา', 1, [], true), seg('แก่งคอย', 1.5, []), seg('ขอนแก่น', 4, kk)] },
+      { name: 'สายอุบลราชธานี', segs: [seg('แก่งคอย', 1.5, []), seg('ลำชี', 4, [])] },
+      { name: 'สายใต้', segs: [seg('ธนบุรี', 1.5, [], true), seg('หัวหิน', 3, []), seg('ทุ่งสง', 3, G(4)), seg('หาดใหญ่', 2, [], true)] },
+      { name: 'สายตะวันออก', segs: [seg('ย่านพิเศษ', 1, [], true), seg('ฉะเชิงเทรา', 2, G(8)), seg('ศรีราชา', 1.5, G(1))] }
+    ];
+    var row = function (name, total, ok, broken, off, longest, link) {
+      return { name: name, total: total, ok: ok, broken: broken, off: off, longest: longest, link: !!link, nolink: !link };
+    };
+    var groups = [
+      { name: 'ศูนย์บำรุงรักษาส่วนกลาง', rows: [
+        row('ภาคกลาง', '11', 'ยังไม่ส่ง', '—', '—', '—'),
+        row('ย่านพิเศษ', '39', 'ยังไม่ส่ง', '—', '—', '—'),
+        row('อยุธยา', '24', 'ยังไม่ส่ง', '—', '—', '—'),
+        row('ธนบุรี', '160', 'ยังไม่ส่ง', '—', '—', '—')
+      ] },
+      { name: 'ศูนย์บำรุงรักษาส่วนภูมิภาค', rows: [
+        row('แก่งคอย', '53', '53', '0', '0', '—'),
+        row('ลำชี', '124', '124', '0', '0', '—'),
+        row('ขอนแก่น', '180', '171', '7', '2', '97 วัน', true),
+        row('นครสวรรค์', '91', '91', '0', '0', '—'),
+        row('ลำปาง', '106', '102', '4', '0', '—'),
+        row('หัวหิน', '17', '17', '0', '0', '—'),
+        row('ทุ่งสง', '147', '143', '4', '0', '—'),
+        row('หาดใหญ่', '96', 'ยังไม่ส่ง', '—', '—', '—'),
+        row('ฉะเชิงเทรา', '106', '98', '8', '0', '—'),
+        row('ศรีราชา', '80', '79', '1', '0', '—')
+      ] }
+    ];
+    var types = [
+      { name: 'ก.0', broken: 1, total: 55 }, { name: 'ก.1', broken: 2, total: 280 },
+      { name: 'ก.2', broken: 0, total: 1 }, { name: 'ก.3', broken: 0, total: 20 },
+      { name: 'ก.4', broken: 0, total: 16 }, { name: 'ข.1', broken: 21, total: 858 },
+      { name: 'ข.2', broken: 0, total: 4 }
+    ];
+    return Object.assign({}, this.mapVals(), this.filterVals(), this.zoomVals());
+  }
+}
+</script>
+</body>
+</html>

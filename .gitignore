@@ -1,0 +1,14 @@
+.DS_Store
+Thumbs.db
+desktop.ini
+__pycache__/
+*.pyc
+node_modules/
+.env
+# ไฟล์ shapefile Natural Earth ขนาดใหญ่ ดาวน์โหลดใหม่ได้ (ดู tools/map/README.md)
+tools/map/ne_10m_*
+# ไฟล์เสียงประชุม (44 MB) ใช้ไฟล์ถอดความแทน
+*.m4a
+# ไฟล์ชั่วคราวของ Google Drive
+.tmp.drivedownload/
+.tmp.driveupload/

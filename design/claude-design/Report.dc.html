@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>แจ้งและยกเลิกเหตุขัดข้อง</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#1D4E89}a:hover{color:#123A6B}
+.lab{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px}
+.inp{font:inherit;font-weight:400;color:#14202E;padding:10px 12px;min-height:44px;box-sizing:border-box;border:1px solid #98A2B3;border-radius:8px;background:#FFFFFF}
+.new{font-size:11px;font-weight:700;background:#E0EAFF;color:#1D3E8A;padding:1px 8px;border-radius:999px;margin-left:6px;vertical-align:middle}
+.hint{font-weight:400;font-size:13px;color:#55606E}
+</style>
+</helmet>
+<div style="min-height: 100vh; font-family: 'IBM Plex Sans Thai', system-ui, sans-serif; color: #14202E; font-size: 15px; line-height: 1.5">
+  <header style="background: #1D3557; color: #FFFFFF; padding: 12px 32px; display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center">
+    <div style="display: flex; flex-direction: column; flex: 1 1 280px">
+      <span style="font-weight: 700; font-size: 17px">ระบบเครื่องกั้นถนน</span>
+      <span style="font-size: 13px; color: #C9D6E8">ฝ่ายการอาณัติสัญญาณและโทรคมนาคม</span>
+    </div>
+    <nav aria-label="เมนูหลัก" style="display: flex; flex-wrap: wrap; gap: 4px">
+      <a href="Main.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">ภาพรวมทั้งประเทศ</a>
+      <a href="Khaeng.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">หน้าแขวง</a>
+      <a href="Report.dc.html" aria-current="page" style="color: #FFFFFF; background: rgba(255,255,255,0.14); padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 600">แจ้งเหตุขัดข้อง</a>
+      <a href="Close.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">งานค้าง <span style="background: #D92D20; color: #FFFFFF; border-radius: 999px; padding: 0 8px; font-size: 13px">7</span></a>
+    </nav>
+    <div style="font-size: 13px; background: rgba(255,255,255,0.1); padding: 8px 12px; border-radius: 8px">STLx07 · สสญ.ขอ. · แก้ไขได้</div>
+  </header>
+
+  <main style="max-width: 960px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 24px">
+    <nav aria-label="ประเภทงาน" style="display: flex; gap: 4px; background: #E6EAF0; padding: 4px; border-radius: 10px; align-self: flex-start">
+      <a href="Report.dc.html" aria-current="page" style="padding: 10px 16px; min-height: 44px; box-sizing: border-box; border-radius: 8px; text-decoration: none; color: #14202E; background: #FFFFFF; font-weight: 700; display: inline-flex; align-items: center">แจ้งเหตุใหม่</a>
+      <a href="Close.dc.html" style="padding: 10px 16px; min-height: 44px; box-sizing: border-box; border-radius: 8px; text-decoration: none; color: #344054; font-weight: 600; display: inline-flex; align-items: center">อัปเดต / ปิดงาน (7)</a>
+    </nav>
+    <div>
+      <h1 style="margin: 0; font-size: 28px; font-weight: 700">แจ้งเหตุขัดข้อง (เปิดงาน)</h1>
+      <p style="margin: 4px 0 0; color: #55606E">ช่องที่มีป้าย <span class="new" style="margin-left: 0">ใหม่</span> คือช่องที่เพิ่มจากฟอร์มเดิม ช่องอื่นเหมือนเดิม · บันทึกได้เฉพาะเครื่องกั้นในแขวงของตัวเอง</p>
+    </div>
+
+    <form aria-label="แจ้งเหตุขัดข้อง" style="display: flex; flex-direction: column; gap: 24px">
+      <section aria-labelledby="s1" style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 18px">
+        <h2 id="s1" style="margin: 0; font-size: 18px; font-weight: 700">1. เครื่องกั้นและโทรเลขแจ้ง</h2>
+        <label class="lab">เลือกเครื่องกั้น *<span class="hint">พิมพ์ กม. หรือชื่อสถานี แล้วเลือกจากรายชื่อ · ใช้แทนการพิมพ์ ภาค สทล. ระหว่างสถานี ประเภท พื้นที่ สสญ. และพิกัด</span>
+          <input class="inp" type="search" defaultValue="539+715" aria-describedby="picked">
+        </label>
+        <div id="picked" style="display: flex; flex-wrap: wrap; gap: 6px 18px; background: #F4F6F8; border: 1px solid #D5DBE3; border-radius: 8px; padding: 12px 14px; font-size: 14px">
+          <span style="font-weight: 700">ข.1 กม.539+715.50</span><span>กุมภวาปี – ห้วยสามพาด</span><span>ตอนอุดรธานี</span><span>วงจรไฟตอน · วงศ์กิตติฯ</span><span style="color: #55606E">ภาค แขวง และพิกัด เติมให้อัตโนมัติ</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px">
+          <label class="lab">วันที่ชำรุด *<input class="inp" type="text" defaultValue="7 พ.ย. 2569"></label>
+          <label class="lab"><span>เวลา<span class="new">ใหม่</span></span><input class="inp" type="text" defaultValue="09:30"></label>
+          <label class="lab">เลขที่โทรเลขแจ้งขัดข้อง *<input class="inp" type="text" defaultValue="หพ.01"></label>
+        </div>
+      </section>
+
+      <section aria-labelledby="s2" style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 18px">
+        <h2 id="s2" style="margin: 0; font-size: 18px; font-weight: 700">2. อาการและสภาพการใช้งาน</h2>
+        <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+          <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+            <legend style="font-weight: 600; font-size: 14px; padding: 0; margin-bottom: 8px">{{g.label}} *<span class="new">ใหม่</span></legend>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px">
+              <sc-for list="{{g.opts}}" as="o" hint-placeholder-count="4">
+                <sc-if value="{{o.on}}" hint-placeholder-val="{{ false }}"><button type="button" aria-pressed="true" onClick="{{o.pick}}" style="font: inherit; font-size: 14px; min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 2px solid #1D3557; background: #1D3557; color: #FFFFFF; font-weight: 600; cursor: pointer">{{o.label}}</button></sc-if>
+                <sc-if value="{{o.off}}" hint-placeholder-val="{{ true }}"><button type="button" aria-pressed="false" onClick="{{o.pick}}" style="font: inherit; font-size: 14px; min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 1px solid #98A2B3; background: #FFFFFF; color: #14202E; cursor: pointer">{{o.label}}</button></sc-if>
+              </sc-for>
+            </div>
+          </fieldset>
+        </sc-for>
+        <p style="margin: 0; font-size: 13px; color: #55606E">สภาพ "ใช้ไม่ได้" และยังไม่จัดคนเฝ้า จะขึ้นเป็นรายการเร่งด่วนบนหน้าภาพรวม</p>
+      </section>
+
+      <section aria-labelledby="s3" style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 18px">
+        <h2 id="s3" style="margin: 0; font-size: 18px; font-weight: 700">3. สาเหตุและงานซ่อม</h2>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px">
+          <label class="lab">สาเหตุการชำรุด *
+            <select class="inp" defaultValue="ระบบไฟฟ้า/หม้อแปลง/สายไฟ/สัญญาณ"><option>โจรกรรม/ทำลายทรัพย์สิน</option><option>ระบบไฟฟ้า/หม้อแปลง/สายไฟ/สัญญาณ</option><option>ระบบควบคุม/เซนเซอร์/เครื่องนับล้อ</option><option>กลไกคาน/มอเตอร์/อุปกรณ์เครื่องกั้น</option><option>อุบัติเหตุ/แรงกระแทก/ปัจจัยภายนอก</option><option>ไม่ทราบสาเหตุ/รอตรวจสอบ</option></select>
+          </label>
+          <label class="lab"><span>สถานะงานซ่อม *<span class="new">ใหม่</span></span>
+            <select class="inp" defaultValue="รออะไหล่"><option>รอดำเนินการ</option><option>กำลังดำเนินการ</option><option>รออะไหล่</option></select>
+          </label>
+        </div>
+        <label class="lab">รายละเอียดสาเหตุ *<textarea class="inp" rows="3" defaultValue="กำลังตรวจสอบแก้ไข ตัวต้านทานชำรุด"></textarea></label>
+        <label class="lab"><span>รูปถ่าย<span class="new">ใหม่</span></span><span class="hint">ถ่ายจากมือถือได้ เช่น ตู้ที่ถูกงัด หรือคานที่หัก</span><input class="inp" type="file" accept="image/*" multiple=""></label>
+      </section>
+
+      <div style="background: #EEF2F6; border-radius: 12px; padding: 14px 18px; font-size: 14px; color: #344054">บันทึกแล้วงานจะอยู่ในเมนู <a href="Close.dc.html" style="font-weight: 600">งานค้าง</a> ของแขวง ใช้หน้านั้นอัปเดตความคืบหน้าและปิดงาน (ยกเลิกขัดข้อง) เมื่อซ่อมเสร็จ</div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-end">
+        <a href="Khaeng.dc.html" style="font-weight: 600; color: #1D3557; border: 1px solid #98A2B3; background: #FFFFFF; border-radius: 8px; padding: 10px 20px; min-height: 44px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center">ยกเลิก</a>
+        <a href="Khaeng.dc.html" style="font-weight: 600; color: #FFFFFF; background: #1D3557; border-radius: 8px; padding: 10px 24px; min-height: 44px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center">บันทึกข้อมูล</a>
+      </div>
+    </form>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1480}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sym: 'คานลงช้า', use: 'ใช้ได้บางส่วน', guard: 'ไม่ต้องจัด' };
+  }
+  renderVals() {
+    var self = this;
+    var mk = function (key, label, list) {
+      return { label: label, opts: list.map(function (x) {
+        var on = self.state[key] === x;
+        return { label: x, on: on, off: !on, pick: function () { var s = {}; s[key] = x; self.setState(s); } };
+      }) };
+    };
+    return { groups: [
+      mk('sym', 'อาการ', ['คานลงแล้วไม่ขึ้น', 'คานลงช้า', 'คานไม่ลง', 'ไฟวาบไม่ติด', 'ไม่ทำงานด้านขบวนขึ้นหรือลง', 'อื่นๆ']),
+      mk('use', 'สภาพการใช้งาน', ['ใช้งานได้ปกติ', 'ใช้ได้บางส่วน', 'ใช้ไม่ได้']),
+      mk('guard', 'จัดคนเฝ้า (เป็นแผง)', ['จัดแล้ว', 'ยังไม่จัด', 'จัดไม่ได้', 'ไม่ต้องจัด'])
+    ] };
+  }
+}
+</script>
+</body>
+</html>
