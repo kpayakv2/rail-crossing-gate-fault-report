@@ -27,3 +27,17 @@
 
 ## แผนที่
 `tools/map/` สร้างภาพพื้นแผนที่จาก Natural Earth และระบายสีเขตแขวงบนแผนที่ รฟท. วิธีรันดู `tools/map/README.md`
+
+## Agent skills
+
+### Issue tracker
+
+งานค้างและ issue อยู่ใน GitHub Issues ของ `kpayakv2/rail-crossing-gate-fault-report` ใช้ `gh` CLI — ดู `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+ใช้ label มาตรฐานห้าตัว: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix` — ดู `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+single-context: `CONTEXT.md` ที่ root และ ADR ใน `docs/adr/` — ดู `docs/agents/domain.md`.
