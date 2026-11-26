@@ -38,7 +38,7 @@ a{color:#1D4E89}a:hover{color:#123A6B}
     <div style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between">
       <div>
         <h1 style="margin: 0; font-size: 28px; font-weight: 700">สถานะเครื่องกั้นถนนทั่วประเทศ</h1>
-        <p style="margin: 4px 0 0; color: #55606E">ข้อมูล ณ 9 พ.ย. 2569 เวลา 16:00 น.</p>
+        <p style="margin: 4px 0 0; color: #55606E">ข้อมูล ณ 9 พ.ย. 2569 เวลา 21:00 น.</p>
       </div>
       <button type="button" style="font: inherit; font-weight: 600; background: #FFFFFF; color: #1D3557; border: 1px solid #1D3557; border-radius: 8px; padding: 10px 18px; min-height: 44px; cursor: pointer">พิมพ์รายงานรายสัปดาห์ (แบบฟอร์มเดิม)</button>
     </div>
@@ -78,11 +78,20 @@ a{color:#1D4E89}a:hover{color:#123A6B}
       <sc-if value="{{hasNote}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 13px; color: #93370D; background: #FFFAEB; border-radius: 8px; padding: 8px 12px">{{note}}</p></sc-if>
     </form>
 
+    <sc-if value="{{urgent.show}}" hint-placeholder-val="{{ true }}">
+      <a href="Khaeng.dc.html" style="text-decoration: none; background: #FEF3F2; border: 2px solid #D92D20; color: #7A271A; border-radius: 12px; padding: 14px 18px; display: flex; flex-direction: column; gap: 4px">
+        <span style="font-size: 17px; font-weight: 700">เหตุเร่งด่วน {{urgent.n}} เครื่อง · ใช้ไม่ได้ และยังไม่จัดหรือจัดคนเฝ้าไม่ได้</span>
+        <span style="font-size: 14px">{{urgent.list}}</span>
+        <span style="font-size: 13px; color: #912018">{{urgent.sub}}</span>
+      </a>
+    </sc-if>
+
     <section aria-label="สรุป" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px">
       <a href="#units" style="text-decoration: none; color: #14202E; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px">
         <span style="font-size: 14px; color: #55606E; font-weight: 500">ชำรุดอยู่</span>
         <span style="font-size: 36px; font-weight: 700; line-height: 1.1; color: #B42318">{{c1.x}} <span style="font-size: 18px; color: #55606E; font-weight: 500">{{c1.y}}</span></span>
         <span style="font-size: 13px; color: #55606E">{{c1.sub}}</span>
+        <span style="font-size: 12px; color: #55606E">{{c1.asof}}</span>
       </a>
       <a href="Khaeng.dc.html" style="text-decoration: none; color: #14202E; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px">
         <span style="font-size: 14px; color: #55606E; font-weight: 500">ใช้งานไม่ได้</span>
@@ -94,7 +103,7 @@ a{color:#1D4E89}a:hover{color:#123A6B}
         <span style="font-size: 14px; color: #55606E; font-weight: 500">ค้างเกิน 30 วัน</span>
         <span style="font-size: 36px; font-weight: 700; line-height: 1.1; color: #93370D">{{c3.x}} <span style="font-size: 18px; color: #55606E; font-weight: 500">{{c3.unit}}</span></span>
         <span style="font-size: 13px; color: #55606E">{{c3.sub}}</span>
-        <sc-if value="{{c2.hasTag}}" hint-placeholder-val="{{ true }}"><span style="align-self: flex-start; font-size: 12px; background: #EEF2F6; color: #344054; padding: 2px 8px; border-radius: 999px">{{c2.tag}}</span></sc-if>
+        <sc-if value="{{c3.hasTag}}" hint-placeholder-val="{{ true }}"><span style="align-self: flex-start; font-size: 12px; background: #EEF2F6; color: #344054; padding: 2px 8px; border-radius: 999px">{{c3.tag}}</span></sc-if>
       </a>
       <div style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px">
         <span style="font-size: 14px; color: #55606E; font-weight: 500">ชำรุดแยกตามชนิด · ชำรุด / ทั้งหมด</span>
@@ -180,13 +189,14 @@ a{color:#1D4E89}a:hover{color:#123A6B}
             <sc-if value="{{hasSel}}" hint-placeholder-val="{{ false }}">
               <div style="display: flex; flex-direction: column; gap: 10px">
                 <div>
-                  <h3 style="margin: 0; font-size: 18px; font-weight: 700">ข.1 กม.{{sel.km}}</h3>
-                  <p style="margin: 2px 0 0; font-size: 14px; color: #55606E">{{sel.between}} · แขวงขอนแก่น</p>
+                  <h3 style="margin: 0; font-size: 18px; font-weight: 700">{{sel.type}} กม.{{sel.km}}</h3>
+                  <p style="margin: 2px 0 0; font-size: 14px; color: #55606E">{{sel.between}} · แขวง{{sel.khaeng}}</p>
                 </div>
                 <dl style="margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px">
                   <dt style="color: #55606E">อาการ</dt><dd style="margin: 0">{{sel.sym}}</dd>
                   <dt style="color: #55606E">สาเหตุ</dt><dd style="margin: 0">{{sel.cause}}</dd>
-                  <dt style="color: #55606E">สภาพ</dt><dd style="margin: 0; color: #B42318; font-weight: 600">ใช้งานไม่ได้</dd>
+                  <dt style="color: #55606E">สภาพ</dt><dd style="margin: 0; color: #B42318; font-weight: 600">{{sel.use}}</dd>
+                  <dt style="color: #55606E">คนเฝ้า</dt><dd style="margin: 0">{{sel.guard}}</dd>
                   <dt style="color: #55606E">ค้าง</dt><dd style="margin: 0; font-weight: 600">{{sel.days}} วัน</dd>
                   <dt style="color: #55606E">พิกัด</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">{{sel.ll}}</dd>
                 </dl>
@@ -205,11 +215,11 @@ a{color:#1D4E89}a:hover{color:#123A6B}
         <div style="overflow-x: auto">
           <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 480px">
             <thead>
-              <tr><th scope="col" class="th" style="text-align: left">แขวง</th><th scope="col" class="th">ทั้งหมด</th><th scope="col" class="th">ปกติ</th><th scope="col" class="th">ชำรุด</th><th scope="col" class="th">ไม่ได้ใช้งาน</th><th scope="col" class="th">ค้างนานสุด</th></tr>
+              <tr><th scope="col" class="th" style="text-align: left">แขวง</th><th scope="col" class="th">ทั้งหมด</th><th scope="col" class="th">ปกติ</th><th scope="col" class="th">ชำรุด</th><th scope="col" class="th">ไม่ได้ใช้งาน</th><th scope="col" class="th">ค้างนานสุด</th><th scope="col" class="th">ยืนยันล่าสุด</th></tr>
             </thead>
             <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
               <tbody>
-                <tr><th scope="rowgroup" colspan="6" style="text-align: left; padding: 14px 12px 6px; font-size: 13px; color: #1D3557; background: #F4F6F8">{{g.name}}</th></tr>
+                <tr><th scope="rowgroup" colspan="7" style="text-align: left; padding: 14px 12px 6px; font-size: 13px; color: #1D3557; background: #F4F6F8">{{g.name}}</th></tr>
                 <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="4">
                   <tr>
                     <th scope="row" class="td" style="text-align: left; font-weight: 500">
@@ -221,16 +231,17 @@ a{color:#1D4E89}a:hover{color:#123A6B}
                     <td class="td" style="font-weight: 700; color: #B42318">{{r.broken}}</td>
                     <td class="td">{{r.off}}</td>
                     <td class="td">{{r.longest}}</td>
+                    <td class="td" style="white-space: nowrap">{{r.asof}}</td>
                   </tr>
                 </sc-for>
               </tbody>
             </sc-for>
             <tfoot>
-              <tr><th scope="row" class="td" style="text-align: left; font-weight: 700">รวมหน่วยที่เลือก</th><td class="td" style="font-weight: 700">{{foot.total}}</td><td class="td" style="font-weight: 700">{{foot.ok}}</td><td class="td" style="font-weight: 700; color: #B42318">{{foot.broken}}</td><td class="td" style="font-weight: 700">{{foot.off}}</td><td class="td" style="font-weight: 700">{{foot.longest}}</td></tr>
+              <tr><th scope="row" class="td" style="text-align: left; font-weight: 700">รวมหน่วยที่เลือก</th><td class="td" style="font-weight: 700">{{foot.total}}</td><td class="td" style="font-weight: 700">{{foot.ok}}</td><td class="td" style="font-weight: 700; color: #B42318">{{foot.broken}}</td><td class="td" style="font-weight: 700">{{foot.off}}</td><td class="td" style="font-weight: 700">{{foot.longest}}</td><td class="td"></td></tr>
             </tfoot>
           </table>
         </div>
-        <p style="margin: 12px 0 0; font-size: 13px; color: #55606E">"ยังไม่ส่ง" = ไม่มีรายงานในรอบนี้ ไม่ได้แปลว่าไม่เสีย · คลิกชื่อแขวงเพื่อดูรายละเอียด</p>
+        <p style="margin: 12px 0 0; font-size: 13px; color: #55606E">"ยังไม่ส่ง" = แขวงไม่ได้ยืนยันข้อมูลประจำวันทั้งวันนี้และเมื่อวาน ไม่ได้แปลว่าไม่เสีย และไม่นับในตัวหารของ % ชำรุด · ภาพร่างใช้รายงานรายสัปดาห์ 26 ต.ค.–1 พ.ย. แทนการยืนยันของแขวงที่ยังไม่มีรายงานประจำวัน · คลิกชื่อแขวงเพื่อดูรายละเอียด</p>
       </section>
     </div>
   </main>
@@ -242,13 +253,14 @@ class Component extends DCLogic {
   mapVals() {
     var self = this;
     var gates = [
-      { km: '486+254.50', ton: 'ขอนแก่น', between: 'น้ำพอง – ห้วยเสียว', lat: 16.726017, lng: 102.869518, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง 30 kVA', days: 97 },
-      { km: '497+029.00', ton: 'ขอนแก่น', between: 'ห้วยเสียว – เขาสวนกวาง', lat: 16.819485, lng: 102.871762, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง', days: 84 },
-      { km: '613+116.30', ton: 'หนองคาย', between: 'นาพู่ – นาทา', lat: 17.800099, lng: 102.75987, sym: 'ยังไม่ระบุ', cause: 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', days: 80 },
-      { km: '614+558.92', ton: 'หนองคาย', between: 'นาพู่ – นาทา', lat: 17.812736, lng: 102.756053, sym: 'ยังไม่ระบุ', cause: 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', days: 80 },
-      { km: '481+724.00', ton: 'ขอนแก่น', between: 'โนนพยอม – น้ำพอง', lat: 16.689084, lng: 102.851123, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · สายวงจร', days: 49 },
-      { km: '504+642.00', ton: 'ขอนแก่น', between: 'เขาสวนกวาง – โนนสะอาด', lat: 16.88648, lng: 102.88349, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง', days: 34 }
+      { km: '486+254.50', ton: 'ขอนแก่น', between: 'น้ำพอง – ห้วยเสียว', lat: 16.726017, lng: 102.869518, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง 30 kVA', days: 97, guard: 'ยังไม่ระบุ' },
+      { km: '497+029.00', ton: 'ขอนแก่น', between: 'ห้วยเสียว – เขาสวนกวาง', lat: 16.819485, lng: 102.871762, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง', days: 84, guard: 'ยังไม่ระบุ' },
+      { km: '613+116.30', ton: 'หนองคาย', between: 'นาพู่ – นาทา', lat: 17.800099, lng: 102.75987, sym: 'ยังไม่ระบุ', cause: 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', days: 80, guard: 'จัดแล้ว' },
+      { km: '614+558.92', ton: 'หนองคาย', between: 'นาพู่ – นาทา', lat: 17.812736, lng: 102.756053, sym: 'ยังไม่ระบุ', cause: 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', days: 80, guard: 'จัดไม่ได้ · เหตุเร่งด่วน' },
+      { km: '481+724.00', ton: 'ขอนแก่น', between: 'โนนพยอม – น้ำพอง', lat: 16.689084, lng: 102.851123, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · สายวงจร', days: 49, guard: 'ยังไม่ระบุ' },
+      { km: '504+642.00', ton: 'ขอนแก่น', between: 'เขาสวนกวาง – โนนสะอาด', lat: 16.88648, lng: 102.88349, sym: 'คานลงแล้วไม่ขึ้น', cause: 'โจรกรรม · หม้อแปลง', days: 34, guard: 'ยังไม่ระบุ' }
     ];
+    var fx = this.fx();
     var lv = this.state.level, sel = this.state.sel;
     var box;
     if (lv === 'th') box = { n: 20.6, s: 5.5, w: 89.0, e: 114.0 };
@@ -260,7 +272,9 @@ class Component extends DCLogic {
     if (lv === 'th') {
       [["ขอนแก่น", 61.71, 28.23, 7, true], ["ลำปาง", 35.66, 16.94, 4, false], ["ทุ่งสง", 32.3, 73.98, 4, false], ["ฉะเชิงเทรา", 56.86, 45.03, 8, false], ["ศรีราชา", 46.06, 50.02, 1, false]].forEach(function (c) {
         if (!self.unitVisible(c[0])) return;
-        clusters.push({ x: c[1], y: c[2], n: c[3], bg: c[4] ? '#D92D20' : '#475467', label: 'แขวง' + c[0] + ' ชำรุด ' + c[3] + ' เครื่อง',
+        var n = fx.zoneN(c[0], c[3]);
+        if (n === 0) return;
+        clusters.push({ x: c[1], y: c[2], n: n, bg: c[4] ? '#D92D20' : '#475467', label: 'แขวง' + c[0] + ' ชำรุด ' + c[3] + ' เครื่อง',
           pick: function () { if (c[4]) self.setState({ level: 'kk', sel: -1, msg: '' }); else self.setState({ msg: 'แขวง' + c[0] + ' ชำรุด ' + c[3] + ' เครื่อง แต่ยังไม่มีพิกัดรายจุดในระบบ จึงซูมเข้าไม่ได้' }); } });
       });
     } else {
@@ -272,6 +286,7 @@ class Component extends DCLogic {
         var q = P(g.lat, g.lng);
         if (!inside(q)) return;
         if (self.state.ft !== 'all' && g.ton !== self.state.ft) return;
+        if (fx.owner || !fx.kkMatch) return;
         var on = lv === 'gate' && i === sel;
         dots.push({ x: q.x, y: q.y, fill: on ? '#1D3557' : '#D92D20', label: 'กม.' + g.km + ' ' + g.between + ' ค้าง ' + g.days + ' วัน',
           pick: function () { self.setState({ level: 'gate', sel: i, msg: '' }); } });
@@ -279,38 +294,51 @@ class Component extends DCLogic {
       });
     }
     var s = sel >= 0 && lv === 'gate' ? gates[sel] : null;
-    var selV = s ? { km: s.km, between: s.between, sym: s.sym, cause: s.cause, days: s.days, ll: s.lat.toFixed(6) + ', ' + s.lng.toFixed(6),
+    var selV = s ? { km: s.km, type: 'ข.1', khaeng: 'ขอนแก่น', use: 'ใช้ไม่ได้', guard: s.guard, between: s.between, sym: s.sym, cause: s.cause, days: s.days, ll: s.lat.toFixed(6) + ', ' + s.lng.toFixed(6),
       sv: 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + s.lat + ',' + s.lng,
-      gm: 'https://www.google.com/maps/search/?api=1&query=' + s.lat + ',' + s.lng } : { km: '', between: '', sym: '', cause: '', days: '', ll: '', sv: '#', gm: '#' };
+      gm: 'https://www.google.com/maps/search/?api=1&query=' + s.lat + ',' + s.lng } : { km: '', type: '', khaeng: '', use: '', guard: '', between: '', sym: '', cause: '', days: '', ll: '', sv: '#', gm: '#' };
     var crumb = lv === 'th' ? 'ทั้งประเทศ' : (lv === 'kk' ? 'ทั้งประเทศ › แขวงขอนแก่น' + (this.state.ft !== 'all' ? ' › ตอน' + this.state.ft : '') : 'ทั้งประเทศ › แขวงขอนแก่น › กม.' + gates[sel].km);
     var hint = this.state.msg || (lv === 'th' ? 'สีบนแผนที่คือเขตรับผิดชอบของแต่ละแขวง ตัวเลขในวงกลมคือจำนวนเครื่องที่ยังชำรุด คลิกวงกลมเพื่อซูมเข้า' : 'คลิกหมุดเพื่อซูมเข้าไปที่เครื่องกั้น และเปิดภาพถนนจริงด้วย Street View');
-    return { zones: [{"name": "ภาคกลาง", "rgb": "#663399", "n": "ยังไม่ส่ง"}, {"name": "ย่านพิเศษ", "rgb": "#9966CC", "n": "ยังไม่ส่ง"}, {"name": "อยุธยา", "rgb": "#008080", "n": "ยังไม่ส่ง"}, {"name": "ธนบุรี", "rgb": "#E377C2", "n": "ยังไม่ส่ง"}, {"name": "แก่งคอย", "rgb": "#CC6600", "n": "0"}, {"name": "ลำชี", "rgb": "#1F77B4", "n": "0"}, {"name": "ขอนแก่น", "rgb": "#D62728", "n": "7"}, {"name": "นครสวรรค์", "rgb": "#2CA02C", "n": "0"}, {"name": "ลำปาง", "rgb": "#8C564B", "n": "4"}, {"name": "หัวหิน", "rgb": "#17BECF", "n": "0"}, {"name": "ทุ่งสง", "rgb": "#BCBD22", "n": "4"}, {"name": "หาดใหญ่", "rgb": "#7F7F7F", "n": "ยังไม่ส่ง"}, {"name": "ฉะเชิงเทรา", "rgb": "#FF7F0E", "n": "8"}, {"name": "ศรีราชา", "rgb": "#9467BD", "n": "1"}], attrib: lv === 'th' ? 'แผนที่: การรถไฟแห่งประเทศไทย · เขตรับผิดชอบวาดเพิ่มโดยประมาณ' : 'พื้นแผนที่และชั้นทางรถไฟ: Natural Earth · ระบบจริงใช้ Google Maps ที่เปิดชั้นทางรถไฟ', map: { notTh: lv !== 'th', isTh: lv === 'th', isKk: lv === 'kk', g0: lv === 'gate' && sel === 0, g1: lv === 'gate' && sel === 1, g2: lv === 'gate' && sel === 2, g3: lv === 'gate' && sel === 3, g4: lv === 'gate' && sel === 4, g5: lv === 'gate' && sel === 5 }, cities: cities, clusters: clusters, dots: dots, tags: tags, rail: rail, crumb: crumb, hint: hint, sel: selV, hasSel: !!s, noSel: !s,
+    var zones = [["ภาคกลาง", "#663399"], ["ย่านพิเศษ", "#9966CC"], ["อยุธยา", "#008080"], ["ธนบุรี", "#E377C2"], ["แก่งคอย", "#CC6600"], ["ลำชี", "#1F77B4"], ["ขอนแก่น", "#D62728"], ["นครสวรรค์", "#2CA02C"], ["ลำปาง", "#8C564B"], ["หัวหิน", "#17BECF"], ["ทุ่งสง", "#BCBD22"], ["หาดใหญ่", "#7F7F7F"], ["ฉะเชิงเทรา", "#FF7F0E"], ["ศรีราชา", "#9467BD"]].map(function (z) {
+      var u = self.unitData().filter(function (x) { return x.name === z[0]; })[0];
+      return { name: z[0], rgb: z[1], n: u.broken === null ? 'ยังไม่ส่ง' : String(fx.zoneN(z[0], u.broken)) };
+    });
+    return { zones: zones, attrib: lv === 'th' ? 'แผนที่: การรถไฟแห่งประเทศไทย · เขตรับผิดชอบวาดเพิ่มโดยประมาณ' : 'พื้นแผนที่และชั้นทางรถไฟ: Natural Earth · ระบบจริงใช้ Google Maps ที่เปิดชั้นทางรถไฟ', map: { notTh: lv !== 'th', isTh: lv === 'th', isKk: lv === 'kk', g0: lv === 'gate' && sel === 0, g1: lv === 'gate' && sel === 1, g2: lv === 'gate' && sel === 2, g3: lv === 'gate' && sel === 3, g4: lv === 'gate' && sel === 4, g5: lv === 'gate' && sel === 5 }, cities: cities, clusters: clusters, dots: dots, tags: tags, rail: rail, crumb: crumb, hint: hint, sel: selV, hasSel: !!s, noSel: !s,
       zoomIn: function () { if (lv === 'th') self.setState({ level: 'kk', sel: -1, msg: '' }); else if (lv === 'kk') self.setState({ level: 'gate', sel: 0, msg: '' }); },
       zoomOut: function () { if (lv === 'gate') self.setState({ level: 'kk', sel: -1 }); else self.setState({ level: 'th', sel: -1 }); } };
   }
   unitData() {
+    // [ชื่อ, ศูนย์, ทั้งหมด, ชำรุด, ไม่ได้ใช้งาน, ค้างนานสุด, ยืนยันล่าสุด, หมายเหตุไม่ได้ใช้งาน] · null = ยังไม่ส่ง
     return [
-      ['ภาคกลาง', 'กลาง', 11, null, null, '—'], ['ย่านพิเศษ', 'กลาง', 39, null, null, '—'], ['อยุธยา', 'กลาง', 24, null, null, '—'], ['ธนบุรี', 'กลาง', 160, null, null, '—'],
-      ['แก่งคอย', 'ภูมิภาค', 53, 0, 0, '—'], ['ลำชี', 'ภูมิภาค', 124, 0, 0, '—'], ['ขอนแก่น', 'ภูมิภาค', 180, 7, 2, '97 วัน'], ['นครสวรรค์', 'ภูมิภาค', 91, 0, 0, '—'],
-      ['ลำปาง', 'ภูมิภาค', 106, 4, 0, '—'], ['หัวหิน', 'ภูมิภาค', 17, 0, 0, '—'], ['ทุ่งสง', 'ภูมิภาค', 147, 4, 0, '—'], ['หาดใหญ่', 'ภูมิภาค', 96, null, null, '—'],
-      ['ฉะเชิงเทรา', 'ภูมิภาค', 106, 8, 0, '—'], ['ศรีราชา', 'ภูมิภาค', 80, 1, 0, '—']
-    ].map(function (u) { return { name: u[0], center: u[1], total: u[2], broken: u[3], off: u[4], longest: u[5] }; });
+      ['ภาคกลาง', 'กลาง', 11, null, null, '—', '—'], ['ย่านพิเศษ', 'กลาง', 39, null, null, '—', '—'], ['อยุธยา', 'กลาง', 24, null, null, '—', '—'], ['ธนบุรี', 'กลาง', 160, null, null, '—', '—'],
+      ['แก่งคอย', 'ภูมิภาค', 53, 0, 0, '—', '1 พ.ย. (รายสัปดาห์)'], ['ลำชี', 'ภูมิภาค', 124, 0, 0, '—', '1 พ.ย. (รายสัปดาห์)'], ['ขอนแก่น', 'ภูมิภาค', 180, 7, 2, '97 วัน', '9 พ.ย.'], ['นครสวรรค์', 'ภูมิภาค', 91, 0, 0, '—', '1 พ.ย. (รายสัปดาห์)'],
+      ['ลำปาง', 'ภูมิภาค', 106, 4, 0, '—', '1 พ.ย. (รายสัปดาห์)'], ['หัวหิน', 'ภูมิภาค', 17, 0, 0, '—', '1 พ.ย. (รายสัปดาห์)'], ['ทุ่งสง', 'ภูมิภาค', 147, 4, 0, '—', '1 พ.ย. (รายสัปดาห์)'], ['หาดใหญ่', 'ภูมิภาค', 96, null, null, '—', '—'],
+      ['ฉะเชิงเทรา', 'ภูมิภาค', 106, 8, 0, '—', '1 พ.ย. (รายสัปดาห์)'], ['ศรีราชา', 'ภูมิภาค', 80, 1, 10, '—', '1 พ.ย. (รายสัปดาห์)', 'รอยืนยันจากแขวง']
+    ].map(function (u) { return { name: u[0], center: u[1], total: u[2], broken: u[3], off: u[4], longest: u[5], asof: u[6], offNote: u[7] || '' }; });
   }
   unitVisible(name) {
     var st = this.state, u = this.unitData().filter(function (x) { return x.name === name; })[0];
     if (!u) return true;
     return (st.fc === 'all' || u.center === st.fc) && (st.fk === 'all' || st.fk === name);
   }
+  fx() {
+    // ข้อเท็จจริงของภาพร่าง: เหตุขัดข้องที่ยังเปิดของแขวงขอนแก่นเป็น ข.1 ในทางคู่ทั้งหมด · แขวงอื่นยังไม่มีข้อมูลแยกชนิด/ทางคู่ · ผู้ดูแลยังไม่มีข้อมูล
+    var st = this.state;
+    var extra = st.fty !== 'all' || st.ftr !== 'all', owner = st.fo !== 'all';
+    var kkMatch = (st.fty === 'all' || st.fty === 'ข.1') && st.ftr !== 'out';
+    return { extra: extra, owner: owner, kkMatch: kkMatch,
+      zoneN: function (name, n) { if (owner) return '—'; if (!extra) return n; return name === 'ขอนแก่น' ? (kkMatch ? n : 0) : '—'; } };
+  }
   filterVals() {
-    var self = this, st = this.state;
+    var self = this, st = this.state, fx = this.fx();
     var units = this.unitData().filter(function (u) { return self.unitVisible(u.name); });
     var tons = [
-      { name: 'ลำนารายณ์', total: 36, broken: 0, off: 0, down: 0, part: 0, gOk: 0, gNo: 0, over: 0, max: 0, km: '' },
-      { name: 'จัตุรัส', total: 46, broken: 0, off: 0, down: 0, part: 0, gOk: 0, gNo: 0, over: 0, max: 0, km: '' },
-      { name: 'บัวใหญ่', total: 12, broken: 0, off: 0, down: 0, part: 0, gOk: 0, gNo: 0, over: 0, max: 0, km: '' },
-      { name: 'ขอนแก่น', total: 33, broken: 4, off: 2, down: 4, part: 0, gOk: 0, gNo: 0, over: 4, max: 97, km: '486+254.50' },
-      { name: 'อุดรธานี', total: 39, broken: 1, off: 0, down: 0, part: 1, gOk: 0, gNo: 0, over: 0, max: 2, km: '539+715.50' },
-      { name: 'หนองคาย', total: 14, broken: 2, off: 0, down: 2, part: 0, gOk: 1, gNo: 1, over: 2, max: 80, km: '613+116.30' }
+      { name: 'ลำนารายณ์', total: 36, broken: 0, off: 0, down: 0, part: 0, gOk: 0, gNo: 0, over: 0, max: 0, km: '', urgent: [] },
+      { name: 'จัตุรัส', total: 46, broken: 0, off: 0, down: 0, part: 0, gOk: 0, gNo: 0, over: 0, max: 0, km: '', urgent: [] },
+      { name: 'บัวใหญ่', total: 12, broken: 0, off: 0, down: 0, part: 0, gOk: 0, gNo: 0, over: 0, max: 0, km: '', urgent: [] },
+      { name: 'ขอนแก่น', total: 33, broken: 4, off: 2, down: 4, part: 0, gOk: 0, gNo: 0, over: 4, max: 97, km: '486+254.50', urgent: [] },
+      { name: 'อุดรธานี', total: 39, broken: 1, off: 0, down: 0, part: 1, gOk: 0, gNo: 0, over: 0, max: 2, km: '539+715.50', urgent: [] },
+      { name: 'หนองคาย', total: 14, broken: 2, off: 0, down: 2, part: 0, gOk: 1, gNo: 1, over: 2, max: 80, km: '613+116.30', urgent: ['กม.614+558.92 นาพู่ – นาทา'] }
     ];
     var KT = { 'ก.0': [0, 1, 0, 0, 0, 0], 'ก.1': [11, 5, 0, 0, 0, 0], 'ก.2': [0, 1, 0, 0, 0, 0], 'ก.3': [2, 9, 0, 0, 2, 0], 'ก.4': [0, 1, 0, 0, 0, 0], 'ข.1': [85, 65, 0, 7, 0, 0], 'ข.2': [0, 0, 0, 0, 0, 0] };
     var NT = { 'ก.0': [55, 1], 'ก.1': [280, 2], 'ก.2': [1, 0], 'ก.3': [20, 0], 'ก.4': [16, 0], 'ข.1': [858, 21], 'ข.2': [4, 0] };
@@ -319,44 +347,94 @@ class Component extends DCLogic {
     var kk = st.fk === 'ขอนแก่น', ton = st.ft !== 'all' ? tons.filter(function (t) { return t.name === st.ft; })[0] : null;
     var kkType = function (name) { var r = KT[name], o = st.ftr !== 'in', i = st.ftr !== 'out';
       return { total: (o ? r[0] : 0) + (i ? r[1] : 0), broken: (o ? r[2] : 0) + (i ? r[3] : 0), off: (o ? r[4] : 0) + (i ? r[5] : 0) }; };
+    var kkSum = function () { var list = st.fty === 'all' ? TN : [st.fty], t = 0, b = 0, f = 0;
+      list.forEach(function (n) { var k = kkType(n); t += k.total; b += k.broken; f += k.off; }); return { total: t, broken: b, off: f }; };
+    var dash = { x: '—', y: '', sub: '', asof: '' };
+    if (fx.extra) notes.push('ภาพร่างมีข้อมูลแยกชนิดและทางคู่เฉพาะแขวงขอนแก่น (และแยกชนิดทั้งประเทศ) ส่วนที่ไม่มีข้อมูลแสดง — · ระบบจริงต้องกรองทุกส่วนของหน้า ทั้งการ์ด ตาราง และแผนที่');
+    if (fx.owner) notes.push('ทะเบียนยังไม่มีข้อมูลผู้ดูแลเกือบทุกเครื่อง (สสญ.ขอ. กรอกไว้เฉพาะสัญญา ส110/2567 6 เครื่อง) ภาพร่างจึงแสดง — · ระบบจริงต้องกรองทุกส่วนของหน้า');
     var c1;
-    if (ton) {
-      c1 = { x: ton.broken, y: 'จาก ' + fmt(ton.total) + ' เครื่อง', sub: 'ตอน' + ton.name + ' · ไม่ได้ใช้งาน ' + ton.off + ' เครื่อง' };
-      if (st.fty !== 'all' || st.ftr !== 'all') notes.push('ภาพร่างยังไม่มีข้อมูลชนิดหรือทางคู่รายตอน จึงแสดงทั้งตอน');
+    if (fx.owner) c1 = Object.assign({}, dash, { sub: 'ยังไม่มีข้อมูลผู้ดูแล' });
+    else if (ton) {
+      if (fx.extra) c1 = Object.assign({}, dash, { sub: 'ภาพร่างไม่มีจำนวนเครื่องกั้นแยกชนิดหรือทางคู่รายตอน' });
+      else c1 = { x: ton.broken, y: 'จาก ' + fmt(ton.total) + ' เครื่อง', sub: 'ตอน' + ton.name + ' · ไม่ได้ใช้งาน ' + ton.off + ' เครื่อง', asof: 'ข้อมูล ณ 9 พ.ย.' };
     } else if (kk) {
-      var list = st.fty === 'all' ? TN : [st.fty], t = 0, b = 0, f = 0;
-      list.forEach(function (n) { var k = kkType(n); t += k.total; b += k.broken; f += k.off; });
-      c1 = { x: b, y: 'จาก ' + fmt(t) + ' เครื่อง', sub: 'แขวงขอนแก่น' + (st.fty !== 'all' ? ' · ' + st.fty : '') + (st.ftr === 'in' ? ' · ในทางคู่' : st.ftr === 'out' ? ' · นอกทางคู่' : '') + ' · ไม่ได้ใช้งาน ' + f + ' เครื่อง' };
-    } else if (st.fty !== 'all' || st.ftr !== 'all') {
-      if (st.fk === 'all' && st.fc === 'all' && st.ftr === 'all') { var nt = NT[st.fty]; c1 = { x: nt[1], y: 'จาก ' + fmt(nt[0]) + ' เครื่อง', sub: 'ชนิด ' + st.fty + ' ทั้งประเทศ' }; }
-      else { c1 = { x: '—', y: '', sub: 'ไม่มีข้อมูลแยกระดับนี้' }; notes.push('ภาพร่างมีข้อมูลแยกชนิดเฉพาะทั้งประเทศ และแยกทางคู่เฉพาะแขวงขอนแก่น ระบบจริงจะแยกได้ทุกแขวง'); }
+      var k = kkSum();
+      c1 = { x: k.broken, y: 'จาก ' + fmt(k.total) + ' เครื่อง', sub: 'แขวงขอนแก่น' + (st.fty !== 'all' ? ' · ' + st.fty : '') + (st.ftr === 'in' ? ' · ในทางคู่' : st.ftr === 'out' ? ' · นอกทางคู่' : '') + ' · ไม่ได้ใช้งาน ' + k.off + ' เครื่อง', asof: 'ข้อมูล ณ 9 พ.ย.' };
+    } else if (fx.extra) {
+      if (st.fk === 'all' && st.fc === 'all' && st.ftr === 'all') { var nt = NT[st.fty]; c1 = { x: nt[1], y: 'จาก ' + fmt(nt[0]) + ' เครื่อง', sub: 'ชนิด ' + st.fty + ' ทั้งประเทศ', asof: '' }; }
+      else c1 = Object.assign({}, dash, { sub: 'ไม่มีข้อมูลแยกระดับนี้' });
     } else {
-      var tt = 0, bb = 0, ff = 0, nd = 0;
-      units.forEach(function (u) { tt += u.total; if (u.broken === null) nd++; else { bb += u.broken; ff += u.off; } });
-      if (nd === units.length) c1 = { x: '—', y: 'จาก ' + fmt(tt) + ' เครื่อง', sub: 'ยังไม่ส่งรายงาน ' + nd + ' หน่วย' }; else
-      c1 = { x: bb, y: 'จาก ' + fmt(tt) + ' เครื่อง', sub: 'คิดเป็น ' + (tt ? (bb / tt * 100).toFixed(1) : '0') + '% · ไม่ได้ใช้งาน ' + ff + ' เครื่อง' + (nd ? ' · ยังไม่ส่งรายงาน ' + nd + ' หน่วย' : '') };
+      var tt = 0, tRep = 0, tNs = 0, bb = 0, ff = 0, nd = 0;
+      units.forEach(function (u) { tt += u.total; if (u.broken === null) { nd++; tNs += u.total; } else { tRep += u.total; bb += u.broken; ff += u.off; } });
+      if (nd === units.length) c1 = { x: '—', y: 'จาก ' + fmt(tt) + ' เครื่อง', sub: 'ยังไม่ส่ง ' + nd + ' หน่วย ' + fmt(tNs) + ' เครื่อง', asof: '' };
+      else c1 = { x: bb, y: 'จาก ' + fmt(tt) + ' เครื่อง',
+        sub: 'คิดเป็น ' + (bb / tRep * 100).toFixed(1) + '% ของหน่วยที่ส่งแล้ว (' + bb + '/' + fmt(tRep) + ') · ไม่ได้ใช้งาน ' + ff + ' เครื่อง' + (nd ? ' · ยังไม่ส่ง ' + nd + ' หน่วย ' + fmt(tNs) + ' เครื่อง' : ''),
+        asof: 'ข้อมูล ณ วันที่ยืนยันล่าสุดของแต่ละแขวง (ดูตาราง)' };
     }
-    if (st.fo !== 'all') notes.push('ภาพร่างยังไม่มีข้อมูลผู้ดูแล ตัวเลขจึงยังไม่เปลี่ยนตามตัวกรองนี้');
     var scopeKK = kk || (st.fk === 'all' && st.fc !== 'กลาง');
-    var c2, c3;
-    if (ton) {
-      c2 = { x: ton.down, unit: 'เครื่อง', sub: 'ใช้ได้บางส่วน ' + ton.part + ' · มีคนเฝ้า ' + ton.gOk + ' · จัดคนเฝ้าไม่ได้ ' + ton.gNo, hasTag: false, tag: '' };
-      c3 = { x: ton.over, unit: 'เครื่อง', sub: ton.max ? 'นานสุด ' + ton.max + ' วัน · กม.' + ton.km : 'ไม่มีรายการค้าง' };
+    var c2, c3, urg = { n: 0, list: [], unknown: 0 };
+    if (fx.owner) {
+      c2 = { x: '—', unit: '', sub: 'ยังไม่มีข้อมูลผู้ดูแล', hasTag: false, tag: '' };
+      c3 = { x: '—', unit: '', sub: 'ยังไม่มีข้อมูลผู้ดูแล', hasTag: false, tag: '' };
+    } else if (ton) {
+      var m = fx.kkMatch;
+      var unk = ton.down - ton.gOk - ton.gNo;
+      c2 = { x: m ? ton.down : 0, unit: 'เครื่อง', sub: m ? 'ใช้ได้บางส่วน ' + ton.part + ' · มีคนเฝ้า ' + ton.gOk + ' · จัดคนเฝ้าไม่ได้ ' + ton.gNo + ' · ยังไม่ระบุ ' + unk : 'ไม่มีเครื่องที่ใช้ไม่ได้ตามตัวกรองนี้', hasTag: false, tag: '' };
+      c3 = { x: m ? ton.over : 0, unit: 'เครื่อง', sub: m && ton.max ? 'นานสุด ' + ton.max + ' วัน · กม.' + ton.km : 'ไม่มีรายการค้าง', hasTag: false, tag: '' };
+      if (m) urg = { n: ton.urgent.length, list: ton.urgent, unknown: unk };
     } else if (scopeKK) {
-      c2 = { x: 6, unit: 'เครื่อง', sub: 'ใช้ได้บางส่วน 1 · มีคนเฝ้า 1 · จัดคนเฝ้าไม่ได้ 1 · ยังไม่ระบุ 4', hasTag: !kk, tag: 'ข้อมูลจากแขวงขอนแก่นเท่านั้น' };
-      c3 = { x: 6, unit: 'เครื่อง', sub: 'นานสุด 97 วัน · กม.486+254.50 แขวงขอนแก่น' };
+      var tagOn = !kk, tag = 'ข้อมูลจากแขวงขอนแก่นเท่านั้น';
+      if (fx.kkMatch) {
+        c2 = { x: 6, unit: 'เครื่อง', sub: 'ใช้ได้บางส่วน 1 · มีคนเฝ้า 1 · จัดคนเฝ้าไม่ได้ 1 · ยังไม่ระบุ 4', hasTag: tagOn, tag: tag };
+        c3 = { x: 6, unit: 'เครื่อง', sub: 'นานสุด 97 วัน · กม.486+254.50 แขวงขอนแก่น', hasTag: tagOn, tag: tag };
+        urg = { n: 1, list: ['กม.614+558.92 นาพู่ – นาทา แขวงขอนแก่น'], unknown: 4 };
+      } else {
+        c2 = { x: 0, unit: 'เครื่อง', sub: 'ไม่มีเครื่องที่ใช้ไม่ได้ตามตัวกรองนี้', hasTag: tagOn, tag: tag };
+        c3 = { x: 0, unit: 'เครื่อง', sub: 'ไม่มีรายการค้าง', hasTag: tagOn, tag: tag };
+      }
     } else {
       c2 = { x: '—', unit: '', sub: 'หน่วยที่เลือกยังไม่ได้กรอกช่องสภาพการใช้งาน', hasTag: false, tag: '' };
-      c3 = { x: '—', unit: '', sub: 'หน่วยที่เลือกยังไม่มีข้อมูลวันที่แจ้ง' };
+      c3 = { x: '—', unit: '', sub: 'หน่วยที่เลือกยังไม่มีข้อมูลวันที่แจ้ง', hasTag: false, tag: '' };
     }
+    var urgent = { show: urg.n > 0 || urg.unknown > 0, n: urg.n,
+      list: urg.n ? urg.list.join(' · ') + ' · ใช้ไม่ได้ และจัดคนเฝ้าไม่ได้' : 'ยังไม่พบเหตุเร่งด่วนที่ยืนยันแล้ว',
+      sub: [urg.unknown ? 'อีก ' + urg.unknown + ' เครื่องใช้ไม่ได้แต่ยังไม่ระบุการจัดคนเฝ้า ต้องให้แขวงเติม' : '', kk ? '' : 'หน่วยอื่นยังไม่มีข้อมูลช่องจัดคนเฝ้า'].filter(Boolean).join(' · ') };
     var types;
-    if (kk) types = TN.map(function (n) { var k = kkType(n); return { name: n, broken: k.broken, total: k.total }; });
-    else if (st.fk === 'all' && st.fc === 'all') types = TN.map(function (n) { return { name: n, broken: NT[n][1], total: NT[n][0] }; });
+    if (fx.owner) types = TN.map(function (n) { return { name: n, broken: '—', total: '—' }; });
+    else if (ton) types = TN.map(function (n) { return { name: n, broken: '—', total: '—' }; });
+    else if (kk) types = TN.map(function (n) { var k = kkType(n); return { name: n, broken: k.broken, total: k.total }; });
+    else if (st.fk === 'all' && st.fc === 'all' && st.ftr === 'all') types = TN.map(function (n) { return { name: n, broken: NT[n][1], total: NT[n][0] }; });
     else types = TN.map(function (n) { return { name: n, broken: '—', total: '—' }; });
-    var mkRow = function (u) { var nd = u.broken === null;
-      return { name: u.name, total: fmt(u.total), ok: nd ? 'ยังไม่ส่ง' : fmt(u.total - u.broken - u.off), broken: nd ? '—' : u.broken, off: nd ? '—' : u.off, longest: u.longest, link: u.name === 'ขอนแก่น', nolink: u.name !== 'ขอนแก่น' }; };
+    // แถวตาราง: n = ตัวเลขดิบ (null = ไม่มีข้อมูลตามตัวกรอง, 'ns' = ยังไม่ส่ง)
+    var mkRow = function (u) {
+      var n;
+      if (u.broken === null) n = 'ns';
+      else if (fx.owner) n = null;
+      else if (!fx.extra) n = { total: u.total, broken: u.broken, off: u.off, longest: u.longest };
+      else if (u.name === 'ขอนแก่น') { var k = kkSum(); n = { total: k.total, broken: k.broken, off: k.off, longest: fx.kkMatch ? u.longest : '—' }; }
+      else n = null;
+      var row = { name: u.name, asof: u.asof, link: u.name === 'ขอนแก่น', nolink: u.name !== 'ขอนแก่น', n: n };
+      if (n === 'ns') return Object.assign(row, { total: fmt(u.total), ok: 'ยังไม่ส่ง', broken: '—', off: '—', longest: '—' });
+      if (n === null) return Object.assign(row, { total: '—', ok: '—', broken: '—', off: '—', longest: '—' });
+      return Object.assign(row, { total: fmt(n.total), ok: fmt(n.total - n.broken - n.off), broken: n.broken,
+        off: n.off + (u.offNote && !fx.extra ? ' (' + u.offNote + ')' : ''), longest: n.longest });
+    };
     var groups = [['กลาง', 'ศูนย์บำรุงรักษาส่วนกลาง'], ['ภูมิภาค', 'ศูนย์บำรุงรักษาส่วนภูมิภาค']].map(function (g) {
       return { name: g[1], rows: units.filter(function (u) { return u.center === g[0]; }).map(mkRow) }; }).filter(function (g) { return g.rows.length; });
+    var foot = (function () {
+      var rows = [], t = 0, b = 0, f = 0, ok = 0, ns = 0, unknown = 0, lg = '—';
+      groups.forEach(function (g) { rows = rows.concat(g.rows); });
+      var nsT = 0;
+      rows.forEach(function (r) {
+        if (r.n === 'ns') { ns++; nsT += Number(String(r.total).replace(/,/g, '')); return; }
+        if (r.n === null) { unknown++; return; }
+        t += r.n.total; b += r.n.broken; f += r.n.off; ok += r.n.total - r.n.broken - r.n.off; if (r.n.longest !== '—') lg = r.n.longest;
+      });
+      var known = rows.length - ns - unknown;
+      if (!known) return { total: unknown ? '—' : fmt(units.reduce(function (s, u) { return s + u.total; }, 0)), ok: unknown ? '—' : 'ยังไม่ส่ง', broken: '—', off: '—', longest: '—' };
+      var part = function (v) { return unknown ? fmt(v) + ' + ไม่มีข้อมูล' : (ns ? fmt(v) + ' + ยังไม่ส่ง' : fmt(v)); };
+      return { total: unknown ? fmt(t) + ' + ไม่มีข้อมูล' : fmt(t + nsT), ok: part(ok), broken: b, off: f, longest: lg };
+    })();
     var all = this.unitData();
     var opt = {
       c: [{ v: 'all', l: 'ทุกศูนย์' }, { v: 'กลาง', l: 'ศูนย์บำรุงรักษาส่วนกลาง' }, { v: 'ภูมิภาค', l: 'ศูนย์บำรุงรักษาส่วนภูมิภาค' }],
@@ -364,7 +442,7 @@ class Component extends DCLogic {
       t: [{ v: 'all', l: kk ? 'ทุกตอน' : 'เลือกแขวงขอนแก่นก่อน' }].concat(kk ? tons.map(function (t) { return { v: t.name, l: t.name }; }) : []),
       ty: [{ v: 'all', l: 'ทุกชนิด' }].concat(TN.map(function (n) { return { v: n, l: n }; })),
       tr: [{ v: 'all', l: 'ทั้งหมด' }, { v: 'in', l: 'ในทางคู่' }, { v: 'out', l: 'นอกทางคู่' }],
-      o: [{ v: 'all', l: 'ทั้งหมด' }, { v: 'srt', l: 'การรถไฟฯ' }, { v: 'contract', l: 'ตามสัญญา' }]
+      o: [{ v: 'all', l: 'ทั้งหมด' }, { v: 'srt', l: 'การรถไฟฯ' }, { v: 'contract', l: 'ผู้รับจ้างตามสัญญา' }, { v: 'none', l: 'ไม่มีข้อมูล' }]
     };
     var val = function (e) { return e && e.target ? e.target.value : e; };
     var on = {
@@ -382,10 +460,10 @@ class Component extends DCLogic {
     var extra = [];
     if (st.fty !== 'all') extra.push(st.fty);
     if (st.ftr !== 'all') extra.push(st.ftr === 'in' ? 'ในทางคู่' : 'นอกทางคู่');
-    if (st.fo !== 'all') extra.push(st.fo === 'srt' ? 'ผู้ดูแล การรถไฟฯ' : 'ผู้ดูแล ตามสัญญา');
+    if (st.fo !== 'all') extra.push('ผู้ดูแล ' + opt.o.filter(function (o) { return o.v === st.fo; })[0].l);
     return { f: { c: st.fc, k: st.fk, t: st.ft, ty: st.fty, tr: st.ftr, o: st.fo }, opt: opt, on: on, tonDisabled: !kk,
       scope: parts.join(' › ') + (extra.length ? ' · ' + extra.join(' · ') : ''), note: notes.join(' · '), hasNote: notes.length > 0,
-      c1: c1, c2: c2, c3: c3, types: types, groups: groups, foot: (function () { var t = 0, b = 0, f = 0, okn = 0, rep = true, lg = '—'; units.forEach(function (u) { t += u.total; if (u.broken === null) rep = false; else { b += u.broken; f += u.off; okn += u.total - u.broken - u.off; } if (u.longest !== '—') lg = u.longest; }); return { total: fmt(t), ok: rep ? fmt(okn) : (okn ? fmt(okn) + ' + ยังไม่ส่ง' : 'ยังไม่ส่ง'), broken: okn || rep ? b : '—', off: f, longest: lg }; })() };
+      c1: c1, c2: c2, c3: c3, urgent: urgent, types: types, groups: groups, foot: foot };
   }
   zoomVals() {
     var self = this, st = this.state;
@@ -412,49 +490,6 @@ class Component extends DCLogic {
     };
   }
   renderVals() {
-    var R = function (n) { var a = []; for (var i = 0; i < n; i++) a.push({ red: true, amber: false, grey: false }); return a; };
-    var G = function (n) { var a = []; for (var i = 0; i < n; i++) a.push({ red: false, amber: false, grey: true }); return a; };
-    var seg = function (name, grow, dots, nodata) {
-      return { name: name, grow: grow, dots: dots, nodata: !!nodata, hasdata: !nodata,
-        sr: name + (nodata ? ' ยังไม่ส่งรายงาน' : ' ชำรุด ' + dots.length + ' เครื่อง') };
-    };
-    var kk = R(6).concat([{ red: false, amber: true, grey: false }]);
-    var lines = [
-      { name: 'สายเหนือ', segs: [seg('ย่านพิเศษ', 1, [], true), seg('อยุธยา', 1, [], true), seg('นครสวรรค์', 2, []), seg('ลำปาง', 3, G(4))] },
-      { name: 'สายหนองคาย', segs: [seg('ภาคกลาง', 1, [], true), seg('อยุธยา', 1, [], true), seg('แก่งคอย', 1.5, []), seg('ขอนแก่น', 4, kk)] },
-      { name: 'สายอุบลราชธานี', segs: [seg('แก่งคอย', 1.5, []), seg('ลำชี', 4, [])] },
-      { name: 'สายใต้', segs: [seg('ธนบุรี', 1.5, [], true), seg('หัวหิน', 3, []), seg('ทุ่งสง', 3, G(4)), seg('หาดใหญ่', 2, [], true)] },
-      { name: 'สายตะวันออก', segs: [seg('ย่านพิเศษ', 1, [], true), seg('ฉะเชิงเทรา', 2, G(8)), seg('ศรีราชา', 1.5, G(1))] }
-    ];
-    var row = function (name, total, ok, broken, off, longest, link) {
-      return { name: name, total: total, ok: ok, broken: broken, off: off, longest: longest, link: !!link, nolink: !link };
-    };
-    var groups = [
-      { name: 'ศูนย์บำรุงรักษาส่วนกลาง', rows: [
-        row('ภาคกลาง', '11', 'ยังไม่ส่ง', '—', '—', '—'),
-        row('ย่านพิเศษ', '39', 'ยังไม่ส่ง', '—', '—', '—'),
-        row('อยุธยา', '24', 'ยังไม่ส่ง', '—', '—', '—'),
-        row('ธนบุรี', '160', 'ยังไม่ส่ง', '—', '—', '—')
-      ] },
-      { name: 'ศูนย์บำรุงรักษาส่วนภูมิภาค', rows: [
-        row('แก่งคอย', '53', '53', '0', '0', '—'),
-        row('ลำชี', '124', '124', '0', '0', '—'),
-        row('ขอนแก่น', '180', '171', '7', '2', '97 วัน', true),
-        row('นครสวรรค์', '91', '91', '0', '0', '—'),
-        row('ลำปาง', '106', '102', '4', '0', '—'),
-        row('หัวหิน', '17', '17', '0', '0', '—'),
-        row('ทุ่งสง', '147', '143', '4', '0', '—'),
-        row('หาดใหญ่', '96', 'ยังไม่ส่ง', '—', '—', '—'),
-        row('ฉะเชิงเทรา', '106', '98', '8', '0', '—'),
-        row('ศรีราชา', '80', '79', '1', '0', '—')
-      ] }
-    ];
-    var types = [
-      { name: 'ก.0', broken: 1, total: 55 }, { name: 'ก.1', broken: 2, total: 280 },
-      { name: 'ก.2', broken: 0, total: 1 }, { name: 'ก.3', broken: 0, total: 20 },
-      { name: 'ก.4', broken: 0, total: 16 }, { name: 'ข.1', broken: 21, total: 858 },
-      { name: 'ข.2', broken: 0, total: 4 }
-    ];
     return Object.assign({}, this.mapVals(), this.filterVals(), this.zoomVals());
   }
 }

@@ -47,6 +47,9 @@ a{color:#1D4E89}a:hover{color:#123A6B}
     <sc-if value="{{flash.show}}" hint-placeholder-val="{{ false }}">
       <div role="status" style="background: #ECFDF3; border: 1px solid #ABEFC6; color: #054F31; border-radius: 10px; padding: 12px 16px">{{flash.text}}</div>
     </sc-if>
+    <sc-if value="{{err.show}}" hint-placeholder-val="{{ false }}">
+      <div role="alert" style="background: #FEF3F2; border: 1px solid #FECDCA; color: #912018; border-radius: 10px; padding: 12px 16px">{{err.text}}</div>
+    </sc-if>
 
     <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
       <section aria-labelledby="list-h" style="flex: 1 1 340px; min-width: 0; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
@@ -66,7 +69,7 @@ a{color:#1D4E89}a:hover{color:#123A6B}
         <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
           <section aria-labelledby="cur-h" style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px">
             <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline">
-              <h2 id="cur-h" style="margin: 0; font-size: 20px; font-weight: 700">ข.1 กม.{{cur.km}}</h2>
+              <h2 id="cur-h" style="margin: 0; font-size: 20px; font-weight: 700">{{cur.type}} กม.{{cur.km}}</h2>
               <a href="Gate.dc.html" style="font-size: 14px; font-weight: 600">ดูประวัติเครื่องกั้น</a>
             </div>
             <p style="margin: 0; color: #344054">{{cur.between}} · ตอน{{cur.ton}} · แจ้ง {{cur.tel}} {{cur.date}} · {{cur.cause}}</p>
@@ -92,22 +95,23 @@ a{color:#1D4E89}a:hover{color:#123A6B}
               </fieldset>
             </sc-for>
             <label class="lab">หมายเหตุความคืบหน้า<input class="inp" type="text" value="{{note}}" onChange="{{setNote}}" placeholder="เช่น ส่งเรื่องขอหม้อแปลงไปที่กอง, แจ้งความแล้ว เลขที่ ..."></label>
+            <label class="lab">โทรเลขที่เกี่ยวข้อง (ถ้ามี)<input class="inp" type="text" value="{{tel2}}" onChange="{{setTel2}}" placeholder="เช่น สง.14"><span style="font-weight: 400; font-size: 13px; color: #55606E">โทรเลขแจ้งขัดข้องใบใหม่ระหว่างที่งานยังไม่ปิด ให้บันทึกที่นี่ เป็นความคืบหน้าของเหตุเดิม ไม่เปิดเหตุใหม่ และไม่นับเป็นเสียซ้ำ</span></label>
             <button type="button" onClick="{{saveProgress}}" style="align-self: flex-start; font: inherit; font-weight: 600; background: #FFFFFF; color: #1D3557; border: 1px solid #1D3557; border-radius: 8px; padding: 10px 20px; min-height: 44px; cursor: pointer">บันทึกความคืบหน้า</button>
           </section>
 
           <section aria-labelledby="close-h" style="background: #FFFFFF; border: 2px solid #1D3557; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px">
             <h2 id="close-h" style="margin: 0; font-size: 18px; font-weight: 700">2. ยกเลิกขัดข้อง (ปิดงาน เมื่อใช้การได้ปกติ)</h2>
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px">
-              <label class="lab">วันที่ใช้การได้ปกติ *<input class="inp" type="text" placeholder="เลือกวันที่"></label>
-              <label class="lab">เวลา *<input class="inp" type="text" placeholder="เช่น 16:30"></label>
-              <label class="lab">เลขที่โทรเลขยกเลิกขัดข้อง *<input class="inp" type="text" placeholder="เช่น สง.14"></label>
+              <label class="lab">วันที่ใช้การได้ปกติ *<input class="inp" type="text" value="{{cf.date}}" onChange="{{setCf.date}}" placeholder="เลือกวันที่"></label>
+              <label class="lab">เวลา *<input class="inp" type="text" value="{{cf.time}}" onChange="{{setCf.time}}" placeholder="เช่น 16:30"></label>
+              <label class="lab">เลขที่โทรเลขยกเลิกขัดข้อง *<input class="inp" type="text" value="{{cf.tel}}" onChange="{{setCf.tel}}" placeholder="เช่น สง.14"></label>
             </div>
-            <label class="lab">รายละเอียดการซ่อม *<input class="inp" type="text" placeholder="เช่น เปลี่ยนหม้อแปลง 30 kVA ทดลองระบบ ใช้การได้ปกติ"></label>
+            <label class="lab">รายละเอียดการซ่อม *<input class="inp" type="text" value="{{cf.fix}}" onChange="{{setCf.fix}}" placeholder="เช่น เปลี่ยนหม้อแปลง 30 kVA ทดลองระบบ ใช้การได้ปกติ"></label>
             <div style="display: flex; flex-wrap: wrap; gap: 12px">
               <label class="lab" style="flex: 3 1 260px">อะไหล่ที่ใช้<input class="inp" type="text" placeholder="เช่น หม้อแปลงไฟฟ้า 30 kVA"></label>
               <label class="lab" style="flex: 1 1 100px">จำนวน<input class="inp" type="number" min="1" placeholder="1"></label>
             </div>
-            <p style="margin: 0; font-size: 13px; color: #55606E">ระบบตรวจว่าวันที่ใช้การได้ไม่ก่อนวันที่ชำรุด · ปิดแล้วรายการย้ายไปหน้าประวัติเครื่องกั้น และหายจากรายงานประจำวัน</p>
+            <p style="margin: 0; font-size: 13px; color: #55606E">ช่องที่มี * ต้องกรอกครบ · ระบบตรวจว่าวันที่ใช้การได้ไม่ก่อนวันที่ชำรุด · ปิดแล้วรายการย้ายไปประวัติเครื่องกั้น หายจากงานค้าง และนับเป็นปกติในรายงานรายสัปดาห์</p>
             <button type="button" onClick="{{closeJob}}" style="align-self: flex-start; font: inherit; font-weight: 700; background: #1D3557; color: #FFFFFF; border: 0; border-radius: 8px; padding: 10px 24px; min-height: 44px; cursor: pointer">ปิดงาน (ยกเลิกขัดข้อง)</button>
           </section>
         </div>
@@ -120,7 +124,7 @@ a{color:#1D4E89}a:hover{color:#123A6B}
 class Component extends DCLogic {
   constructor(props) {
     super(props);
-    this.state = { sel: 0, closed: {}, extra: {}, upd: {}, note: '', flash: '' };
+    this.state = { sel: 0, closed: {}, extra: {}, upd: {}, note: '', tel2: '', cf: {}, flash: '', err: '' };
   }
   renderVals() {
     var self = this, st = this.state;
@@ -145,7 +149,7 @@ class Component extends DCLogic {
       return { km: r.km, days: r.days, sym: r.sym, work: r.work, selStr: on ? 'true' : 'false',
         border: on ? '2px solid #1D3557' : '1px solid #D5DBE3', bg: on ? '#EEF2F6' : '#FFFFFF',
         stale: r.lastDays === 0 ? 'วันนี้' : r.lastDays + ' วันก่อน', staleColor: r.lastDays > 7 ? '#B54708' : '#067647',
-        pick: function () { self.setState({ sel: r.idx, note: '', flash: '' }); } };
+        pick: function () { self.setState({ sel: r.idx, note: '', tel2: '', cf: {}, flash: '', err: '' }); } };
     });
     var mk = function (key, label, list) {
       return { label: label, opts: list.map(function (x) {
@@ -155,26 +159,31 @@ class Component extends DCLogic {
     };
     return {
       items: items, openCount: rows.length, empty: rows.length === 0, hasCur: !!cur,
-      cur: cur || { km: '', between: '', ton: '', tel: '', date: '', cause: '', log: [] },
+      cur: cur ? Object.assign({ type: 'ข.1' }, cur) : { type: '', km: '', between: '', ton: '', tel: '', date: '', cause: '', log: [] },
       groups: cur ? [
         mk('work', 'สถานะงานซ่อม', ['รอดำเนินการ', 'กำลังดำเนินการ', 'รออะไหล่']),
         mk('use', 'สภาพการใช้งานตอนนี้', ['ใช้งานได้ปกติ', 'ใช้ได้บางส่วน', 'ใช้ไม่ได้']),
         mk('guard', 'จัดคนเฝ้า (เป็นแผง)', ['จัดแล้ว', 'ยังไม่จัด', 'จัดไม่ได้', 'ไม่ต้องจัด'])
       ] : [],
-      note: st.note,
+      note: st.note, tel2: st.tel2,
+      cf: { date: st.cf.date || '', time: st.cf.time || '', tel: st.cf.tel || '', fix: st.cf.fix || '' },
+      setCf: ['date', 'time', 'tel', 'fix'].reduce(function (o, k) { o[k] = function (e) { var c = Object.assign({}, st.cf); c[k] = e && e.target ? e.target.value : e; self.setState({ cf: c }); }; return o; }, {}),
       setNote: function (e) { self.setState({ note: e && e.target ? e.target.value : '' }); },
+      setTel2: function (e) { self.setState({ tel2: e && e.target ? e.target.value : '' }); },
       saveProgress: function () {
         if (!cur) return;
         var ex = Object.assign({}, st.extra); var list = (ex[cur.idx] || []).slice();
-        list.push({ when: 'วันนี้', text: cur.work + ' · ' + cur.use + ' · คนเฝ้า: ' + cur.guard + (st.note ? ' · ' + st.note : '') });
-        ex[cur.idx] = list; self.setState({ extra: ex, note: '', flash: 'บันทึกความคืบหน้า กม.' + cur.km + ' แล้ว' });
+        list.push({ when: 'วันนี้', text: (st.tel2 ? 'โทรเลข ' + st.tel2 + ' · ' : '') + cur.work + ' · ' + cur.use + ' · คนเฝ้า: ' + cur.guard + (st.note ? ' · ' + st.note : '') });
+        ex[cur.idx] = list; self.setState({ extra: ex, note: '', tel2: '', err: '', flash: 'บันทึกความคืบหน้า กม.' + cur.km + ' แล้ว' });
       },
       closeJob: function () {
         if (!cur) return;
+        var miss = [['date', 'วันที่ใช้การได้ปกติ'], ['time', 'เวลา'], ['tel', 'เลขที่โทรเลขยกเลิกขัดข้อง'], ['fix', 'รายละเอียดการซ่อม']].filter(function (f) { return !String(st.cf[f[0]] || '').trim(); }).map(function (f) { return f[1]; });
+        if (miss.length) { self.setState({ flash: '', err: 'ยังปิดงานไม่ได้ · กรอกให้ครบ: ' + miss.join(', ') }); return; }
         var c = Object.assign({}, st.closed); c[cur.idx] = true;
-        self.setState({ closed: c, sel: -1, note: '', flash: 'ปิดงาน กม.' + cur.km + ' แล้ว · ย้ายไปหน้าประวัติเครื่องกั้น' });
+        self.setState({ closed: c, sel: -1, note: '', tel2: '', cf: {}, err: '', flash: 'ปิดงาน กม.' + cur.km + ' แล้ว · ย้ายไปประวัติเครื่องกั้น หายจากงานค้าง และนับเป็นปกติในรายงานรายสัปดาห์' });
       },
-      flash: { show: !!st.flash, text: st.flash }
+      flash: { show: !!st.flash, text: st.flash }, err: { show: !!st.err, text: st.err }
     };
   }
 }

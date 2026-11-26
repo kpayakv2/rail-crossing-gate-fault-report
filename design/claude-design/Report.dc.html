@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<title>แจ้งและยกเลิกเหตุขัดข้อง</title>
+<title>แจ้งเหตุขัดข้อง (เปิดงาน)</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -29,7 +29,7 @@ a{color:#1D4E89}a:hover{color:#123A6B}
       <a href="Main.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">ภาพรวมทั้งประเทศ</a>
       <a href="Khaeng.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">หน้าแขวง</a>
       <a href="Report.dc.html" aria-current="page" style="color: #FFFFFF; background: rgba(255,255,255,0.14); padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 600">แจ้งเหตุขัดข้อง</a>
-      <a href="Close.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">งานค้าง <span style="background: #D92D20; color: #FFFFFF; border-radius: 999px; padding: 0 8px; font-size: 13px">7</span></a>
+      <a href="Close.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">งานค้าง <span style="background: #D92D20; color: #FFFFFF; border-radius: 999px; padding: 0 8px; font-size: 13px">{{openCount}}</span></a>
     </nav>
     <div style="font-size: 13px; background: rgba(255,255,255,0.1); padding: 8px 12px; border-radius: 8px">STLx07 · สสญ.ขอ. · แก้ไขได้</div>
   </header>
@@ -37,7 +37,7 @@ a{color:#1D4E89}a:hover{color:#123A6B}
   <main style="max-width: 960px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 24px">
     <nav aria-label="ประเภทงาน" style="display: flex; gap: 4px; background: #E6EAF0; padding: 4px; border-radius: 10px; align-self: flex-start">
       <a href="Report.dc.html" aria-current="page" style="padding: 10px 16px; min-height: 44px; box-sizing: border-box; border-radius: 8px; text-decoration: none; color: #14202E; background: #FFFFFF; font-weight: 700; display: inline-flex; align-items: center">แจ้งเหตุใหม่</a>
-      <a href="Close.dc.html" style="padding: 10px 16px; min-height: 44px; box-sizing: border-box; border-radius: 8px; text-decoration: none; color: #344054; font-weight: 600; display: inline-flex; align-items: center">อัปเดต / ปิดงาน (7)</a>
+      <a href="Close.dc.html" style="padding: 10px 16px; min-height: 44px; box-sizing: border-box; border-radius: 8px; text-decoration: none; color: #344054; font-weight: 600; display: inline-flex; align-items: center">อัปเดต / ปิดงาน ({{openCount}})</a>
     </nav>
     <div>
       <h1 style="margin: 0; font-size: 28px; font-weight: 700">แจ้งเหตุขัดข้อง (เปิดงาน)</h1>
@@ -47,12 +47,20 @@ a{color:#1D4E89}a:hover{color:#123A6B}
     <form aria-label="แจ้งเหตุขัดข้อง" style="display: flex; flex-direction: column; gap: 24px">
       <section aria-labelledby="s1" style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 18px">
         <h2 id="s1" style="margin: 0; font-size: 18px; font-weight: 700">1. เครื่องกั้นและโทรเลขแจ้ง</h2>
-        <label class="lab">เลือกเครื่องกั้น *<span class="hint">พิมพ์ กม. หรือชื่อสถานี แล้วเลือกจากรายชื่อ · ใช้แทนการพิมพ์ ภาค สทล. ระหว่างสถานี ประเภท พื้นที่ สสญ. และพิกัด</span>
-          <input class="inp" type="search" defaultValue="539+715" aria-describedby="picked">
+        <label class="lab">เลือกเครื่องกั้น *<span class="hint">พิมพ์ กม. หรือชื่อสถานี แล้วเลือกจากรายชื่อ · ใช้แทนการพิมพ์ศูนย์ แขวง ระหว่างสถานี ชนิด และพิกัดแบบเดิม</span>
+          <input class="inp" type="search" value="{{gate.search}}" readonly="" aria-describedby="picked">
         </label>
         <div id="picked" style="display: flex; flex-wrap: wrap; gap: 6px 18px; background: #F4F6F8; border: 1px solid #D5DBE3; border-radius: 8px; padding: 12px 14px; font-size: 14px">
-          <span style="font-weight: 700">ข.1 กม.539+715.50</span><span>กุมภวาปี – ห้วยสามพาด</span><span>ตอนอุดรธานี</span><span>วงจรไฟตอน · วงศ์กิตติฯ</span><span style="color: #55606E">ภาค แขวง และพิกัด เติมให้อัตโนมัติ</span>
+          <span style="font-weight: 700">{{gate.title}}</span><span>{{gate.between}}</span><span>ตอน{{gate.ton}}</span><span>{{gate.sys}}</span><span style="color: #55606E">ศูนย์ กอง แขวง ตอน และพิกัด เติมให้อัตโนมัติ</span>
         </div>
+        <sc-if value="{{gate.hasOpen}}" hint-placeholder-val="{{ false }}">
+          <div role="alert" style="background: #FFFAEB; border: 1px solid #F5D9A8; color: #7A2E0E; border-radius: 8px; padding: 12px 14px; font-size: 14px; display: flex; flex-direction: column; gap: 6px">
+            <strong>เครื่องนี้ยังมีเหตุขัดข้องที่ยังไม่ยกเลิก ({{gate.openText}})</strong>
+            <span>เครื่องกั้นหนึ่งเครื่องเปิดเหตุขัดข้องค้างได้ทีละหนึ่งเหตุ ถ้ามีโทรเลขแจ้งใบใหม่ ให้บันทึกเป็นความคืบหน้าของเหตุเดิม ไม่เปิดเหตุใหม่ และไม่นับเป็นเสียซ้ำ</span>
+            <a href="Close.dc.html" style="font-weight: 600; align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center">ไปบันทึกความคืบหน้าของเหตุเดิม</a>
+          </div>
+        </sc-if>
+        <button type="button" onClick="{{togglePick}}" style="align-self: flex-start; font: inherit; font-size: 13px; color: #1D4E89; background: transparent; border: 0; padding: 8px 0; min-height: 44px; cursor: pointer; text-decoration: underline">{{gate.toggleLabel}}</button>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px">
           <label class="lab">วันที่ชำรุด *<input class="inp" type="text" defaultValue="7 พ.ย. 2569"></label>
           <label class="lab"><span>เวลา<span class="new">ใหม่</span></span><input class="inp" type="text" defaultValue="09:30"></label>
@@ -73,14 +81,18 @@ a{color:#1D4E89}a:hover{color:#123A6B}
             </div>
           </fieldset>
         </sc-for>
-        <p style="margin: 0; font-size: 13px; color: #55606E">สภาพ "ใช้ไม่ได้" และยังไม่จัดคนเฝ้า จะขึ้นเป็นรายการเร่งด่วนบนหน้าภาพรวม</p>
+        <sc-if value="{{isOther}}" hint-placeholder-val="{{ false }}">
+          <label class="lab">ระบุอาการ *<input class="inp" type="text" placeholder="อธิบายสิ่งที่เครื่องกั้นทำผิดปกติ ที่สังเกตได้"></label>
+        </sc-if>
+        <p style="margin: 0; font-size: 13px; color: #55606E">สภาพ "ใช้ไม่ได้" และจัดคนเฝ้า "ยังไม่จัด" หรือ "จัดไม่ได้" จะขึ้นเป็นเหตุเร่งด่วนบนหน้าภาพรวม</p>
       </section>
 
       <section aria-labelledby="s3" style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 18px">
         <h2 id="s3" style="margin: 0; font-size: 18px; font-weight: 700">3. สาเหตุและงานซ่อม</h2>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px">
-          <label class="lab">สาเหตุการชำรุด *
-            <select class="inp" defaultValue="ระบบไฟฟ้า/หม้อแปลง/สายไฟ/สัญญาณ"><option>โจรกรรม/ทำลายทรัพย์สิน</option><option>ระบบไฟฟ้า/หม้อแปลง/สายไฟ/สัญญาณ</option><option>ระบบควบคุม/เซนเซอร์/เครื่องนับล้อ</option><option>กลไกคาน/มอเตอร์/อุปกรณ์เครื่องกั้น</option><option>อุบัติเหตุ/แรงกระแทก/ปัจจัยภายนอก</option><option>ไม่ทราบสาเหตุ/รอตรวจสอบ</option></select>
+          <label class="lab">สาเหตุ *
+            <select class="inp" defaultValue="ระบบไฟฟ้า" aria-describedby="cause-hint"><option>โจรกรรม/ทำลายทรัพย์สิน</option><option>ระบบไฟฟ้า</option><option>ระบบควบคุม</option><option>กลไกคาน</option><option>อุบัติเหตุ</option><option>ไม่ทราบสาเหตุ</option></select>
+            <span id="cause-hint" class="hint">ระบบไฟฟ้า — หม้อแปลง สายไฟ แหล่งจ่ายไฟ · ระบบควบคุม — เซนเซอร์ เครื่องนับล้อ · กลไกคาน — มอเตอร์ คาน อุปกรณ์เครื่องกั้น · อุบัติเหตุ — ถูกชน แรงกระแทก · ไม่ทราบสาเหตุ — รอตรวจสอบ</span>
           </label>
           <label class="lab"><span>สถานะงานซ่อม *<span class="new">ใหม่</span></span>
             <select class="inp" defaultValue="รออะไหล่"><option>รอดำเนินการ</option><option>กำลังดำเนินการ</option><option>รออะไหล่</option></select>
@@ -104,7 +116,7 @@ a{color:#1D4E89}a:hover{color:#123A6B}
 class Component extends DCLogic {
   constructor(props) {
     super(props);
-    this.state = { sym: 'คานลงช้า', use: 'ใช้ได้บางส่วน', guard: 'ไม่ต้องจัด' };
+    this.state = { sym: 'คานลงช้า', use: 'ใช้ได้บางส่วน', guard: 'ไม่ต้องจัด', pick: '539' };
   }
   renderVals() {
     var self = this;
@@ -114,7 +126,15 @@ class Component extends DCLogic {
         return { label: x, on: on, off: !on, pick: function () { var s = {}; s[key] = x; self.setState(s); } };
       }) };
     };
-    return { groups: [
+    // ตัวอย่างสองกรณี: 539+715.50 ไม่มีเหตุค้าง (เปิดงานได้) · 486+254.50 มีเหตุค้าง (ต้องเตือน)
+    var gates = {
+      '539': { search: '539+715', title: 'ข.1 กม.539+715.50', between: 'กุมภวาปี – ห้วยสามพาด', ton: 'อุดรธานี', sys: 'วงจรไฟตอน · วงศ์กิตติฯ', hasOpen: false, openText: '', toggleLabel: 'ดูตัวอย่าง: เลือกเครื่องที่ยังมีเหตุขัดข้องค้างอยู่ (กม.486+254.50)' },
+      '486': { search: '486+254', title: 'ข.1 กม.486+254.50', between: 'น้ำพอง – ห้วยเสียว', ton: 'ขอนแก่น', sys: 'วงจรไฟตอน · วงศ์กิตติฯ', hasOpen: true, openText: 'แจ้ง 4 ส.ค. 69 · รอดำเนินการ', toggleLabel: 'กลับไปตัวอย่าง กม.539+715.50' }
+    };
+    var pick = this.state.pick || '539';
+    return { gate: gates[pick], openCount: 6, isOther: this.state.sym === 'อื่นๆ',
+      togglePick: function () { self.setState({ pick: pick === '539' ? '486' : '539' }); },
+      groups: [
       mk('sym', 'อาการ', ['คานลงแล้วไม่ขึ้น', 'คานลงช้า', 'คานไม่ลง', 'ไฟวาบไม่ติด', 'ไม่ทำงานด้านขบวนขึ้นหรือลง', 'อื่นๆ']),
       mk('use', 'สภาพการใช้งาน', ['ใช้งานได้ปกติ', 'ใช้ได้บางส่วน', 'ใช้ไม่ได้']),
       mk('guard', 'จัดคนเฝ้า (เป็นแผง)', ['จัดแล้ว', 'ยังไม่จัด', 'จัดไม่ได้', 'ไม่ต้องจัด'])

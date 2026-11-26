@@ -28,7 +28,7 @@ a{color:#1D4E89}a:hover{color:#123A6B}
       <a href="Main.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">ภาพรวมทั้งประเทศ</a>
       <a href="Khaeng.dc.html" aria-current="page" style="color: #FFFFFF; background: rgba(255,255,255,0.14); padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 600">หน้าแขวง</a>
       <a href="Report.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">แจ้งเหตุขัดข้อง</a>
-      <a href="Close.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">งานค้าง <span style="background: #D92D20; color: #FFFFFF; border-radius: 999px; padding: 0 8px; font-size: 13px">7</span></a>
+      <a href="Close.dc.html" style="color: #E3EAF4; padding: 10px 16px; border-radius: 8px; text-decoration: none">งานค้าง <span style="background: #D92D20; color: #FFFFFF; border-radius: 999px; padding: 0 8px; font-size: 13px">{{openCount}}</span></a>
     </nav>
     <div style="font-size: 13px; background: rgba(255,255,255,0.1); padding: 8px 12px; border-radius: 8px">STLx07 · สสญ.ขอ. · แก้ไขได้</div>
   </header>
@@ -40,8 +40,10 @@ a{color:#1D4E89}a:hover{color:#123A6B}
       <div>
         <h1 style="margin: 0; font-size: 28px; font-weight: 700">แขวงบำรุงรักษาอาณัติสัญญาณขอนแก่น</h1>
         <p style="margin: 4px 0 0; color: #55606E">เครื่องกั้นถนน 180 แห่ง · 6 ตอน · ข้อมูล ณ 9 พ.ย. 2569</p>
+        <p role="status" style="margin: 6px 0 0; font-size: 14px; font-weight: 600; color: {{confirm.color}}">ยืนยันข้อมูลประจำวัน: {{confirm.text}}</p>
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <button type="button" onClick="{{confirmNoNew}}" style="font: inherit; font-weight: 600; background: #FFFFFF; color: #1D3557; border: 1px solid #98A2B3; border-radius: 8px; padding: 10px 18px; min-height: 44px; cursor: pointer">วันนี้ไม่มีเหตุใหม่</button>
         <a href="#daily" style="font-weight: 600; background: #FFFFFF; color: #1D3557; border: 1px solid #1D3557; border-radius: 8px; padding: 10px 18px; min-height: 44px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center">นำเข้ารายงานจาก LINE</a>
         <a href="Report.dc.html" style="font-weight: 600; background: #1D3557; color: #FFFFFF; border-radius: 8px; padding: 10px 18px; min-height: 44px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center">แจ้งเหตุขัดข้อง</a>
       </div>
@@ -49,14 +51,14 @@ a{color:#1D4E89}a:hover{color:#123A6B}
 
     <section aria-label="สรุปแขวง" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px">
       <div style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px 20px"><div style="font-size: 14px; color: #55606E">ทั้งหมด</div><div style="font-size: 32px; font-weight: 700">180</div></div>
-      <div style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px 20px"><div style="font-size: 14px; color: #55606E">ปกติ</div><div style="font-size: 32px; font-weight: 700; color: #067647">171</div></div>
-      <a href="#open" style="text-decoration: none; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px 20px"><div style="font-size: 14px; color: #55606E">ชำรุด</div><div style="font-size: 32px; font-weight: 700; color: #B42318">7</div><div style="font-size: 13px; color: #55606E">ใช้ไม่ได้ 6 · บางส่วน 1 · ค้างเกิน 30 วัน 6</div></a>
+      <div style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px 20px"><div style="font-size: 14px; color: #55606E">ปกติ</div><div style="font-size: 32px; font-weight: 700; color: #067647">{{card.ok}}</div></div>
+      <a href="#open" style="text-decoration: none; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px 20px"><div style="font-size: 14px; color: #55606E">ชำรุด</div><div style="font-size: 32px; font-weight: 700; color: #B42318">{{openCount}}</div><div style="font-size: 13px; color: #55606E">{{card.sub}}</div></a>
       <a href="#off" style="text-decoration: none; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 16px 20px"><div style="font-size: 14px; color: #55606E">ไม่ได้ใช้งาน</div><div style="font-size: 32px; font-weight: 700; color: #344054">2</div><div style="font-size: 13px; color: #55606E">ก.3 ใต้ทางยกระดับขอนแก่น</div></a>
     </section>
 
     <section id="open" aria-labelledby="open-h" style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 12px">
-        <h2 id="open-h" style="margin: 0; font-size: 18px; font-weight: 700">เหตุขัดข้องที่ยังไม่ยกเลิก (7)</h2>
+        <h2 id="open-h" style="margin: 0; font-size: 18px; font-weight: 700">เหตุขัดข้องที่ยังไม่ยกเลิก ({{openCount}})</h2>
         <span style="font-size: 13px; color: #55606E">เรียงตามวันที่ค้างนานสุด · คลิก กม. เพื่อดูประวัติเครื่องกั้น</span>
       </div>
       <div style="overflow-x: auto">
@@ -65,7 +67,7 @@ a{color:#1D4E89}a:hover{color:#123A6B}
             <th scope="col" class="th">กม.</th><th scope="col" class="th">ระหว่างสถานี / ตอน</th><th scope="col" class="th">อาการ</th><th scope="col" class="th">สาเหตุ</th><th scope="col" class="th">สภาพการใช้งาน</th><th scope="col" class="th">คนเฝ้า</th><th scope="col" class="th">สถานะงานซ่อม</th><th scope="col" class="th">โทรเลขแจ้ง</th><th scope="col" class="th num">ค้าง</th><th scope="col" class="th">จัดการ</th>
           </tr></thead>
           <tbody>
-            <sc-for list="{{open}}" as="r" hint-placeholder-count="7">
+            <sc-for list="{{open}}" as="r" hint-placeholder-count="6">
               <tr>
                 <th scope="row" class="td" style="font-weight: 600; white-space: nowrap"><a href="Gate.dc.html">{{r.km}}</a></th>
                 <td class="td">{{r.between}}<div style="font-size: 12px; color: #55606E">ตอน{{r.ton}}</div></td>
@@ -73,7 +75,7 @@ a{color:#1D4E89}a:hover{color:#123A6B}
                   <sc-if value="{{r.symKnown}}" hint-placeholder-val="{{ true }}"><span>{{r.sym}}</span></sc-if>
                   <sc-if value="{{r.symMissing}}" hint-placeholder-val="{{ false }}"><span style="color: #55606E; font-style: italic">ยังไม่ระบุ</span></sc-if>
                 </td>
-                <td class="td">{{r.cause}}</td>
+                <td class="td">{{r.cause}}<sc-if value="{{r.urgent}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 4px"><span style="background: #D92D20; color: #FFFFFF; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700">เหตุเร่งด่วน</span></div></sc-if></td>
                 <td class="td">
                   <sc-if value="{{r.down}}" hint-placeholder-val="{{ true }}"><span style="background: #FEF3F2; color: #B42318; padding: 2px 10px; border-radius: 999px; font-weight: 600; white-space: nowrap">ใช้ไม่ได้</span></sc-if>
                   <sc-if value="{{r.partial}}" hint-placeholder-val="{{ false }}"><span style="background: #FFFAEB; color: #93370D; padding: 2px 10px; border-radius: 999px; font-weight: 600; white-space: nowrap">ใช้ได้บางส่วน</span></sc-if>
@@ -91,7 +93,8 @@ a{color:#1D4E89}a:hover{color:#123A6B}
           </tbody>
         </table>
       </div>
-      <p style="margin: 12px 0 0; font-size: 13px; color: #55606E">"ยังไม่ระบุ" = ช่องใหม่ที่ข้อมูลเดิมไม่มี ตอนแรกจะว่าง แขวงเติมทีละรายการได้ · กม.486+254.50 ไม่มีเลขโทรเลขในรายงานประจำวัน</p>
+      <p style="margin: 12px 0 0; font-size: 13px; color: #55606E">"ยังไม่ระบุ" = ช่องใหม่ที่ข้อมูลเดิมไม่มี ตอนแรกจะว่าง แขวงเติมทีละรายการได้ · เหตุเร่งด่วน = ใช้ไม่ได้ และจัดคนเฝ้า "ยังไม่จัด" หรือ "จัดไม่ได้" · กม.486+254.50 ไม่มีเลขโทรเลขในรายงานประจำวัน</p>
+      <p style="margin: 6px 0 0; font-size: 13px; color: #93370D">มีอีก 1 เหตุขัดข้องจากเว็บเดิม (สทบ.468/11-22 แจ้ง 9 พ.ย. โทรเลข พอ.07) ที่ยังจับคู่กับเครื่องกั้นในทะเบียนไม่ได้ จึงยังไม่อยู่ในรายการนี้ · ดูในส่วนนำเข้ารายงานประจำวัน</p>
     </section>
 
     <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
@@ -105,7 +108,7 @@ a{color:#1D4E89}a:hover{color:#123A6B}
                 <tr><th scope="row" class="td" style="font-weight: 600">{{t.name}}</th><td class="td num">{{t.out}}</td><td class="td num">{{t.inn}}</td><td class="td num">{{t.total}}</td><td class="td num" style="color: #B42318; font-weight: 700">{{t.broken}}</td><td class="td num">{{t.off}}</td></tr>
               </sc-for>
             </tbody>
-            <tfoot><tr><th scope="row" class="td" style="font-weight: 700">รวม</th><td class="td num" style="font-weight: 700">98</td><td class="td num" style="font-weight: 700">82</td><td class="td num" style="font-weight: 700">180</td><td class="td num" style="font-weight: 700; color: #B42318">7</td><td class="td num" style="font-weight: 700">2</td></tr></tfoot>
+            <tfoot><tr><th scope="row" class="td" style="font-weight: 700">รวม</th><td class="td num" style="font-weight: 700">98</td><td class="td num" style="font-weight: 700">82</td><td class="td num" style="font-weight: 700">180</td><td class="td num" style="font-weight: 700; color: #B42318">{{openCount}}</td><td class="td num" style="font-weight: 700">2</td></tr></tfoot>
           </table>
         </div>
       </section>
@@ -129,8 +132,8 @@ a{color:#1D4E89}a:hover{color:#123A6B}
       <section id="off" aria-labelledby="off-h" style="flex: 1 1 420px; min-width: 0; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px">
         <h2 id="off-h" style="margin: 0 0 8px; font-size: 18px; font-weight: 700">ไม่ได้ใช้งาน (2)</h2>
         <p style="margin: 0; font-size: 14px">ก.3 กม.448+517.30 และ กม.449+130.48 ท่าพระ – ขอนแก่น · ถูกขโมย ไม่ได้ใช้งานใต้ทางยกระดับขอนแก่น</p>
-        <h2 style="margin: 20px 0 8px; font-size: 18px; font-weight: 700">ยกเลิกขัดข้องวันนี้ (1)</h2>
-        <p style="margin: 0; font-size: 14px">ข.1 กม.241+515 นอกทางคู่ · ระบบไฮดรอลิค คานต้น เอ ขัดข้อง · แก้ไขแล้ว 20.00 น.</p>
+        <h2 style="margin: 20px 0 8px; font-size: 18px; font-weight: 700">ยกเลิกขัดข้องวันนี้ ({{closedToday.n}})</h2>
+        <p style="margin: 0; font-size: 14px">{{closedToday.text}}</p>
       </section>
 
       <section id="daily" aria-labelledby="daily-h" style="flex: 1 1 100%; min-width: 0; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
@@ -193,43 +196,52 @@ a{color:#1D4E89}a:hover{color:#123A6B}
                   <button type="button" onClick="{{doImport}}" style="align-self: flex-start; font: inherit; font-weight: 700; background: #067647; color: #FFFFFF; border: 0; border-radius: 8px; padding: 10px 18px; min-height: 44px; cursor: pointer">ยืนยันนำเข้า {{changeCount}} รายการ</button>
                 </sc-if>
                 <sc-if value="{{imported}}" hint-placeholder-val="{{ false }}">
-                  <p role="status" style="margin: 0; background: #ECFDF3; border: 1px solid #ABEFC6; color: #054F31; border-radius: 8px; padding: 10px 14px">นำเข้าแล้ว · บันทึกว่าข้อมูลมาจาก LINE โดย STLx07 เวลา 08:45 น.</p>
+                  <p role="status" style="margin: 0; background: #ECFDF3; border: 1px solid #ABEFC6; color: #054F31; border-radius: 8px; padding: 10px 14px">นำเข้าแล้ว · นับเป็นการยืนยันข้อมูลประจำวัน 9 พ.ย. · บันทึกว่าข้อมูลมาจาก LINE โดย STLx07 เวลา 20:30 น. · รายการ "กม. ไม่ตรงทะเบียน" ยังรอแขวงเลือกเครื่องกั้น</p>
                 </sc-if>
               </div>
             </sc-if>
           </div>
         </div>
+        <p style="margin: 0; font-size: 13px; color: #55606E">การจับคู่ กม.: ใช้เครื่องกั้นในแขวงเดียวกันที่ กม. ใกล้ที่สุด ถ้าห่างเกิน 50 ม. ตรงกับหลายเครื่อง หรือเขียนแบบ กม./เสา (เช่น 486/5-6) จะขึ้น "กม. ไม่ตรงทะเบียน" ให้คนเลือกเอง · ทุกหน้าแสดง กม. ตามทะเบียน ไม่ใช้ตามที่พิมพ์มา</p>
         <p style="margin: 0; font-size: 13px; color: #55606E">ระบบจริง: เชื่อม LINE Official Account เข้ากลุ่มแขวง ใช้ AI อ่านข้อความภาษาไทยที่เขียนไม่ตายตัว และให้คนกดยืนยันทุกครั้งก่อนข้อมูลเข้าระบบ</p>
       </section>
     </div>
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1950}}'>
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { parsed: false, imported: false }; }
+  constructor(props) { super(props); this.state = { parsed: false, imported: false, noNew: false }; }
   renderVals() {
+    var self = this, imp = !!this.state.imported;
     var r = function (km, between, ton, sym, cause, state, guard, work, tel, date, days) {
       return { km: km, between: between, ton: ton, sym: sym, symKnown: !!sym, symMissing: !sym, cause: cause,
         down: state === 'down', partial: state === 'partial', guard: guard, guardKnown: !!guard, guardMissing: !guard,
+        urgent: state === 'down' && (guard === 'ยังไม่จัด' || guard === 'จัดไม่ได้'),
         work: work || '—', tel: tel, date: date, days: days };
     };
+    // ก่อนนำเข้า = ข้อมูลในเว็บ · หลังนำเข้า = เว็บ + รายงานประจำวัน LINE 9 พ.ย.
     var open = [
-      r('486+254.50', 'น้ำพอง – ห้วยเสียว', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · หม้อแปลง 30 kVA', 'down', '', 'รอดำเนินการ', '—', '4 ส.ค. 69', 97),
+      imp ? r('486+254.50', 'น้ำพอง – ห้วยเสียว', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · หม้อแปลง 30 kVA', 'down', '', 'รอดำเนินการ', '—', '4 ส.ค. 69 (ยืนยันตาม LINE)', 97)
+          : r('486+254.50', 'น้ำพอง – ห้วยเสียว', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · หม้อแปลง 30 kVA', 'down', '', 'รอดำเนินการ', '—', '7 ส.ค. 69', 94),
       r('497+029.00', 'ห้วยเสียว – เขาสวนกวาง', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · หม้อแปลง', 'down', '', 'รอดำเนินการ', 'สง.13', '17 ส.ค. 69', 84),
       r('613+116.30', 'นาพู่ – นาทา', 'หนองคาย', '', 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', 'down', 'จัดแล้ว', '', 'ยน.12', '21 ส.ค. 69', 80),
       r('614+558.92', 'นาพู่ – นาทา', 'หนองคาย', '', 'โจรกรรม · สายไฟและอุปกรณ์ในตู้', 'down', 'จัดไม่ได้', '', 'ยน.13', '21 ส.ค. 69', 80),
-      r('481+724.00', 'โนนพยอม – น้ำพอง', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · สายวงจร', 'down', '', 'กำลังดำเนินการ', 'อง.20', '21 ก.ย. 69', 49),
-      r('504+642.00', 'เขาสวนกวาง – โนนสะอาด', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · หม้อแปลง', 'down', '', 'รอดำเนินการ', 'สง.5', '6 ต.ค. 69', 34),
-      r('539+715.50', 'กุมภวาปี – ห้วยสามพาด', 'อุดรธานี', 'คานลงช้า', 'ระบบไฟฟ้า · ตัวต้านทานชำรุด', 'partial', '', 'รออะไหล่', 'หพ.01', '7 พ.ย. 69', 2)
+      r('481+724.00', 'โนนพยอม – น้ำพอง', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · สายวงจร', 'down', '', imp ? 'กำลังดำเนินการ' : 'รอดำเนินการ', 'อง.20', '21 ก.ย. 69', 49),
+      r('504+642.00', 'เขาสวนกวาง – โนนสะอาด', 'ขอนแก่น', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม · หม้อแปลง', 'down', '', 'รอดำเนินการ', 'สง.5', '6 ต.ค. 69', 34)
     ];
+    if (imp) open.push(r('539+715.50', 'กุมภวาปี – ห้วยสามพาด', 'อุดรธานี', 'คานลงช้า', 'ระบบไฟฟ้า · ตัวต้านทานชำรุด', 'partial', '', 'รออะไหล่', 'หพ.01', '7 พ.ย. 69', 2));
+    var n = open.length;
+    var down = open.filter(function (x) { return x.down; }).length, part = n - down;
+    var over = open.filter(function (x) { return x.days > 30; }).length;
+    var urgent = open.filter(function (x) { return x.urgent; }).length;
     var types = [
       { name: 'ก.0', out: 0, inn: 1, total: 1, broken: 0, off: 0 },
       { name: 'ก.1', out: 11, inn: 5, total: 16, broken: 0, off: 0 },
       { name: 'ก.2', out: 0, inn: 1, total: 1, broken: 0, off: 0 },
       { name: 'ก.3', out: 2, inn: 9, total: 11, broken: 0, off: 2 },
       { name: 'ก.4', out: 0, inn: 1, total: 1, broken: 0, off: 0 },
-      { name: 'ข.1', out: 85, inn: 65, total: 150, broken: 7, off: 0 },
+      { name: 'ข.1', out: 85, inn: 65, total: 150, broken: n, off: 0 },
       { name: 'ข.2', out: 0, inn: 0, total: 0, broken: 0, off: 0 }
     ];
     var tons = [
@@ -237,23 +249,30 @@ class Component extends DCLogic {
       { name: 'จัตุรัส', total: 46, broken: 0, off: 0 },
       { name: 'บัวใหญ่', total: 12, broken: 0, off: 0 },
       { name: 'ขอนแก่น', total: 33, broken: 4, off: 2 },
-      { name: 'อุดรธานี', total: 39, broken: 1, off: 0 },
+      { name: 'อุดรธานี', total: 39, broken: imp ? 1 : 0, off: 0 },
       { name: 'หนองคาย', total: 14, broken: 2, off: 0 }
     ];
-    var self = this;
     var rows = [
       { km: '539+715.50', read: 'คานลงช้า · ตัวต้านทานชำรุด · หพ.01 7 พ.ย. · รออะไหล่', diff: 'ไม่มีในเว็บ', color: '#B42318', act: 'สร้างเหตุขัดข้องใหม่', change: true },
       { km: '486+254.50', read: 'คานลงแล้วไม่ขึ้น · หม้อแปลง 30 kVA · ชำรุด 4 ส.ค. · รอดำเนินการ', diff: 'วันที่ไม่ตรง (เว็บ 7 ส.ค.)', color: '#B54708', act: 'ถามยืนยันวันที่ที่ถูก', change: true },
-      { km: '241+515', read: 'ไฮดรอลิค คานต้น เอ ขัดข้อง · แก้ไขแล้ว 20.00 น.', diff: 'ไม่มีในเว็บ', color: '#B42318', act: 'บันทึกเป็นประวัติ เปิดและปิดในวันเดียว', change: true },
+      { km: '241+515.15', read: 'LINE เขียน กม.241+515 · ไฮดรอลิค คานต้น เอ ขัดข้อง · แก้ไขแล้ว 20.00 น.', diff: 'ไม่มีในเว็บ · กม. ห่างทะเบียน 0.15 ม.', color: '#B42318', act: 'จับคู่กับ 241+515.15 (โคกคลี – ช่องสำราญ) แล้วบันทึกเป็นประวัติ เปิดและปิดในวันเดียว', change: true },
       { km: '481+724.00', read: 'อง.20 · กำลังดำเนินการ', diff: 'สถานะใหม่', color: '#1D4E89', act: 'อัปเดตสถานะงานซ่อม', change: true },
       { km: '497 / 504 / 613 / 614', read: 'ข้อมูลเดิม ไม่มีอะไรเปลี่ยน', diff: 'ตรงกัน', color: '#067647', act: '—', change: false },
-      { km: 'สทบ.468/11-22', read: 'ไม่อยู่ในข้อความ LINE', diff: 'มีในเว็บ (แจ้ง 9 พ.ย.)', color: '#B54708', act: 'เตือนให้แขวงรวมในรายงานพรุ่งนี้', change: false }
+      { km: 'สทบ.468/11-22', read: 'ไม่อยู่ในข้อความ LINE · เหตุจากเว็บเดิม แจ้ง 9 พ.ย. พอ.07', diff: 'กม. ไม่ตรงทะเบียน', color: '#B54708', act: 'ให้แขวงเลือกเครื่องกั้น ช่วงสำราญ – โนนพยอม: 467+651.75 / 468+932.50 / 469+725.25', change: false }
     ];
-    var n = rows.filter(function (r) { return r.change; }).length;
-    return { open: open, types: types, tons: tons, rows: rows, changeCount: n,
-      parsed: !!this.state.parsed, notParsed: !this.state.parsed, imported: !!this.state.imported, notImported: !this.state.imported,
-      parsedSummary: 'พบ 10 จุด · ต้องเปลี่ยนในเว็บ ' + n + ' รายการ',
+    var changeCount = rows.filter(function (x) { return x.change; }).length;
+    var confirm = imp ? { text: 'ยืนยันแล้ว 9 พ.ย. 20:30 น. (นำเข้ารายงานประจำวัน)', color: '#067647' }
+      : this.state.noNew ? { text: 'ยืนยันแล้ว 9 พ.ย. (วันนี้ไม่มีเหตุใหม่)', color: '#067647' }
+      : { text: 'ยังไม่ยืนยันวันนี้ · แขวงที่ไม่ได้ยืนยันทั้งวันนี้และเมื่อวาน หน้าภาพรวมจะนับว่า "ยังไม่ส่ง"', color: '#B54708' };
+    return { open: open, openCount: n, types: types, tons: tons, rows: rows, changeCount: changeCount,
+      card: { ok: 180 - n - 2, sub: 'ใช้ไม่ได้ ' + down + ' · บางส่วน ' + part + ' · ค้างเกิน 30 วัน ' + over + ' · เหตุเร่งด่วน ' + urgent },
+      closedToday: imp ? { n: 1, text: 'ข.1 กม.241+515.15 โคกคลี – ช่องสำราญ ตอนลำนารายณ์ นอกทางคู่ · ระบบไฮดรอลิค คานต้น เอ ขัดข้อง · แก้ไขแล้ว 20.00 น.' }
+        : { n: 0, text: 'ยังไม่มี · นำเข้ารายงานประจำวันเพื่อบันทึกเหตุที่แก้ไขแล้ววันนี้' },
+      confirm: confirm,
+      parsed: !!this.state.parsed, notParsed: !this.state.parsed, imported: imp, notImported: !imp,
+      parsedSummary: 'พบ 10 จุด · ต้องเปลี่ยนในเว็บ ' + changeCount + ' รายการ · กม. ไม่ตรงทะเบียน 1 รายการ',
       parse: function () { self.setState({ parsed: true }); },
+      confirmNoNew: function () { self.setState({ noNew: true }); },
       doImport: function () { self.setState({ imported: true }); } };
   }
 }

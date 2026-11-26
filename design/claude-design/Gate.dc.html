@@ -47,9 +47,9 @@ dd{margin:0 0 10px;font-weight:500}
     </div>
 
     <section aria-labelledby="alert-h" style="background: #FFFAEB; border: 1px solid #F5D9A8; border-radius: 12px; padding: 16px 20px; display: flex; flex-direction: column; gap: 6px">
-      <h2 id="alert-h" style="margin: 0; font-size: 17px; font-weight: 700; color: #7A2E0E">เสียซ้ำ 3 ครั้งใน 24 วัน ด้วยอาการเดียวกัน</h2>
+      <h2 id="alert-h" style="margin: 0; font-size: 17px; font-weight: 700; color: #7A2E0E">เสียซ้ำ: 3 เหตุขัดข้องระหว่าง 13 ต.ค. – 5 พ.ย. 2569 (ห่างกัน 23 วัน) อาการเดียวกันทุกครั้ง</h2>
       <p style="margin: 0; color: #4A1D06">ทุกครั้งแก้ด้วยการปรับตั้งค่าหัวนับเพลาล้อหัวที่ 1 แล้วรีเซ็ตระบบ ซึ่งแก้ที่อาการ ควรตรวจหาสาเหตุที่หัวนับเพลาล้อหัวที่ 1</p>
-      <p style="margin: 0; font-size: 13px; color: #4A1D06">ระบบแจ้งเตือนเมื่อเครื่องเดียวกันเสีย 2 ครั้งขึ้นไปใน 30 วัน</p>
+      <p style="margin: 0; font-size: 13px; color: #4A1D06">เสียซ้ำ = เครื่องเดียวกันมีเหตุขัดข้องตั้งแต่ 2 ครั้งขึ้นไปในช่วง 30 วันติดกัน นับตามวันที่ในโทรเลขแจ้งขัดข้อง ไม่ว่าอาการหรือสาเหตุจะเหมือนกันหรือไม่</p>
     </section>
 
     <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
@@ -62,10 +62,12 @@ dd{margin:0 0 10px;font-weight:500}
           <div><dt>ผู้ติดตั้ง</dt><dd>XENIX</dd></div>
           <div><dt>แขวง / ตอน</dt><dd>ขอนแก่น / อุดรธานี</dd></div>
           <div><dt>ทางคู่</dt><dd>ในทางคู่ ขอนแก่น – หนองคาย</dd></div>
-          <div><dt>ผู้ดูแล</dt><dd>การรถไฟฯ</dd></div>
+          <div><dt>วันเปิดใช้</dt><dd style="color: #55606E; font-weight: 400; font-style: italic">ไม่มีข้อมูล</dd></div>
+          <div><dt>ผู้ดูแล</dt><dd style="color: #55606E; font-weight: 400; font-style: italic">ไม่มีข้อมูล</dd></div>
+          <div><dt>ประกันอุปกรณ์</dt><dd style="color: #55606E; font-weight: 400; font-style: italic">ไม่มีข้อมูล</dd></div>
           <div><dt>หมายเหตุ</dt><dd>จ้างซ่อมปรับปรุง 24 ส.ค. 58</dd></div>
         </dl>
-        <p style="margin: 6px 0 0; font-size: 13px; color: #55606E">ที่มา: ทะเบียนเครื่องกั้น สสญ.ขอ. · เหตุขัดข้องเดิม 3 รายการบันทึก กม. เป็น 537+297.35 และ 537+297.33 ซึ่งไม่ตรงทะเบียน รวมมาไว้ที่เครื่องนี้แล้ว</p>
+        <p style="margin: 6px 0 0; font-size: 13px; color: #55606E">ที่มา: ทะเบียนเครื่องกั้น สสญ.ขอ. · ช่องที่ทะเบียนว่างแสดง "ไม่มีข้อมูล" แขวงต้องเติมใน Excel มาตรฐาน · ผู้ดูแลมีค่าเป็น การรถไฟฯ หรือ ผู้รับจ้าง (เลขสัญญา) · เหตุขัดข้องเดิม 3 รายการบันทึก กม. เป็น 537+297.35 และ 537+297.33 ซึ่งไม่ตรงทะเบียน รวมมาไว้ที่เครื่องนี้แล้ว</p>
       </section>
 
       <section aria-labelledby="hist-h" style="flex: 999 1 560px; min-width: 0; background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px">
@@ -82,32 +84,25 @@ dd{margin:0 0 10px;font-weight:500}
                 </div>
                 <div><span style="color: #55606E">อาการ</span> {{h.sym}} · <span style="color: #55606E">สาเหตุ</span> {{h.cause}}</div>
                 <div><span style="color: #55606E">การซ่อม</span> {{h.fix}}</div>
+                <div><span style="color: #55606E">อะไหล่</span> {{h.parts}}</div>
               </div>
             </li>
           </sc-for>
         </ol>
+        <p style="margin: 4px 0 0; font-size: 13px; color: #55606E">ที่มา: ระบบรายงานเดิม (รอไฟล์ส่งออกเก็บใน data/source/) · ข้อมูลเดิมไม่มีช่องอะไหล่จึงแสดง "ไม่มีข้อมูล"</p>
       </section>
     </div>
-
-    <section aria-labelledby="sim-h" style="background: #FFFFFF; border: 1px solid #D5DBE3; border-radius: 12px; padding: 20px">
-      <h2 id="sim-h" style="margin: 0 0 4px; font-size: 18px; font-weight: 700">เครื่องอื่นที่ซ่อมด้วยวิธีเดียวกัน (60 วันล่าสุด)</h2>
-      <p style="margin: 0 0 12px; font-size: 13px; color: #55606E">ปรับตั้งค่าหัวนับเพลาล้อแล้วรีเซ็ต · ช่วยดูว่าอาการคล้ายกันเกิดที่ไหนบ้าง</p>
-      <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px">
-        <li>กม.542+009.00 ห้วยสามพาด – กุมภวาปี · 1 ครั้ง (หัวที่ 4)</li>
-        <li>กม.561+702.50 และ 561+705.50 หนองตะไก้ – หนองขอนกว้าง · 2 ครั้ง (หัวที่ 2 และ 4) · กม. อาจเป็นเครื่องเดียวกัน</li>
-      </ul>
-    </section>
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
 class Component extends DCLogic {
   renderVals() {
     var fix = 'ปรับตั้งค่าหัวนับเพลาล้อหัวที่ 1 รีเซ็ตระบบ';
     return { history: [
-      { date: '5 พ.ย. 2569', open: 'วป.02', close: 'วป.03 (6 พ.ย.)', dur: '1 วัน', sym: 'คานลงแล้วไม่ขึ้น', cause: 'ระบบควบคุม', fix: fix },
-      { date: '14 ต.ค. 2569', open: 'วป.08', close: 'วป.09 (15 ต.ค.)', dur: '1 วัน', sym: 'คานลงแล้วไม่ขึ้น', cause: 'ระบบควบคุม', fix: fix },
-      { date: '13 ต.ค. 2569', open: 'วป.06', close: 'วป.07 (13 ต.ค.)', dur: 'ภายในวัน', sym: 'คานลงแล้วไม่ขึ้น', cause: 'ระบบควบคุม', fix: fix }
+      { date: '5 พ.ย. 2569', open: 'วป.02', close: 'วป.03 (6 พ.ย.)', dur: '1 วัน', sym: 'คานลงแล้วไม่ขึ้น', cause: 'ระบบควบคุม', fix: fix, parts: 'ไม่มีข้อมูล' },
+      { date: '14 ต.ค. 2569', open: 'วป.08', close: 'วป.09 (15 ต.ค.)', dur: '1 วัน', sym: 'คานลงแล้วไม่ขึ้น', cause: 'ระบบควบคุม', fix: fix, parts: 'ไม่มีข้อมูล' },
+      { date: '13 ต.ค. 2569', open: 'วป.06', close: 'วป.07 (13 ต.ค.)', dur: 'ภายในวัน', sym: 'คานลงแล้วไม่ขึ้น', cause: 'ระบบควบคุม', fix: fix, parts: 'ไม่มีข้อมูล' }
     ] };
   }
 }
