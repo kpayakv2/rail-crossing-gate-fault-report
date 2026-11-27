@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "rail-crossing-gate-demo",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["tools/server.py", "--port", "8000"],
+      "port": 8000,
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      }
+    }
+  ]
+}

@@ -92,6 +92,7 @@
     <span class="brand-sub">ต้นแบบเว็บมาตรฐานอินทราเน็ต รฟท. (ทำงานแบบ Offline ได้ทันที · ข้อมูลอ้างอิงจาก data/source/)</span>
   </div>
   <nav class="nav" id="mainNav"></nav>
+  <button type="button" class="btn btn-sm" id="btnResetDemo" style="background:rgba(255,255,255,0.14);color:#FFF;border:1px solid rgba(255,255,255,0.35);min-height:32px" title="ล้างข้อมูลที่แก้ไขกลับเป็นข้อมูลตัวอย่างเริ่มต้น">เริ่มใหม่</button>
   <label class="role-pill" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
     <span>สิทธิ์:</span>
     <select id="selRole" style="font:inherit;font-size:12px;min-height:26px;padding:2px 6px;border-radius:6px;border:1px solid rgba(255,255,255,0.35);background:#122640;color:#FFF;width:auto">
@@ -1425,6 +1426,32 @@
 
   // ===== BIND EVENTS =====
   function bindEvents() {
+    const btnResetDemo = document.getElementById('btnResetDemo');
+    if (btnResetDemo) {
+      btnResetDemo.onclick = async () => {
+        if (!confirm('ล้างข้อมูลที่ทดลองแก้ไขกลับเป็นข้อมูลตัวอย่างเริ่มต้นใช่ไหม')) return;
+        if (window.location.protocol.startsWith('http')) {
+          try {
+            const resp = await fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          } catch (err) {
+            alert('รีเซ็ตฐานข้อมูลไม่สำเร็จ: ' + err.message);
+            return;
+          }
+        }
+        state.incidents = JSON.parse(JSON.stringify(INITIAL_INCIDENTS));
+        state.closedHistory = {};
+        state.closedTodayList = [];
+        state.selectedCandidates = {};
+        state.lineImported = false;
+        state.noNewConfirmed = false;
+        state.lineParsed = null;
+        state.lineDiffs = null;
+        state.repFlash = state.closeFlash = state.closeErr = '';
+        state.closeSelId = state.incidents.length ? state.incidents[0].id : -1;
+        render();
+      };
+    }
     const selRole = document.getElementById('selRole');
     if (selRole) {
       selRole.onchange = e => {

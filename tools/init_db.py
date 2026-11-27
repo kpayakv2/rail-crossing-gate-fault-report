@@ -23,6 +23,113 @@ import parse_line_report as plr
 SEED_TIMESTAMP = "2026-11-27T00:00:00+07:00"
 LINE_REPORT_TIMESTAMP = "2026-11-09T20:00:00+07:00"
 
+# ตัวอย่างเหตุขัดข้องของแขวงขอนแก่น ณ 9 พ.ย. 2569 (จาก prototype/index.html)
+SEED_OPEN_FAULTS = [
+    {
+        "km": "486+254.50",
+        "report_telegram": "—",
+        "reported_at": "2026-08-07",
+        "symptom": "คานลงแล้วไม่ขึ้น",
+        "cause": "โจรกรรม/ทำลายทรัพย์สิน",
+        "usability": "ใช้ไม่ได้",
+        "watchkeeper_status": "ยังไม่ระบุ",
+        "repair_status": "รอดำเนินการ",
+        "note": "หม้อแปลง 30 kVA (แจ้งขัดข้องจากเว็บเดิม)",
+    },
+    {
+        "km": "497+029.00",
+        "report_telegram": "สง.13",
+        "reported_at": "2026-08-17",
+        "symptom": "คานลงแล้วไม่ขึ้น",
+        "cause": "โจรกรรม/ทำลายทรัพย์สิน",
+        "usability": "ใช้ไม่ได้",
+        "watchkeeper_status": "ยังไม่ระบุ",
+        "repair_status": "รอดำเนินการ",
+        "note": "หม้อแปลงไฟฟ้า",
+    },
+    {
+        "km": "613+116.30",
+        "report_telegram": "ยน.12",
+        "reported_at": "2026-08-21",
+        "symptom": "ยังไม่ระบุ",
+        "cause": "โจรกรรม/ทำลายทรัพย์สิน",
+        "usability": "ใช้ไม่ได้",
+        "watchkeeper_status": "จัดแล้ว",
+        "repair_status": "รอดำเนินการ",
+        "note": "โดนขโมยสายไฟและอุปกรณ์ในตู้",
+    },
+    {
+        "km": "614+558.92",
+        "report_telegram": "ยน.13",
+        "reported_at": "2026-08-21",
+        "symptom": "ยังไม่ระบุ",
+        "cause": "โจรกรรม/ทำลายทรัพย์สิน",
+        "usability": "ใช้ไม่ได้",
+        "watchkeeper_status": "จัดไม่ได้",
+        "repair_status": "รอดำเนินการ",
+        "note": "โดนขโมยสายไฟและอุปกรณ์ในตู้ · จัดคนเฝ้าไม่ได้",
+    },
+    {
+        "km": "481+724.00",
+        "report_telegram": "อง.20",
+        "reported_at": "2026-09-21",
+        "symptom": "คานลงแล้วไม่ขึ้น",
+        "cause": "โจรกรรม/ทำลายทรัพย์สิน",
+        "usability": "ใช้ไม่ได้",
+        "watchkeeper_status": "ยังไม่ระบุ",
+        "repair_status": "รอดำเนินการ",
+        "note": "สายวงจร",
+    },
+    {
+        "km": "504+642.00",
+        "report_telegram": "สง.5",
+        "reported_at": "2026-10-06",
+        "symptom": "คานลงแล้วไม่ขึ้น",
+        "cause": "โจรกรรม/ทำลายทรัพย์สิน",
+        "usability": "ใช้ไม่ได้",
+        "watchkeeper_status": "ยังไม่ระบุ",
+        "repair_status": "รอดำเนินการ",
+        "note": "หม้อแปลง",
+    },
+]
+
+# ประวัติเหตุขัดข้องที่ปิดแล้วของ กม.537+279.35 (เสียซ้ำ 3 ครั้งในช่วง 23 วัน)
+SEED_CLOSED_FAULTS = [
+    {
+        "km": "537+279.35",
+        "report_telegram": "วป.06",
+        "reported_at": "2026-10-13",
+        "cancel_telegram": "วป.07",
+        "cancelled_at": "2026-10-13",
+        "symptom": "คานลงแล้วไม่ขึ้น",
+        "cause": "ระบบควบคุม",
+        "repair_detail": "ปรับตั้งค่าหัวนับเพลาล้อหัวที่ 1 รีเซ็ตระบบ",
+        "spare_parts": "ไม่มีข้อมูล",
+    },
+    {
+        "km": "537+279.35",
+        "report_telegram": "วป.08",
+        "reported_at": "2026-10-14",
+        "cancel_telegram": "วป.09",
+        "cancelled_at": "2026-10-15",
+        "symptom": "คานลงแล้วไม่ขึ้น",
+        "cause": "ระบบควบคุม",
+        "repair_detail": "ปรับตั้งค่าหัวนับเพลาล้อหัวที่ 1 รีเซ็ตระบบ",
+        "spare_parts": "ไม่มีข้อมูล",
+    },
+    {
+        "km": "537+279.35",
+        "report_telegram": "วป.02",
+        "reported_at": "2026-11-05",
+        "cancel_telegram": "วป.03",
+        "cancelled_at": "2026-11-06",
+        "symptom": "คานลงแล้วไม่ขึ้น",
+        "cause": "ระบบควบคุม",
+        "repair_detail": "ปรับตั้งค่าหัวนับเพลาล้อหัวที่ 1 รีเซ็ตระบบ",
+        "spare_parts": "ไม่มีข้อมูล",
+    },
+]
+
 SCHEMA_SQL = """-- โครงสร้างฐานข้อมูลเดโมหน้าเว็บรายงานเครื่องกั้นถนนชำรุด (แขวง สสญ.ขอ.)
 -- คำศัพท์และชื่อช่องอ้างอิงตาม CONTEXT.md (มติใน GitHub issue #3)
 PRAGMA foreign_keys = ON;
@@ -88,6 +195,8 @@ CREATE TABLE fault (
     watchkeeper_status TEXT NOT NULL,    -- จัดคนเฝ้า (จัดแล้ว / ยังไม่จัด / จัดไม่ได้ / ไม่ต้องจัด)
     repair_status TEXT NOT NULL,         -- สถานะงานซ่อม (รอดำเนินการ / กำลังดำเนินการ / รออะไหล่ / แก้ไขแล้ว)
     photo_path TEXT,                     -- รูปภาพประกอบ
+    police_report_no TEXT,               -- เลขที่แจ้งความ (กรณีสาเหตุโจรกรรม)
+    damage_party TEXT,                   -- ผู้ก่อความเสียหาย (กรณีงานก่อสร้างภายนอก)
     cancel_telegram TEXT,                -- โทรเลขยกเลิกขัดข้อง (NULL = เหตุยังเปิดค้างอยู่)
     cancelled_at TEXT,                   -- วันเวลายกเลิกขัดข้อง
     repair_detail TEXT,                  -- รายละเอียดการซ่อมเมื่อปิดงาน
@@ -444,7 +553,79 @@ def init_database(
             )
             gate_id_by_km[g["km"]] = cur.lastrowid
 
-        # 3. บันทึกข้อความรายงานประจำวัน 9 พ.ย. 2569 และข้อเสนอปรับทะเบียนชุดแรก
+        # 3. นำเข้าเหตุขัดข้องตัวอย่างของแขวงขอนแก่น (เปิดค้าง 6 + ประวัติปิดแล้ว 3 ของ กม.537+279.35)
+        for sf in SEED_OPEN_FAULTS:
+            gid = gate_id_by_km[sf["km"]]
+            cur_f = conn.execute(
+                """
+                INSERT INTO fault (
+                    gate_id, report_telegram, reported_at, symptom, cause,
+                    usability, watchkeeper_status, repair_status,
+                    source_channel, created_by, created_at, updated_by, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'web', 'สสญ.ขอ.', ?, 'สสญ.ขอ.', ?)
+                """,
+                (
+                    gid,
+                    sf["report_telegram"],
+                    sf["reported_at"],
+                    sf["symptom"],
+                    sf["cause"],
+                    sf["usability"],
+                    sf["watchkeeper_status"],
+                    sf["repair_status"],
+                    SEED_TIMESTAMP,
+                    SEED_TIMESTAMP,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO fault_progress (
+                    fault_id, repair_status, usability, watchkeeper_status,
+                    related_telegram, note, source_channel, recorded_by, recorded_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'web', 'สสญ.ขอ.', ?)
+                """,
+                (
+                    cur_f.lastrowid,
+                    sf["repair_status"],
+                    sf["usability"],
+                    sf["watchkeeper_status"],
+                    None if sf["report_telegram"] == "—" else sf["report_telegram"],
+                    sf["note"],
+                    sf["reported_at"],
+                ),
+            )
+            conn.execute(
+                "UPDATE gate SET gate_status = 'ชำรุด', updated_at = ? WHERE id = ?",
+                (SEED_TIMESTAMP, gid),
+            )
+
+        for cf in SEED_CLOSED_FAULTS:
+            gid = gate_id_by_km[cf["km"]]
+            conn.execute(
+                """
+                INSERT INTO fault (
+                    gate_id, report_telegram, reported_at, symptom, cause,
+                    usability, watchkeeper_status, repair_status,
+                    cancel_telegram, cancelled_at, repair_detail, spare_parts,
+                    source_channel, created_by, created_at, updated_by, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'ใช้ไม่ได้', 'ไม่ต้องจัด', 'แก้ไขแล้ว', ?, ?, ?, ?, 'web', 'สสญ.ขอ.', ?, 'สสญ.ขอ.', ?)
+                """,
+                (
+                    gid,
+                    cf["report_telegram"],
+                    cf["reported_at"],
+                    cf["symptom"],
+                    cf["cause"],
+                    cf["cancel_telegram"],
+                    cf["cancelled_at"],
+                    cf["repair_detail"],
+                    cf["spare_parts"],
+                    SEED_TIMESTAMP,
+                    SEED_TIMESTAMP,
+                ),
+            )
+
+        # 4. บันทึกข้อความรายงานประจำวัน 9 พ.ย. 2569 และข้อเสนอปรับทะเบียนชุดแรก
         cur_msg = conn.execute(
             """
             INSERT INTO line_message (

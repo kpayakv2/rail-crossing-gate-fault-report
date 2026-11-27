@@ -77,9 +77,15 @@ class TestInitDb(unittest.TestCase):
         self.assertEqual(len(rows), 180)
 
         km_pattern = re.compile(r"^\d{3}\+\d{3}\.\d{2}$")
-        for km, _, _, _, gate_status in rows:
+        for km, _, _, _, _ in rows:
             self.assertRegex(km, km_pattern)
-            self.assertEqual(gate_status, "ปกติ")
+
+        # มี 6 เครื่องที่เปิดเหตุค้างเป็น "ชำรุด" และอีก 174 เครื่องเป็น "ปกติ" (รวม 448+517.30, 449+130.48 ที่รอคนยืนยัน)
+        status_by_km = {r[0]: r[4] for r in rows}
+        self.assertEqual(sum(1 for r in rows if r[4] == "ชำรุด"), 6)
+        self.assertEqual(sum(1 for r in rows if r[4] == "ปกติ"), 174)
+        self.assertEqual(status_by_km["448+517.30"], "ปกติ")
+        self.assertEqual(status_by_km["449+130.48"], "ปกติ")
 
         # ตรวจเคสตัวอย่างที่เคยเว้นวรรคหรือมีช่องว่างท้าย
         kms = {r[0] for r in rows}
@@ -121,20 +127,8 @@ class TestInitDb(unittest.TestCase):
 
     def test_05_one_open_fault_per_gate_enforced_at_db_level(self) -> None:
         gate_id = self.conn.execute("SELECT id FROM gate WHERE km = '481+724.00'").fetchone()[0]
-        self.conn.execute(
-            """
-            INSERT INTO fault (
-                gate_id, report_telegram, reported_at, symptom, cause,
-                usability, watchkeeper_status, repair_status, source_channel,
-                created_by, created_at, updated_by, updated_at
-            ) VALUES (?, 'อง.20', '2569-09-21', 'คานลงแล้วไม่ขึ้น', 'โจรกรรม/ทำลายทรัพย์สิน',
-                      'ใช้ไม่ได้', 'จัดแล้ว', 'กำลังดำเนินการ', 'web',
-                      'สสญ.ขอ.', '2026-11-27T00:00:00+07:00', 'สสญ.ขอ.', '2026-11-27T00:00:00+07:00')
-            """,
-            (gate_id,),
-        )
 
-        # เปิดเหตุซ้อนในขณะที่เหตุแรกยังไม่มีโทรเลขยกเลิกขัดข้อง ต้องถูก SQLite ปฏิเสธ
+        # กม.481+724.00 มีเหตุเปิดค้างอยู่แล้ว (อง.20) เปิดเหตุซ้อนโดยยังไม่ปิดต้องถูก SQLite ปฏิเสธ
         with self.assertRaises(sqlite3.IntegrityError):
             self.conn.execute(
                 """
@@ -142,16 +136,16 @@ class TestInitDb(unittest.TestCase):
                     gate_id, report_telegram, reported_at, symptom, cause,
                     usability, watchkeeper_status, repair_status, source_channel,
                     created_by, created_at, updated_by, updated_at
-                ) VALUES (?, 'อง.21', '2569-09-22', 'คานลงช้า', 'ระบบไฟฟ้า',
+                ) VALUES (?, 'อง.21', '2026-09-22', 'คานลงช้า', 'ระบบไฟฟ้า',
                           'ใช้ได้บางส่วน', 'ไม่ต้องจัด', 'รอดำเนินการ', 'web',
                           'สสญ.ขอ.', '2026-11-27T00:00:00+07:00', 'สสญ.ขอ.', '2026-11-27T00:00:00+07:00')
                 """,
                 (gate_id,),
             )
 
-        # ปิดเหตุแรกด้วยโทรเลขยกเลิก แล้วเปิดเหตุใหม่ต้องทำได้
+        # ปิดเหตุเดิมด้วยโทรเลขยกเลิก แล้วเปิดเหตุใหม่ต้องทำได้
         self.conn.execute(
-            "UPDATE fault SET cancel_telegram = 'อง.25', cancelled_at = '2569-09-25' WHERE gate_id = ?",
+            "UPDATE fault SET cancel_telegram = 'อง.25', cancelled_at = '2026-09-25' WHERE gate_id = ? AND cancel_telegram IS NULL",
             (gate_id,),
         )
         self.conn.execute(
@@ -160,7 +154,7 @@ class TestInitDb(unittest.TestCase):
                 gate_id, report_telegram, reported_at, symptom, cause,
                 usability, watchkeeper_status, repair_status, source_channel,
                 created_by, created_at, updated_by, updated_at
-            ) VALUES (?, 'อง.30', '2569-10-01', 'ไฟวาบไม่ติด', 'ระบบไฟฟ้า',
+            ) VALUES (?, 'อง.30', '2026-10-01', 'ไฟวาบไม่ติด', 'ระบบไฟฟ้า',
                       'ใช้ได้บางส่วน', 'ไม่ต้องจัด', 'รอดำเนินการ', 'web',
                       'สสญ.ขอ.', '2026-11-27T00:00:00+07:00', 'สสญ.ขอ.', '2026-11-27T00:00:00+07:00')
             """,
@@ -175,6 +169,7 @@ class TestInitDb(unittest.TestCase):
             mem.executescript(sql_text)
             self.assertEqual(mem.execute("SELECT COUNT(*) FROM unit_ton").fetchone()[0], 64)
             self.assertEqual(mem.execute("SELECT COUNT(*) FROM gate").fetchone()[0], 180)
+            self.assertEqual(mem.execute("SELECT COUNT(*) FROM fault").fetchone()[0], 9)
             self.assertEqual(mem.execute("SELECT COUNT(*) FROM proposal").fetchone()[0], 4)
         finally:
             mem.close()
