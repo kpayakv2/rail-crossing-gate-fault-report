@@ -72,6 +72,18 @@ td q{font-family:"IBM Plex Sans Thai",sans-serif;quotes:none;display:block;backg
 .out{columns:2 18em;margin:0;padding-left:1.2em}
 .out li{margin-bottom:6px}
 footer{border-top:1px solid var(--line)}
+.matrix{min-width:460px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(14em,1fr));gap:14px;margin-top:12px}
+.card{background:var(--bg);border:1px solid var(--line);border-top:4px solid var(--line);border-radius:8px;padding:14px 16px}
+.card.r{border-top-color:var(--red)}
+.card.a{border-top-color:var(--amber)}
+.card b{display:block;font-family:"Bai Jamjuree",sans-serif;font-size:18px;margin-bottom:4px}
+.card span{font-size:15px}
+.matrix th,.matrix td{text-align:center;white-space:nowrap}
+.matrix tbody th{text-align:left;color:var(--ink);font-size:15px}
+.matrix td.hot{background:var(--redbg);color:var(--red);font-weight:600}
+svg a{cursor:pointer}
+svg a:focus-visible rect.box{stroke-width:3}
 @media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:14px}th,td{padding:8px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-size:13px;color:var(--mute)}}
 </style>
@@ -127,14 +139,70 @@ footer{border-top:1px solid var(--line)}
       <tr><td><q>2) กม.486+254.50 คานลงแล้วไม่ขึ้น ถูกลักขโมยหม้อแปลงไฟฟ้า ขนาด 30 kva ชำรุดวันที่ 4 ส.ค.69 รอดำเนินการแก้ไข</q></td><td>ถ้าในเว็บเครื่องนี้มีเหตุค้างอยู่แล้ว ข้อความนี้เป็นความคืบหน้าของเหตุเดิม ไม่เปิดเหตุใหม่ และไม่นับเป็นเสียซ้ำ</td><td><span class="tag g">ความคืบหน้า</span></td></tr>
       <tr><td><q>5) กม.539+715.50 คานลงช้า โทรเลข หพ.01 ลว.7 พ.ย.69 กำลังตรวจสอบแก้ไข</q></td><td>ถ้าเว็บยังไม่มีเหตุค้างของเครื่องนี้ ระบบเสนอเปิดเหตุขัดข้องใหม่ โดยใช้ หพ.01 เป็นโทรเลขแจ้งขัดข้อง</td><td><span class="tag a">เสนอเหตุใหม่</span></td></tr>
       <tr><td><q>ข.1 = 65 แห่ง ปกติ 58 เสีย 7</q></td><td>ถ้าจำนวนเครื่องกั้นชนิด ข.1 ไม่เท่ากับที่ทะเบียนมี ระบบขึ้นข้อเสนอปรับทะเบียน แต่ไม่แก้ทะเบียนเอง</td><td><span class="tag a">เสนอปรับทะเบียน</span></td></tr>
-      <tr><td><q>ก.3 = 2 แห่ง ชำรุด 2 ถูกขโมย กม. 448+517.30 และ กม.449+130.48 ไม่ได้ใช้งานใต้ทางยกระดับขอนแก่น</q></td><td>เสนอเปลี่ยนสถานะเครื่องกั้นทั้งสองเครื่องเป็น "ไม่ได้ใช้งาน" พร้อมจดว่ามาจากข้อความนี้</td><td><span class="tag a">เสนอปรับทะเบียน</span></td></tr>
+      <tr><td><q>ก.3 = 2 แห่ง ชำรุด 2 ถูกขโมย กม. 448+517.30 และ กม.449+130.48 ไม่ได้ใช้งานใต้ทางยกระดับขอนแก่น</q></td><td>ขึ้นเป็นข้อเสนอ ให้คนแขวงเลือกว่าเป็นเหตุค้างรอจัดซื้อจัดจ้างทดแทน หรือเลิกใช้ถาวรแล้วปรับทะเบียนเป็น "ไม่ได้ใช้งาน" พร้อมจดว่ามาจากข้อความนี้</td><td><span class="tag a">คนแขวงเลือก</span></td></tr>
     </tbody>
   </table>
   </div>
   <p class="note" style="margin-top:10px">ส่วน "ระบบทำอะไร" เป็นพฤติกรรมที่ออกแบบไว้สำหรับเดโม ตัวอ่านรายงานประจำวันมีอยู่แล้วที่ <code>tools/parse_line_report.py</code> แต่ยังไม่ได้ต่อกับฐานข้อมูล</p>
 </div></section>
 
-<section class="band" style="background:var(--card)"><div class="wrap">
+<section class="band" id="open-fault" style="background:var(--card)"><div class="wrap">
+  <h2>เจาะลึกเหตุค้าง: เปิดอยู่ตั้งแต่โทรเลขแจ้งจนถึงโทรเลขยกเลิก</h2>
+  <p>เหตุค้างคือเหตุขัดข้องที่ยังไม่มีโทรเลขยกเลิกขัดข้อง เครื่องกั้นหนึ่งเครื่องมีเหตุค้างได้ทีละหนึ่งเหตุ ระหว่างที่ค้างอยู่ ทุกอย่างที่เข้ามาเกี่ยวกับเครื่องนั้นเป็นความคืบหน้าของเหตุเดิม</p>
+  <figure>
+    <div class="scroll big">
+    <svg viewBox="0 0 1200 230" role="img" aria-label="วงจรของเหตุขัดข้อง: เปิดงานด้วยโทรเลขแจ้งขัดข้อง เป็นเหตุค้างซึ่งมีสถานะงานซ่อมสี่แบบ แล้วปิดงานด้วยโทรเลขยกเลิกขัดข้อง และย้ายไปประวัติเครื่องกั้น" id="lifesvg"></svg>
+    </div>
+    <figcaption>สถานะงานซ่อมทั้งสี่แบบอยู่ภายในเหตุค้าง แม้สถานะเป็น "แก้ไขแล้ว" เหตุก็ยังค้างจนกว่าจะบันทึกโทรเลขยกเลิกขัดข้องตอนปิดงาน</figcaption>
+  </figure>
+
+  <div class="cols" style="margin-top:28px">
+    <div>
+      <h3>เหตุค้างแบบไหนเป็นเหตุเร่งด่วน</h3>
+      <p>ระหว่างที่ค้างอยู่ คนแขวงอัปเดตสภาพการใช้งานและการจัดคนเฝ้าได้ตลอด สองค่านี้รวมกันตัดสินว่าเป็นเหตุเร่งด่วนหรือไม่</p>
+      <div class="scroll">
+      <table class="matrix">
+        <thead><tr><th>สภาพการใช้งาน</th><th>จัดแล้ว</th><th>ยังไม่จัด</th><th>จัดไม่ได้</th><th>ไม่ต้องจัด</th></tr></thead>
+        <tbody>
+          <tr><th>ใช้งานได้ปกติ</th><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+          <tr><th>ใช้ได้บางส่วน</th><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+          <tr><th>ใช้ไม่ได้</th><td>—</td><td class="hot">เร่งด่วน</td><td class="hot">เร่งด่วน</td><td>—</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="note" style="margin-top:8px">หัวคอลัมน์คือค่าของจัดคนเฝ้า เหตุค้างที่ "ใช้ไม่ได้" แต่ยังไม่ได้ระบุการจัดคนเฝ้า หน้าภาพรวมประเทศจะนับแยกไว้ใต้แถบเหตุเร่งด่วน</p>
+      <h3 style="margin-top:22px">ค้างกี่วัน</h3>
+      <p>นับจากวันที่ในโทรเลขแจ้งขัดข้องถึงวันนี้ ตัวอย่าง กม.486+254.50 ชำรุดวันที่ 4 ส.ค. 69 ณ วันที่ 9 พ.ย. 69 ค้างมาแล้ว <b>97 วัน</b> การ์ดชำรุดบนหน้าแขวงแยกจำนวนที่ค้างเกิน 30 วันไว้ให้เห็น เมื่อปิดงาน ช่วงเวลาเดียวกันนี้จะบันทึกเป็นระยะเวลาขัดข้อง</p>
+    </div>
+    <div>
+      <h3>ระหว่างที่ค้าง ถ้ามีสิ่งนี้เข้ามา</h3>
+      <table class="stack">
+        <thead><tr><th>สิ่งที่เข้ามา</th><th>ระบบทำอะไร</th></tr></thead>
+        <tbody>
+          <tr><td>โทรเลขแจ้งขัดข้องใบใหม่ของเครื่องเดิม</td><td>บันทึกเป็นความคืบหน้า ไม่เปิดเหตุใหม่ และไม่นับเป็นเสียซ้ำ</td></tr>
+          <tr><td>ฟอร์มเปิดงานที่เลือกเครื่องนี้</td><td>เตือนว่ามีเหตุค้าง แล้วพาไปหน้าบันทึกความคืบหน้าของเหตุเดิม</td></tr>
+          <tr><td>ข้อความ LINE ที่พูดถึงเครื่องนี้</td><td>ขึ้นเป็นข้อเสนอความคืบหน้า รอคนแขวงยืนยัน</td></tr>
+          <tr><td>อัปเดตจากคนแขวง</td><td>เปลี่ยนสถานะงานซ่อม สภาพการใช้งาน จัดคนเฝ้า หรือเพิ่มหมายเหตุ ทุกครั้งขึ้นไทม์ไลน์</td></tr>
+          <tr><td>โทรเลขยกเลิกขัดข้อง</td><td>ปิดงานได้เมื่อกรอกครบ ได้แก่วันที่และเวลาใช้การได้ปกติ เลขโทรเลขยกเลิก และรายละเอียดการซ่อม วันยกเลิกต้องไม่ก่อนวันแจ้ง</td></tr>
+        </tbody>
+      </table>
+      <h3 style="margin-top:22px">หลังปิดงาน</h3>
+      <p>เหตุย้ายไปประวัติเครื่องกั้น หายจากงานค้าง และเครื่องนับเป็นปกติ ถ้าเครื่องเดิมเสียอีกภายใน 30 วัน (นับตามวันที่ในโทรเลขแจ้งขัดข้อง) จะเปิดเป็นเหตุใหม่ และหน้าเครื่องกั้นขึ้นป้ายเสียซ้ำ</p>
+      <p class="note">ยังต้องตัดสินใจ: ถ้าข้อความ LINE บอกว่า "แก้ไขแล้ว" แต่ยังไม่มีเลขโทรเลขยกเลิก เช่นรายการ กม.241+515 ในรายงานวันที่ 9 พ.ย. ระบบควรเตือนให้คนแขวงปิดงาน หรือปล่อยค้างไว้จนกว่าจะมีโทรเลข</p>
+    </div>
+  </div>
+
+  <h3 style="margin-top:32px">เมื่อสาเหตุมาจากภายนอก</h3>
+  <p>รายงานวันที่ 9 พ.ย. มีเหตุค้างในทางคู่ 7 เหตุ เป็นการลักขโมยถึง 6 เหตุ เหตุแบบนี้เดินวงจรเดียวกับเหตุอื่น แต่มีข้อมูลติดตามผลเพิ่ม และบางเครื่องต้องส่งเรื่องจัดซื้อจัดจ้างอีกทอดหนึ่ง</p>
+  <div class="cards">
+    <div class="card r"><b>โจรกรรม</b><span>ขึ้นช่อง <i>เลขที่แจ้งความ</i> ไม่บังคับ กรอกภายหลังได้ ตัวอย่าง กม.486+254.50 ถูกลักขโมยหม้อแปลง 30 kVA</span></div>
+    <div class="card r"><b>งานก่อสร้างภายนอก</b><span>แยกจากอุบัติเหตุ เพราะหาผู้รับผิดชอบได้ ขึ้นช่อง <i>ผู้ก่อความเสียหาย</i> (หน่วยงานหรือเลขสัญญา) ซึ่งเป็นคนละเรื่องกับผู้ดูแล</span></div>
+    <div class="card a"><b>ส่งเรื่องจัดซื้อจัดจ้าง</b><span>เหตุยังค้างอยู่ ใช้สถานะ "รออะไหล่" พร้อมหมายเหตุ "ส่งเรื่องจัดซื้อจัดจ้าง" แล้วปิดด้วยโทรเลขยกเลิกเมื่อติดตั้งใหม่เสร็จ ตัวสัญญาจัดซื้ออยู่นอกระบบนี้</span></div>
+    <div class="card a"><b>รายงานว่า "ไม่ได้ใช้งาน"</b><span>ข้อความแยกไม่ออกว่ารอทดแทนหรือเลิกใช้ถาวร คนแขวงเลือกตอนยืนยัน: เป็นเหตุค้างรอจัดซื้อทดแทน หรือเลิกใช้ถาวรแล้วปรับทะเบียนเป็นไม่ได้ใช้งาน</span></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
   <h2>ใครทำอะไร</h2>
   <div class="scroll">
   <table class="stack">
@@ -150,7 +218,7 @@ footer{border-top:1px solid var(--line)}
   </div>
 </div></section>
 
-<section class="band"><div class="wrap cols">
+<section class="band" style="background:var(--card)"><div class="wrap cols">
   <div>
     <h2>งานแต่ละส่วนอยู่ที่ไหน</h2>
     <p>งานทั้งหมดอยู่ใน <a href="https://github.com/kpayakv2/rail-crossing-gate-fault-report/issues/1">map การไหลของข้อมูล</a> บน GitHub ณ วันที่ 27 พ.ย. 2569</p>
@@ -194,7 +262,7 @@ const box = (n) => {
   (n.s || []).forEach((line, i) => {
     out += `<text class="s" x="${cx}" y="${top + 22 + i * 18}" text-anchor="middle">${esc(line)}</text>`;
   });
-  return out;
+  return n.href ? `<a href="${n.href}" aria-label="${esc(n.t)}: ดูรายละเอียด">${out}</a>` : out;
 };
 const edge = (pts, dashed, lab) => {
   const d = 'M' + pts.map(p => p.join(' ')).join('L');
@@ -213,7 +281,7 @@ const N = [
   {x:374,y:250,w:92,h:96,t:'อ่าน',s:['กม. อาการ','สาเหตุ โทรเลข']},
   {x:478,y:250,w:92,h:96,t:'จับคู่ กม.',s:['กับทะเบียน','ห่าง ≤ 50 ม.']},
   {x:270,y:400,w:300,h:120,t:'ข้อเสนอ',s:['เปิดเหตุใหม่ · ความคืบหน้าของเหตุเดิม','ปรับทะเบียน · กม. ไม่ตรงทะเบียน','รอคนยืนยัน']},
-  {x:610,y:40,w:150,h:96,t:'ตรวจเหตุค้าง',s:['หนึ่งเหตุต่อเครื่อง'],c:'r',bar:1},
+  {x:610,y:40,w:150,h:96,t:'ตรวจเหตุค้าง',s:['หนึ่งเหตุต่อเครื่อง','ดูรายละเอียดด้านล่าง'],c:'r',bar:1,href:'#open-fault'},
   {x:610,y:400,w:150,h:120,t:'คนแขวงยืนยัน',s:['ยืนยัน · แก้ · ปัดตก','ตรวจเหตุค้างด้วย'],c:'a',bar:1},
   {x:800,y:40,w:150,h:526,t:'ฐานข้อมูล SQL',s:['ในรีโปนี้','','ทะเบียน','เหตุขัดข้อง','ความคืบหน้า','ข้อความดิบ','ข้อเสนอ','ยืนยันข้อมูลประจำวัน'],c:'g'},
   {x:990,y:40,w:190,h:120,t:'หน้าแขวง',s:['งานค้าง · เหตุเร่งด่วน','ยืนยันข้อมูลประจำวัน','แก้ไขได้']},
@@ -260,6 +328,26 @@ const DE = [
 ];
 const g = document.getElementById('dedupe');
 if (g) g.innerHTML = defs.replace(/id="ah"/,'id="ah2"').replace(/id="ahd"/,'id="ahd2"').replace(/id="stripe"/,'id="stripe2"') + D.map(box).join('').replace(/url\(#stripe\)/g,'url(#stripe2)') + DE.join('').replace(/url\(#ah\)/g,'url(#ah2)').replace(/url\(#ahd\)/g,'url(#ahd2)') + `<text class="lab" x="412" y="106" text-anchor="start">ไม่ได้</text>`;
+
+/* open-fault lifecycle */
+const L = [
+  {x:20,y:60,w:200,h:110,t:'เปิดงาน',s:['โทรเลขแจ้งขัดข้อง','จากเว็บ หรือข้อเสนอที่ยืนยัน']},
+  {x:270,y:20,w:560,h:190,t:'เหตุค้าง · หนึ่งเหตุต่อเครื่อง',s:[],c:'r',bar:1},
+  {x:290,y:76,w:122,h:56,t:'รอดำเนินการ',s:[]},
+  {x:424,y:76,w:122,h:56,t:'กำลังดำเนินการ',s:[]},
+  {x:558,y:76,w:122,h:56,t:'รออะไหล่',s:[]},
+  {x:692,y:76,w:122,h:56,t:'แก้ไขแล้ว',s:[]},
+  {x:880,y:60,w:150,h:110,t:'ปิดงาน',s:['โทรเลขยกเลิกขัดข้อง','กรอกครบทุกช่อง'],c:'g'},
+  {x:1066,y:60,w:114,h:110,t:'ประวัติ',s:['เครื่องกั้น','นับเป็นปกติ']}
+];
+const LE = [
+  edge([[220,115],[268,115]], 0),
+  edge([[830,115],[878,115]], 0, [854,107,'ปิด']),
+  edge([[1030,115],[1064,115]], 0)
+];
+const lnote = `<text class="s" x="550" y="166" text-anchor="middle">สถานะงานซ่อม เลือกตามงานจริง</text><text class="s" x="550" y="188" text-anchor="middle">สภาพการใช้งาน · จัดคนเฝ้า · ความคืบหน้า อัปเดตได้ตลอด</text>`;
+const lf = document.getElementById('lifesvg');
+if (lf) lf.innerHTML = defs.replace(/id="ah"/,'id="ah3"').replace(/id="ahd"/,'id="ahd3"').replace(/id="stripe"/,'id="stripe3"') + L.map(box).join('').replace(/url\(#stripe\)/g,'url(#stripe3)') + LE.join('').replace(/url\(#ah\)/g,'url(#ah3)') + lnote;
 
 /* ticket status */
 const R = 'https://github.com/kpayakv2/rail-crossing-gate-fault-report/issues/';
