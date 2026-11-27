@@ -267,6 +267,66 @@ class TestServer(unittest.TestCase):
         self.assertEqual(len(boot["line_messages"]), 1)
         self.assertTrue(all(p["status"] == "pending" for p in boot["proposals"]))
 
+    def test_06_external_construction_daily_confirmation_and_prototype_bindings(self) -> None:
+        _, boot = self.request_json("GET", "/api/bootstrap")
+        gate = next(g for g in boot["gates"] if g["km"] == "539+715.50")
+
+        # 1. เปิดเหตุขัดข้องสาเหตุ งานก่อสร้างภายนอก + ผู้ก่อความเสียหาย
+        st, res = self.request_json(
+            "POST",
+            "/api/faults",
+            {
+                "gate_id": gate["id"],
+                "report_telegram": "หพ.99",
+                "reported_at": "2026-11-09",
+                "symptom": "คานลงช้า",
+                "cause": "งานก่อสร้างภายนอก",
+                "damage_party": "ผู้รับเหมางานถนน สัญญา ทล.12",
+                "usability": "ใช้ได้บางส่วน",
+                "watchkeeper_status": "ไม่ต้องจัด",
+                "repair_status": "รอดำเนินการ",
+            },
+        )
+        self.assertEqual(st, 201)
+        self.assertEqual(res["fault"]["damage_party"], "ผู้รับเหมางานถนน สัญญา ทล.12")
+        fid = res["fault"]["id"]
+
+        # 2. อัปเดตความคืบหน้าพร้อมโทรเลขที่เกี่ยวข้อง
+        st_p, res_p = self.request_json(
+            "POST",
+            f"/api/faults/{fid}/progress",
+            {
+                "repair_status": "รออะไหล่",
+                "related_telegram": "หพ.100",
+                "note": "ส่งเรื่องจัดซื้อจัดจ้าง",
+            },
+        )
+        self.assertEqual(st_p, 200)
+        self.assertEqual(res_p["fault"]["repair_status"], "รออะไหล่")
+
+        # 3. ยืนยันข้อมูลประจำวัน (วันนี้ไม่มีเหตุใหม่)
+        st_c, res_c = self.request_json(
+            "POST",
+            "/api/daily-confirmations",
+            {
+                "khaeng": "ขอนแก่น",
+                "confirm_date": "2026-11-09",
+                "method": "no_new_fault",
+                "confirmed_by": "STLx07 (สสญ.ขอ.)",
+            },
+        )
+        self.assertEqual(st_c, 200)
+        self.assertEqual(res_c["daily_confirmation"]["method"], "no_new_fault")
+
+        # 4. ตรวจหน้าเว็บที่เสิร์ฟผ่าน / มีการเชื่อม API ครบ
+        with urllib.request.urlopen(f"{self.base_url}/", timeout=5) as resp:
+            html = resp.read().decode("utf-8")
+        for endpoint in ("/api/bootstrap", "/api/faults", "/api/daily-confirmations", "/api/reset"):
+            self.assertIn(endpoint, html)
+
+        # คืนค่าเริ่มต้นให้สะอาด
+        self.request_json("POST", "/api/reset", {})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
