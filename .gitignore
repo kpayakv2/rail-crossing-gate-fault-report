@@ -12,3 +12,8 @@ tools/map/ne_10m_*
 # ไฟล์ชั่วคราวของ Google Drive
 .tmp.drivedownload/
 .tmp.driveupload/
+# ฐานข้อมูล SQLite ตอนรันโปรแกรม (ใช้ data/khonkaen.sql เก็บในรีโปแทน เพื่อเลี่ยง Google Drive ซิงก์ชน)
+data/runtime/
+*.db
+*.db-wal
+*.db-shm
