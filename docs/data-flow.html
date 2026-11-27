@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>การไหลของข้อมูลเครื่องกั้น</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@600;700&family=IBM+Plex+Sans+Thai:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: technical explainer for people who will use or build the demo
+   IDEA a signalling track diagram: sources on the left, one checkpoint like a level-crossing barrier, one database, screens on the right
+   PICTURE the full data-flow diagram, every arrow labelled, checkpoints striped red/white like a barrier arm
+   COLOUR white / night slate, ink, barrier red for checks, signal amber for human confirm, signal green for what is saved
+   TYPE Bai Jamjuree for headings + IBM Plex Sans Thai for text
+   LAYOUT title and the three-point summary across the top, the wide diagram beneath; then steps beside the dedupe flow, real examples, roles, status */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10151c);--ink:light-dark(#14202e,#e8edf3);--mute:light-dark(#55606e,#9aa6b4);--line:light-dark(#c5ccd6,#3a4553);--card:light-dark(#f5f7fa,#18202a);--red:light-dark(#c8102e,#ff5a6e);--amber:light-dark(#b25e00,#ffb547);--amberbg:light-dark(#fff4e0,#2b2112);--green:light-dark(#1f7a4d,#4cc98a);--greenbg:light-dark(#e8f6ee,#13261c);--redbg:light-dark(#fdecee,#2a1519)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans Thai",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+h1,h2,h3{font-family:"Bai Jamjuree","IBM Plex Sans Thai",sans-serif;line-height:1.15;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,4.2vw,46px)}
+h2{font-size:clamp(22px,2.6vw,28px);margin-bottom:14px}
+h3{font-size:18px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+.lead{font-size:18px;margin-top:14px;max-width:62ch}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:12px;margin-top:22px}
+.fact{border-top:3px solid var(--line);padding-top:10px}
+.fact b{display:block;font-family:"Bai Jamjuree",sans-serif;font-size:19px}
+.fact.r{border-color:var(--red)}.fact.a{border-color:var(--amber)}.fact.g{border-color:var(--green)}
+.note{font-size:13px;color:var(--mute)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:80ch}
+.big svg{display:block;width:100%;min-width:900px;height:auto}
+svg text{font-family:"IBM Plex Sans Thai",system-ui,sans-serif;fill:var(--ink)}
+svg .t{font-size:15px;font-weight:600}
+svg .s{font-size:12px;fill:var(--mute)}
+svg .lab{font-size:12px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:5px}
+svg .lane{font-size:12px;font-weight:600;fill:var(--mute)}
+svg .box{fill:var(--card);stroke:var(--line);stroke-width:1.2}
+svg .box.r{fill:var(--redbg);stroke:var(--red)}
+svg .box.a{fill:var(--amberbg);stroke:var(--amber)}
+svg .box.g{fill:var(--greenbg);stroke:var(--green)}
+svg .e{fill:none;stroke:var(--ink);stroke-width:1.5}
+svg .e.d{stroke-dasharray:5 4;stroke:var(--mute)}
+svg .head{fill:var(--ink)}
+svg .head.d{fill:var(--mute)}
+svg .yes{fill:var(--green)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:start}
+ol.steps{margin:0;padding-left:1.4em}
+ol.steps li{margin-bottom:12px}
+ol.steps b{font-weight:600}
+.flow svg{display:block;width:100%;max-width:560px;height:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-weight:600;font-size:14px;color:var(--mute)}
+td q{font-family:"IBM Plex Sans Thai",sans-serif;quotes:none;display:block;background:var(--card);border-left:3px solid var(--line);padding:6px 10px;font-size:14px}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.tag.g{background:var(--greenbg);color:var(--green)}
+.tag.a{background:var(--amberbg);color:var(--amber)}
+.tag.r{background:var(--redbg);color:var(--red)}
+.tag.m{background:var(--card);color:var(--mute)}
+.status{display:grid;grid-template-columns:repeat(auto-fit,minmax(18em,1fr));gap:8px 24px;list-style:none;padding:0;margin:0}
+.status li{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
+.status li span:last-child{flex:1}
+.out{columns:2 18em;margin:0;padding-left:1.2em}
+.out li{margin-bottom:6px}
+footer{border-top:1px solid var(--line)}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:14px}th,td{padding:8px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-size:13px;color:var(--mute)}}
+</style>
+</head>
+<body>
+
+<header class="band"><div class="wrap">
+  <h1>ข้อมูลเหตุขัดข้องไหลผ่านระบบอย่างไร</h1>
+  <p class="lead">เหตุขัดข้องเข้าระบบได้สองทาง คือคนแขวงกรอกในเว็บ และบอทอ่านข้อความในกลุ่ม LINE ทุกรายการต้องผ่านจุดตรวจก่อนบันทึกลงฐานข้อมูล แล้วจึงขึ้นบนหน้าจอของแขวงและหน้าภาพรวมประเทศของฝ่าย</p>
+  <div class="facts">
+    <div class="fact"><b>เข้าได้สองทาง</b>คนกรอกในเว็บ หรือบอทอ่านจาก LINE เพื่อให้คนกรอกน้อยลง</div>
+    <div class="fact r"><b>เปิดค้างได้ทีละหนึ่งเหตุ</b>เครื่องกั้นที่มีเหตุค้างอยู่ ข้อมูลใหม่จะเป็นความคืบหน้าของเหตุเดิม ไม่นับซ้ำ</div>
+    <div class="fact a"><b>บอทไม่บันทึกเอง</b>สิ่งที่บอทอ่านได้จะขึ้นเป็นข้อเสนอ ต้องมีคนแขวงยืนยันก่อนทุกครั้ง</div>
+  </div>
+</div></header>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <figure>
+    <div class="scroll big">
+    <svg viewBox="0 0 1200 600" role="img" aria-label="แผนภาพการไหลของข้อมูล: นายสถานี กลุ่ม LINE และไฟล์ทะเบียน ส่งข้อมูลเข้าเว็บและบอท ผ่านการตรวจเหตุค้างและการยืนยันของคนแขวง ลงฐานข้อมูล SQL แล้วแสดงบนหน้าแขวง หน้าเครื่องกั้น และหน้าภาพรวมประเทศ" id="flowsvg"></svg>
+    </div>
+    <figcaption>เส้นทึบคือข้อมูลที่ไหลไปบันทึก เส้นประคือข้อมูลที่ระบบเก็บหรือใช้อ้างอิง แถบลายแดงขาวคือจุดตรวจก่อนบันทึก แบบเดียวกับคานเครื่องกั้น บนจอแคบเลื่อนภาพไปทางขวาได้</figcaption>
+  </figure>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="wrap cols">
+  <div>
+    <h2>หนึ่งวันของแขวงขอนแก่นในเดโม</h2>
+    <ol class="steps">
+      <li><b>ก่อนเริ่มใช้</b> นำเข้าทะเบียนจากไฟล์ <code>ข้อมูลเครื่องกั้นถนน-สสญ.ขอ.xlsx</code> ครั้งเดียว หลังจากนั้นทะเบียนปรับตามรายงานที่เข้ามา</li>
+      <li><b>ระหว่างวัน</b> นายสถานีออกโทรเลขแจ้งขัดข้อง คนแขวงเปิดเว็บ เลือกเครื่องกั้นจากรายชื่อ (ไม่พิมพ์ กม.) แล้วใส่อาการ สาเหตุ และเลขโทรเลข</li>
+      <li><b>มีคนแจ้งในกลุ่ม LINE</b> บอทอ่านทุกข้อความ จับคู่ กม. กับทะเบียน แล้วขึ้นเป็นข้อเสนอรอคนยืนยัน ไม่ต้องรอตรวจตอนจบวัน</li>
+      <li><b>ตอนเย็น</b> แขวงส่งรายงานประจำวันในกลุ่มเหมือนเดิม บอทเทียบกับข้อมูลในเว็บ เครื่องที่เปิดเหตุไว้แล้วจะกลายเป็นความคืบหน้า ไม่เป็นเหตุใหม่</li>
+      <li><b>คนแขวงยืนยัน</b> เลือกยืนยัน แก้ หรือปัดตกทีละรายการ การนำเข้านับเป็นการยืนยันข้อมูลประจำวัน</li>
+      <li><b>ฝ่ายดูผล</b> ฝ่าย สส. เปิดหน้าภาพรวมประเทศ ตัวเลขขอนแก่นเปลี่ยนตามฐานข้อมูล แขวงที่ไม่ได้ยืนยันทั้งวันนี้และเมื่อวานแสดงเป็น "ยังไม่ส่ง"</li>
+    </ol>
+  </div>
+  <figure class="flow">
+    <h2>กติกากันบันทึกซ้ำ</h2>
+    <svg viewBox="0 0 560 430" role="img" aria-label="ข้อมูลที่เข้ามาต้องจับคู่เครื่องกั้นได้ก่อน ถ้าจับคู่ไม่ได้ คนเลือกเครื่องเอง ถ้าเครื่องมีเหตุค้าง ข้อมูลเป็นความคืบหน้าของเหตุเดิม ถ้าไม่มี เป็นเหตุขัดข้องใหม่" id="dedupe"></svg>
+    <figcaption>ใช้กติกาเดียวกันทั้งข้อมูลจากฟอร์มในเว็บและจาก LINE ข้อมูลจาก LINE ต้องรอคนแขวงยืนยันทุกกรณี</figcaption>
+  </figure>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>ตัวอย่างจากรายงานประจำวันจริง วันที่ 9 พ.ย. 2569</h2>
+  <p>ข้อความในคอลัมน์ซ้ายคัดมาจาก <code>data/source/รายงานประจำวัน-LINE-2569-11-09.txt</code> ส่วนคอลัมน์ขวาคือสิ่งที่ระบบจะทำ</p>
+  <div class="scroll">
+  <table class="stack">
+    <thead><tr><th style="width:46%">ข้อความใน LINE</th><th>ระบบทำอะไร</th><th>ผล</th></tr></thead>
+    <tbody>
+      <tr><td><q>1) กม.241+515 ระบบไฮดรอลิค คานต้น เอ.ขัดข้อง แก้ไขแล้ว เวลา 20.00 น.</q></td><td>เขียน กม. ไม่ครบ ระบบจับคู่กับ กม.241+515.15 ในทะเบียน (ห่าง 0.15 ม. ไม่เกิน 50 ม.)</td><td><span class="tag a">รอคนยืนยัน</span></td></tr>
+      <tr><td><q>2) กม.486+254.50 คานลงแล้วไม่ขึ้น ถูกลักขโมยหม้อแปลงไฟฟ้า ขนาด 30 kva ชำรุดวันที่ 4 ส.ค.69 รอดำเนินการแก้ไข</q></td><td>ถ้าในเว็บเครื่องนี้มีเหตุค้างอยู่แล้ว ข้อความนี้เป็นความคืบหน้าของเหตุเดิม ไม่เปิดเหตุใหม่ และไม่นับเป็นเสียซ้ำ</td><td><span class="tag g">ความคืบหน้า</span></td></tr>
+      <tr><td><q>5) กม.539+715.50 คานลงช้า โทรเลข หพ.01 ลว.7 พ.ย.69 กำลังตรวจสอบแก้ไข</q></td><td>ถ้าเว็บยังไม่มีเหตุค้างของเครื่องนี้ ระบบเสนอเปิดเหตุขัดข้องใหม่ โดยใช้ หพ.01 เป็นโทรเลขแจ้งขัดข้อง</td><td><span class="tag a">เสนอเหตุใหม่</span></td></tr>
+      <tr><td><q>ข.1 = 65 แห่ง ปกติ 58 เสีย 7</q></td><td>ถ้าจำนวนเครื่องกั้นชนิด ข.1 ไม่เท่ากับที่ทะเบียนมี ระบบขึ้นข้อเสนอปรับทะเบียน แต่ไม่แก้ทะเบียนเอง</td><td><span class="tag a">เสนอปรับทะเบียน</span></td></tr>
+      <tr><td><q>ก.3 = 2 แห่ง ชำรุด 2 ถูกขโมย กม. 448+517.30 และ กม.449+130.48 ไม่ได้ใช้งานใต้ทางยกระดับขอนแก่น</q></td><td>เสนอเปลี่ยนสถานะเครื่องกั้นทั้งสองเครื่องเป็น "ไม่ได้ใช้งาน" พร้อมจดว่ามาจากข้อความนี้</td><td><span class="tag a">เสนอปรับทะเบียน</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="note" style="margin-top:10px">ส่วน "ระบบทำอะไร" เป็นพฤติกรรมที่ออกแบบไว้สำหรับเดโม ตัวอ่านรายงานประจำวันมีอยู่แล้วที่ <code>tools/parse_line_report.py</code> แต่ยังไม่ได้ต่อกับฐานข้อมูล</p>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="wrap">
+  <h2>ใครทำอะไร</h2>
+  <div class="scroll">
+  <table class="stack">
+    <thead><tr><th>ผู้เกี่ยวข้อง</th><th>ทำอะไร</th><th>ไม่ทำอะไร</th></tr></thead>
+    <tbody>
+      <tr><td>นายสถานี</td><td>ออกโทรเลขแจ้งขัดข้องและโทรเลขยกเลิกขัดข้อง</td><td>ไม่ใช้เว็บ เลขโทรเลขเข้าระบบผ่านคนแขวงหรือข้อความใน LINE</td></tr>
+      <tr><td>สมาชิกกลุ่ม LINE ของแขวง</td><td>ส่งรายงานประจำวันและข้อความแจ้งเหตุเหมือนทุกวันนี้</td><td>ไม่ต้องเปลี่ยนวิธีเขียน และไม่ต้องเปิดเว็บ</td></tr>
+      <tr><td>บอท</td><td>อ่านทุกข้อความในกลุ่ม เก็บข้อความดิบ แล้วทำเป็นข้อเสนอ</td><td>ไม่สร้างเหตุขัดข้องและไม่แก้ทะเบียนเอง</td></tr>
+      <tr><td>คนแขวง สสญ.ขอ.</td><td>กรอก อัปเดต ปิดงาน ยืนยันข้อเสนอ และยืนยันข้อมูลประจำวัน</td><td>ไม่พิมพ์ กม. เอง แต่เลือกจากทะเบียน</td></tr>
+      <tr><td>ฝ่าย สส.</td><td>ดูหน้าภาพรวมประเทศ ดูเหตุเร่งด่วน และดูว่าหน่วยไหนยังไม่ส่ง</td><td>ไม่แก้ไขข้อมูล เพราะเป็นบัญชีดูอย่างเดียว</td></tr>
+    </tbody>
+  </table>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+  <div>
+    <h2>งานแต่ละส่วนอยู่ที่ไหน</h2>
+    <p>งานทั้งหมดอยู่ใน <a href="https://github.com/kpayakv2/rail-crossing-gate-fault-report/issues/1">map การไหลของข้อมูล</a> บน GitHub ณ วันที่ 27 พ.ย. 2569</p>
+    <ul class="status" id="status"></ul>
+  </div>
+  <div>
+    <h2>ไม่อยู่ในเดโมนี้</h2>
+    <ul class="out">
+      <li>การเชื่อมกับเว็บกลางฝ่าย ยท. และ Phase 1 ช่วงปีใหม่ 2570</li>
+      <li>ให้เว็บทำรายงานรายสัปดาห์แทนแบบฟอร์มเดิม</li>
+      <li>ย้ายข้อมูลจากเว็บเดิม (ยังไม่รู้ว่าเว็บเดิมอยู่ที่ไหนและใครดูแล)</li>
+      <li>ให้อีก 13 หน่วยกรอกได้ เพราะมีทะเบียนละเอียดของขอนแก่นหน่วยเดียว</li>
+      <li>สัญญา คลังอะไหล่ และบัญชีผู้ใช้ รฟท.</li>
+    </ul>
+    <h3 style="margin-top:22px">ยังต้องตัดสินใจ</h3>
+    <p>ถ้าบอทรับข้อความตอนไม่มีใครเปิดเว็บ จะเตือนคนแขวงอย่างไร · บอทเข้ากลุ่มจริงได้ไหม และต้องแจ้งสมาชิกอย่างไร (นโยบายของ LINE กำหนดว่าถ้าเก็บข้อความเกิน 24 ชั่วโมงต้องแจ้งสมาชิก ดู <code>docs/research/line-bot.md</code>)</p>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <p class="note">แผนภาพนี้อธิบายแนวคิดของเดโมแขวงขอนแก่น ยังไม่ใช่ระบบจริง คำศัพท์ใช้ตาม <code>CONTEXT.md</code> ที่มาของข้อมูลคือ <code>data/source/</code> ในรีโป rail-crossing-gate-fault-report</p>
+</div></footer>
+
+<script>
+{
+const NS = 'http://www.w3.org/2000/svg';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const defs = `<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker>
+<marker id="ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="head d" d="M0 0L10 5L0 10z"/></marker>
+<pattern id="stripe" width="16" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#c8102e"/><rect x="8" width="8" height="8" fill="#ffffff"/></pattern>
+</defs>`;
+
+const box = (n) => {
+  const cx = n.x + n.w / 2;
+  let out = `<rect class="box ${n.c || ''}" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="8"/>`;
+  if (n.bar) out += `<rect x="${n.x + 1}" y="${n.y + 1}" width="${n.w - 2}" height="8" fill="url(#stripe)"/>`;
+  const top = n.y + (n.bar ? 34 : 28);
+  out += `<text class="t" x="${cx}" y="${top}" text-anchor="middle">${esc(n.t)}</text>`;
+  (n.s || []).forEach((line, i) => {
+    out += `<text class="s" x="${cx}" y="${top + 22 + i * 18}" text-anchor="middle">${esc(line)}</text>`;
+  });
+  return out;
+};
+const edge = (pts, dashed, lab) => {
+  const d = 'M' + pts.map(p => p.join(' ')).join('L');
+  let out = `<path class="e${dashed ? ' d' : ''}" d="${d}" marker-end="url(#${dashed ? 'ahd' : 'ah'})"/>`;
+  if (lab) out += `<text class="lab" x="${lab[0]}" y="${lab[1]}" text-anchor="${lab[3] || 'middle'}">${esc(lab[2])}</text>`;
+  return out;
+};
+
+/* main flow */
+const N = [
+  {x:20,y:40,w:190,h:96,t:'นายสถานี',s:['โทรเลขแจ้งขัดข้อง','โทรเลขยกเลิกขัดข้อง']},
+  {x:20,y:250,w:190,h:96,t:'กลุ่ม LINE ของแขวง',s:['รายงานประจำวัน','ข้อความแจ้งเหตุ']},
+  {x:20,y:470,w:190,h:96,t:'ไฟล์ทะเบียน xlsx',s:['ทะเบียนเริ่มต้น']},
+  {x:270,y:40,w:300,h:96,t:'คนแขวงกรอกในเว็บ',s:['เปิดงาน · อัปเดต · ปิดงาน','เลือกเครื่องกั้นจากทะเบียน ไม่พิมพ์ กม.']},
+  {x:270,y:250,w:92,h:96,t:'บอท',s:['รับทุกข้อความ']},
+  {x:374,y:250,w:92,h:96,t:'อ่าน',s:['กม. อาการ','สาเหตุ โทรเลข']},
+  {x:478,y:250,w:92,h:96,t:'จับคู่ กม.',s:['กับทะเบียน','ห่าง ≤ 50 ม.']},
+  {x:270,y:400,w:300,h:120,t:'ข้อเสนอ',s:['เปิดเหตุใหม่ · ความคืบหน้าของเหตุเดิม','ปรับทะเบียน · กม. ไม่ตรงทะเบียน','รอคนยืนยัน']},
+  {x:610,y:40,w:150,h:96,t:'ตรวจเหตุค้าง',s:['หนึ่งเหตุต่อเครื่อง'],c:'r',bar:1},
+  {x:610,y:400,w:150,h:120,t:'คนแขวงยืนยัน',s:['ยืนยัน · แก้ · ปัดตก','ตรวจเหตุค้างด้วย'],c:'a',bar:1},
+  {x:800,y:40,w:150,h:526,t:'ฐานข้อมูล SQL',s:['ในรีโปนี้','','ทะเบียน','เหตุขัดข้อง','ความคืบหน้า','ข้อความดิบ','ข้อเสนอ','ยืนยันข้อมูลประจำวัน'],c:'g'},
+  {x:990,y:40,w:190,h:120,t:'หน้าแขวง',s:['งานค้าง · เหตุเร่งด่วน','ยืนยันข้อมูลประจำวัน','แก้ไขได้']},
+  {x:990,y:240,w:190,h:110,t:'หน้าเครื่องกั้น',s:['ประวัติเหตุขัดข้อง','เสียซ้ำ']},
+  {x:990,y:430,w:190,h:136,t:'หน้าภาพรวมประเทศ',s:['ฝ่าย สส. ดูอย่างเดียว','ขอนแก่น: จากฐานข้อมูล','อีก 13 หน่วย: ตัวเลขคงที่']}
+];
+const E = [
+  edge([[210,88],[268,88]], 0, [240,80,'โทรเลข']),
+  edge([[210,298],[268,298]], 0, [240,290,'ข้อความ']),
+  edge([[362,298],[372,298]], 0),
+  edge([[466,298],[476,298]], 0),
+  edge([[524,346],[524,398]], 0, [534,377,'จัดประเภท','start']),
+  edge([[570,88],[608,88]], 0),
+  edge([[760,88],[798,88]], 0, [779,80,'บันทึก']),
+  edge([[570,460],[608,460]], 0),
+  edge([[760,460],[798,460]], 0, [779,452,'นำเข้า']),
+  edge([[316,250],[316,200],[798,200]], 1, [560,193,'เก็บข้อความดิบ']),
+  edge([[798,300],[572,300]], 1, [685,292,'ทะเบียนใช้จับคู่']),
+  edge([[210,548],[798,548]], 0, [420,568,'นำเข้าครั้งแรก']),
+  edge([[950,100],[988,100]], 0, [969,92,'แสดง']),
+  edge([[950,295],[988,295]], 0, [969,287,'แสดง']),
+  edge([[950,498],[988,498]], 0, [969,490,'แสดง'])
+];
+const lanes = `<text class="lane" x="270" y="28">ทางที่ 1 · คนกรอก</text><text class="lane" x="270" y="238">ทางที่ 2 · บอทอ่านจาก LINE</text>`;
+const f = document.getElementById('flowsvg');
+if (f) f.innerHTML = defs + lanes + N.map(box).join('') + E.join('');
+
+/* dedupe decision flow */
+const D = [
+  {x:150,y:10,w:260,h:64,t:'ข้อมูลเข้ามา',s:['จากฟอร์มในเว็บ หรือข้อความ LINE']},
+  {x:150,y:112,w:260,h:64,t:'จับคู่เครื่องกั้นได้ไหม',s:['กม. ห่างจากทะเบียน ≤ 50 ม.'],c:'r'},
+  {x:150,y:214,w:260,h:64,t:'เครื่องนี้มีเหตุค้างไหม',s:['ยังไม่มีโทรเลขยกเลิก'],c:'r'},
+  {x:10,y:330,w:250,h:84,t:'ความคืบหน้าของเหตุเดิม',s:['ไม่เปิดเหตุใหม่','ไม่นับเป็นเสียซ้ำ'],c:'g'},
+  {x:300,y:330,w:250,h:84,t:'เหตุขัดข้องใหม่',s:['เปิดงาน','เครื่องนี้มีเหตุค้างหนึ่งเหตุ'],c:'g'},
+  {x:440,y:112,w:116,h:64,t:'คนเลือกเอง',s:['กม. ไม่ตรงทะเบียน'],c:'a'}
+];
+const DE = [
+  edge([[280,74],[280,110]], 0),
+  edge([[280,176],[280,212]], 0, [290,198,'ได้','start']),
+  edge([[410,144],[438,144]], 0),
+  edge([[498,176],[498,245],[412,245]], 0, [506,212,'เลือกแล้ว','start']),
+  edge([[220,278],[220,304],[135,304],[135,328]], 0, [178,298,'มี']),
+  edge([[340,278],[340,304],[425,304],[425,328]], 0, [382,298,'ไม่มี'])
+];
+const g = document.getElementById('dedupe');
+if (g) g.innerHTML = defs.replace(/id="ah"/,'id="ah2"').replace(/id="ahd"/,'id="ahd2"').replace(/id="stripe"/,'id="stripe2"') + D.map(box).join('').replace(/url\(#stripe\)/g,'url(#stripe2)') + DE.join('').replace(/url\(#ah\)/g,'url(#ah2)').replace(/url\(#ahd\)/g,'url(#ahd2)') + `<text class="lab" x="412" y="106" text-anchor="start">ไม่ได้</text>`;
+
+/* ticket status */
+const R = 'https://github.com/kpayakv2/rail-crossing-gate-fault-report/issues/';
+const T = [
+  [2,'g','เสร็จ','บอท LINE ทำอะไรได้บ้าง และจะรับข้อความถึงเครื่องอย่างไร'],
+  [3,'a','เริ่มได้','ตารางในฐานข้อมูล SQL และรูปแบบไฟล์ในรีโป'],
+  [4,'a','เริ่มได้','ตัวอย่างข้อความแจ้งเหตุระหว่างวันจากกลุ่มจริง'],
+  [5,'a','เริ่มได้','บอทเข้ากลุ่มจริงหรือกลุ่มทดสอบ และตอบกลับไหม'],
+  [6,'m','รอ','เปิดบัญชี LINE Official และกลุ่มทดสอบ'],
+  [7,'m','รอ','โปรแกรมบนเครื่อง: หน้าเว็บกับฐานข้อมูล'],
+  [8,'m','รอ','นำเข้าทะเบียนจาก xlsx'],
+  [9,'m','รอ','ต่อฟอร์มและหน้าภาพรวมเข้ากับฐานข้อมูล'],
+  [10,'m','รอ','อ่านรายงานประจำวันแล้วเสนอให้คนยืนยัน'],
+  [11,'m','รอ','บอทรับข้อความจากกลุ่มจริง'],
+  [12,'m','รอ','อ่านข้อความแจ้งเหตุระหว่างวัน']
+];
+const st = document.getElementById('status');
+if (st) st.innerHTML = T.map(r => `<li><span class="tag ${r[1]}">${esc(r[2])}</span><span><a href="${R}${r[0]}">${esc(r[3])}</a></span></li>`).join('');
+}
+</script>
+</body>
+</html>
