@@ -291,7 +291,7 @@ class TestServer(unittest.TestCase):
         self.assertEqual(res["fault"]["damage_party"], "ผู้รับเหมางานถนน สัญญา ทล.12")
         fid = res["fault"]["id"]
 
-        # 2. อัปเดตความคืบหน้าพร้อมโทรเลขที่เกี่ยวข้อง
+        # 2. อัปเดตความคืบหน้าพร้อมโทรเลขที่เกี่ยวข้อง และทดสอบสถานะ แก้ไขแล้ว (ยังไม่ปิดงาน)
         st_p, res_p = self.request_json(
             "POST",
             f"/api/faults/{fid}/progress",
@@ -303,6 +303,20 @@ class TestServer(unittest.TestCase):
         )
         self.assertEqual(st_p, 200)
         self.assertEqual(res_p["fault"]["repair_status"], "รออะไหล่")
+
+        st_p2, res_p2 = self.request_json(
+            "POST",
+            f"/api/faults/{fid}/progress",
+            {
+                "repair_status": "แก้ไขแล้ว",
+                "usability": "ใช้งานได้ปกติ",
+                "watchkeeper_status": "ไม่ต้องจัด",
+                "note": "แก้ไขหน้างานเสร็จแล้ว รอโทรเลขยกเลิกขัดข้อง",
+            },
+        )
+        self.assertEqual(st_p2, 200)
+        self.assertEqual(res_p2["fault"]["repair_status"], "แก้ไขแล้ว")
+        self.assertIsNone(res_p2["fault"]["cancel_telegram"])
 
         # 3. ยืนยันข้อมูลประจำวัน (วันนี้ไม่มีเหตุใหม่)
         st_c, res_c = self.request_json(
@@ -318,11 +332,14 @@ class TestServer(unittest.TestCase):
         self.assertEqual(st_c, 200)
         self.assertEqual(res_c["daily_confirmation"]["method"], "no_new_fault")
 
-        # 4. ตรวจหน้าเว็บที่เสิร์ฟผ่าน / มีการเชื่อม API ครบ
+        # 4. ตรวจหน้าเว็บที่เสิร์ฟผ่าน / มีการเชื่อม API ครบ พร้อมปุ่ม แก้ไขแล้ว และยอดตั้งต้นที่แก้แล้ว
         with urllib.request.urlopen(f"{self.base_url}/", timeout=5) as resp:
             html = resp.read().decode("utf-8")
         for endpoint in ("/api/bootstrap", "/api/faults", "/api/daily-confirmations", "/api/reset"):
             self.assertIn(endpoint, html)
+        self.assertIn("['รอดำเนินการ','กำลังดำเนินการ','รออะไหล่','แก้ไขแล้ว']", html)
+        self.assertIn("'ข.1': 14", html)
+        self.assertIn("'ก.1': 2, 'ก.2': 0", html)
 
         # คืนค่าเริ่มต้นให้สะอาด
         self.request_json("POST", "/api/reset", {})

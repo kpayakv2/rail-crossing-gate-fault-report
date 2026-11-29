@@ -39,10 +39,10 @@
   .badge-red { background: #D92D20; color: #FFF; border-radius: 999px; padding: 0 7px; font-size: 12px; font-weight: 700; }
   .role-pill { font-size: 12px; background: rgba(255,255,255,0.12); padding: 7px 12px; border-radius: 8px; white-space: nowrap; }
   .main { max-width: 1340px; margin: 0 auto; padding: 20px 24px 56px; display: flex; flex-direction: column; gap: 20px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
-  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 20px; }
-  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; min-width: 0; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
   .kpi-num { font-size: 34px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .btn { font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 16px; min-height: 40px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; border: 1px solid transparent; }
   .btn-primary { background: var(--navy); color: #FFF; }
@@ -79,6 +79,17 @@
   .seg-tab.active { background: #FFF; color: var(--text); box-shadow: 0 1px 2px rgba(16,24,40,0.1); }
   .muted-empty { color: var(--muted); font-style: italic; font-weight: 400; }
   code { background: #EEF2F6; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+  @media (max-width: 640px) {
+    .header { padding: 10px 14px; gap: 8px 12px; }
+    .main { padding: 14px 12px 44px; gap: 14px; }
+    .card { padding: 14px; }
+    .nav-btn { padding: 7px 10px; font-size: 13px; }
+    .role-pill { max-width: 100%; overflow: hidden; }
+    .seg-tabs { width: 100%; }
+    .seg-tab { flex: 1 1 auto; text-align: center; }
+    .banner { flex-direction: column; align-items: flex-start; }
+    .map-stage { height: 340px; }
+  }
   @media print {
     .header, .no-print { display: none !important; }
     .main { max-width: 100%; padding: 0; }
@@ -857,8 +868,8 @@
 
     // ยอดชำรุดทั้งประเทศแยกตามชนิด: 13 หน่วยคงที่ตามไฟล์ที่มา + ขอนแก่นสดจากฐานข้อมูล
     const otherUnitsBrokenByType = state.dataMode === 'verified151'
-      ? { 'ก.0': 2, 'ก.1': 3, 'ก.2': 0, 'ก.3': 0, 'ก.4': 0, 'ข.1': 20, 'ข.2': 0 }
-      : { 'ก.0': 1, 'ก.1': 2, 'ก.2': 0, 'ก.3': 0, 'ก.4': 0, 'ข.1': 15, 'ข.2': 0 };
+      ? { 'ก.0': 2, 'ก.1': 2, 'ก.2': 0, 'ก.3': 0, 'ก.4': 0, 'ข.1': 20, 'ข.2': 0 }
+      : { 'ก.0': 1, 'ก.1': 2, 'ก.2': 0, 'ก.3': 0, 'ก.4': 0, 'ข.1': 14, 'ข.2': 0 };
     const kkBrokenByType = {};
     TYPE_NAMES.forEach(tn => { kkBrokenByType[tn] = state.incidents.filter(x => x.type === tn).length; });
 
@@ -928,13 +939,14 @@
       };
     });
 
-    // สาเหตุ × สภาพการใช้งาน (ขอนแก่น + 151.pdf)
+    // สาเหตุ × สภาพการใช้งาน (ข้อมูลสดขอนแก่น + หมายเหตุแขวงอื่นตาม 151.pdf)
     const causeMatrix = [
-      { cause: 'โจรกรรม/ทำลายทรัพย์สิน', down: matchingKKIncidents.filter(x => x.cause === 'โจรกรรม/ทำลายทรัพย์สิน' && x.use === 'ใช้ไม่ได้').length, part: 0, note: 'ขอนแก่น ' + matchingKKIncidents.filter(x => x.cause === 'โจรกรรม/ทำลายทรัพย์สิน').length + ' + ลำปาง 4 + ทุ่งสง 2' },
-      { cause: 'อุทกภัย', down: state.dataMode === 'verified151' ? 1 : 0, part: 0, note: state.dataMode === 'verified151' ? 'ฉะเชิงเทรา ก.1 กม.160+772 น้ำท่วมมอเตอร์ (151.pdf น.10)' : 'เปิดโหมด 151.pdf เพื่อดูเคสฉะเชิงเทรา' },
-      { cause: 'ระบบไฟฟ้า', down: 0, part: matchingKKIncidents.filter(x => x.cause === 'ระบบไฟฟ้า' && x.use === 'ใช้ได้บางส่วน').length, note: 'ตัวต้านทาน/แหล่งจ่ายไฟ' },
-      { cause: 'ระบบควบคุม', down: 0, part: matchingKKIncidents.filter(x => x.cause === 'ระบบควบคุม').length, note: 'หัวนับเพลาล้อ/วงจรไฟตอน' },
-      { cause: 'กลไกคาน / อุบัติเหตุ', down: 0, part: 0, note: 'รองรับอาการ "รถชนคานแต่ยังใช้งานได้"' }
+      { cause: 'โจรกรรม/ทำลายทรัพย์สิน', down: matchingKKIncidents.filter(x => x.cause === 'โจรกรรม/ทำลายทรัพย์สิน' && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => x.cause === 'โจรกรรม/ทำลายทรัพย์สิน' && x.use === 'ใช้ได้บางส่วน').length, note: 'แขวงอื่นตาม 151.pdf: ลำปาง 4, ทุ่งสง 2 (ยังไม่แยกสภาพการใช้งาน)' },
+      { cause: 'อุทกภัย', down: matchingKKIncidents.filter(x => x.cause === 'อุทกภัย' && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => x.cause === 'อุทกภัย' && x.use === 'ใช้ได้บางส่วน').length, note: state.dataMode === 'verified151' ? 'แขวงอื่นตาม 151.pdf น.10: ฉะเชิงเทรา ก.1 กม.160+772 น้ำท่วมมอเตอร์ (1 แห่ง)' : 'เปิดโหมด 151.pdf เพื่อดูเคสฉะเชิงเทรา' },
+      { cause: 'ระบบไฟฟ้า', down: matchingKKIncidents.filter(x => x.cause === 'ระบบไฟฟ้า' && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => x.cause === 'ระบบไฟฟ้า' && x.use === 'ใช้ได้บางส่วน').length, note: 'ตัวต้านทาน/แหล่งจ่ายไฟ' },
+      { cause: 'ระบบควบคุม', down: matchingKKIncidents.filter(x => x.cause === 'ระบบควบคุม' && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => x.cause === 'ระบบควบคุม' && x.use === 'ใช้ได้บางส่วน').length, note: 'หัวนับเพลาล้อ/วงจรไฟตอน' },
+      { cause: 'กลไกคาน / อุบัติเหตุ', down: matchingKKIncidents.filter(x => (x.cause === 'กลไกคาน' || x.cause === 'อุบัติเหตุ') && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => (x.cause === 'กลไกคาน' || x.cause === 'อุบัติเหตุ') && x.use === 'ใช้ได้บางส่วน').length, note: 'รองรับอาการ "รถชนคานแต่ยังใช้งานได้"' },
+      { cause: 'งานก่อสร้างภายนอก', down: matchingKKIncidents.filter(x => x.cause === 'งานก่อสร้างภายนอก' && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => x.cause === 'งานก่อสร้างภายนอก' && x.use === 'ใช้ได้บางส่วน').length, note: 'รองรับช่องผู้ก่อความเสียหาย (หน่วยงาน/เลขสัญญา)' }
     ];
 
     // Map coordinates & pins
@@ -999,13 +1011,16 @@
       ? ['<option value="all">ทุกตอน (' + activeTons.length + ' ตอน)</option>'].concat(activeTons.map(t => `<option value="${escapeHtml(t.short_name)}" ${state.ft === t.short_name ? 'selected' : ''}>ตอน${escapeHtml(t.short_name)} (${t.total})</option>`)).join('')
       : '<option value="all">เลือกแขวงก่อนเพื่อเจาะดูตอน (ครบทั้ง 14 แขวง)</option>';
 
+    const baseBrokenTotal = 17 + state.incidents.length;
+    const ver151BrokenTotal = 24 + state.incidents.length;
+
     return `
       <div class="banner banner-amber">
         <div>
           <strong>โหมดข้อมูลตั้งต้น:</strong>
           <span class="seg-tabs" style="margin-left:8px">
-            <button type="button" class="seg-tab ${state.dataMode === 'baseline' ? 'active' : ''}" data-mode="baseline">ชุดภาพร่าง (26 พ.ย. · ชำรุด 24)</button>
-            <button type="button" class="seg-tab ${state.dataMode === 'verified151' ? 'active' : ''}" data-mode="verified151">ชุดตรวจแก้ 151.pdf จริง (+หาดใหญ่ 6 +ฉะเชิงเทรา 9 = 31)</button>
+            <button type="button" class="seg-tab ${state.dataMode === 'baseline' ? 'active' : ''}" data-mode="baseline">ชุดภาพร่าง (26 พ.ย. · ชำรุด ${baseBrokenTotal})</button>
+            <button type="button" class="seg-tab ${state.dataMode === 'verified151' ? 'active' : ''}" data-mode="verified151">ชุดตรวจแก้ 151.pdf จริง (+หาดใหญ่ 6 +ฉะเชิงเทรา 9 = ${ver151BrokenTotal})</button>
           </span>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
@@ -1071,11 +1086,13 @@
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 10px;font-size:17px">แยกสาเหตุคู่กับสภาพการใช้งาน</h2>
-        <table>
-          <thead><tr><th>สาเหตุ</th><th class="num">ใช้ไม่ได้</th><th class="num">ใช้ได้บางส่วน</th><th>รายละเอียด / ตัวอย่าง</th></tr></thead>
-          <tbody>${causeMatrix.map(r => `<tr><td><strong>${r.cause}</strong></td><td class="num" style="color:var(--red);font-weight:700">${r.down}</td><td class="num" style="color:var(--amber);font-weight:700">${r.part}</td><td style="font-size:13px;color:var(--muted)">${r.note}</td></tr>`).join('')}</tbody>
-        </table>
+        <h2 style="margin:0 0 10px;font-size:17px">แยกสาเหตุคู่กับสภาพการใช้งาน (ข้อมูลสดแขวงขอนแก่น · แขวงอื่นดูหมายเหตุ 151.pdf)</h2>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>สาเหตุ</th><th class="num">ใช้ไม่ได้ (ขอนแก่น)</th><th class="num">ใช้ได้บางส่วน (ขอนแก่น)</th><th>หมายเหตุ / แขวงอื่น (151.pdf)</th></tr></thead>
+            <tbody>${causeMatrix.map(r => `<tr><td><strong>${r.cause}</strong></td><td class="num" style="color:var(--red);font-weight:700">${r.down}</td><td class="num" style="color:var(--amber);font-weight:700">${r.part}</td><td style="font-size:13px;color:var(--muted)">${r.note}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>
       </section>
 
       <section class="card">
@@ -1084,7 +1101,7 @@
           <span style="font-size:13px;color:var(--muted)">${state.mapLevel === 'th' ? 'คลิกวงกลมบนแผนที่เพื่อเจาะดูรายแขวง' : (state.mapLevel === 'kk' ? 'คลิกหมุดเพื่อเจาะดูเครื่องกั้น' : 'ระดับเครื่องกั้น')}</span>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:16px">
-          <div style="flex:2 1 520px;min-width:0">
+          <div style="flex:2 1 min(100%,520px);min-width:0;max-width:100%">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:13px">
               <strong>${state.mapLevel === 'th' ? 'ทั้งประเทศ (14 แขวง)' : (state.mapLevel === 'kk' ? 'ทั้งประเทศ › แขวงขอนแก่น' : 'ทั้งประเทศ › แขวงขอนแก่น › กม.' + selGate.km)}</strong>
               <div>
@@ -1100,7 +1117,7 @@
               <span>🟢 ชำรุด 0 แห่ง</span><span>🔴 ชำรุด (มีพิกัดเจาะดูได้)</span><span>⚫ ชำรุด (รอพิกัด)</span><span>❔ ยังไม่ยืนยันข้อมูลประจำวัน (ยังไม่ส่ง)</span>
             </div>
           </div>
-          <aside style="flex:1 1 280px;background:#F4F6F8;border:1px solid #E6EAF0;border-radius:10px;padding:16px">
+          <aside style="flex:1 1 min(100%,280px);min-width:0;max-width:100%;background:#F4F6F8;border:1px solid #E6EAF0;border-radius:10px;padding:16px">
             ${selGate ? `
               <h3 style="margin:0 0 4px">${escapeHtml(selGate.type)} กม.${escapeHtml(selGate.km)}</h3>
               <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">${escapeHtml(selGate.between)} · แขวงขอนแก่น</p>
@@ -1198,6 +1215,7 @@
       <section class="grid-2">
         <div class="card">
           <h2 style="margin:0 0 10px;font-size:17px">แยกตามตอนนายตรวจสาย (${u.tons.length} ตอน)</h2>
+          <div style="overflow-x:auto">
           <table>
             <thead><tr><th>ตอน</th><th>พื้นที่รับผิดชอบ</th><th class="num">ระยะทาง</th><th class="num">ทั้งหมด</th><th class="num">ก.0–ก.4</th><th class="num">ข.1–ข.2</th></tr></thead>
             <tbody>
@@ -1208,15 +1226,18 @@
               }).join('')}
             </tbody>
           </table>
+          </div>
         </div>
         <div class="card">
           <h2 style="margin:0 0 10px;font-size:17px">แยกตามชนิดเครื่องกั้น (${escapeHtml(u.name)})</h2>
+          <div style="overflow-x:auto">
           <table>
             <thead><tr><th>ชนิด</th><th class="num">ทั้งหมด</th><th>คำอธิบาย</th></tr></thead>
             <tbody>
               ${TYPE_NAMES.map(tn => `<tr><td><strong>${tn}</strong></td><td class="num">${u.byType[tn] || 0}</td><td style="font-size:12px;color:var(--muted)">${tn === 'ก.0' ? 'ควบคุมระยะไกลผ่าน CCTV' : tn.startsWith('ก') ? 'ชนิดมีพนักงานควบคุม/แผงเข็น' : 'ชนิดคาน/ไฟวาบอัตโนมัติ'}</td></tr>`).join('')}
             </tbody>
           </table>
+          </div>
         </div>
       </section>
 
@@ -1622,7 +1643,7 @@
       ${state.closeErr ? `<div class="banner banner-red"><strong>${escapeHtml(state.closeErr)}</strong></div>` : ''}
 
       <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
-        <section class="card" style="flex:1 1 320px;display:flex;flex-direction:column;gap:8px">
+        <section class="card" style="flex:1 1 min(100%,320px);min-width:0;max-width:100%;display:flex;flex-direction:column;gap:8px">
           ${rows.length ? rows.map(r => `
             <button type="button" class="btn-pick-close" data-id="${r.id}" style="font:inherit;text-align:left;padding:10px 12px;border-radius:10px;cursor:pointer;border:${cur && r.id === cur.id ? '2px solid var(--navy)' : '1px solid var(--border)'};background:${cur && r.id === cur.id ? '#EEF2F6' : '#FFF'}">
               <div style="display:flex;justify-content:space-between"><strong>กม.${escapeHtml(r.km)}</strong><span style="color:var(--red);font-weight:700;font-size:13px">ค้าง ${r.days} วัน</span></div>
@@ -1633,7 +1654,7 @@
         </section>
 
         ${cur ? `
-          <div style="flex:2 1 540px;display:flex;flex-direction:column;gap:16px">
+          <div style="flex:2 1 min(100%,540px);min-width:0;max-width:100%;display:flex;flex-direction:column;gap:16px">
             <section class="card">
               <h2 style="margin:0 0 4px;font-size:19px">${escapeHtml(cur.type)} กม.${escapeHtml(cur.km)}</h2>
               <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${escapeHtml(cur.between)} · ตอน${escapeHtml(cur.ton)} · แจ้ง ${escapeHtml(cur.tel)} ${escapeHtml(cur.date)} · ${escapeHtml(cur.cause)}</div>
@@ -1646,7 +1667,8 @@
                 <h3 style="margin:0;font-size:17px">1. บันทึกความคืบหน้า (งานยังไม่เสร็จ)</h3>
                 <button type="button" class="btn btn-outline btn-sm" id="btnPresetProcurement">ตั้งค่า: ส่งเรื่องจัดซื้อจัดจ้าง</button>
               </div>
-              <div class="chip-group">${['รอดำเนินการ','กำลังดำเนินการ','รออะไหล่'].map(w => `<button type="button" class="chip cl-work ${curWork === w ? 'on' : ''}" data-val="${w}">${w}</button>`).join('')}</div>
+              <div class="chip-group">${['รอดำเนินการ','กำลังดำเนินการ','รออะไหล่','แก้ไขแล้ว'].map(w => `<button type="button" class="chip cl-work ${curWork === w ? 'on' : ''}" data-val="${w}">${w}</button>`).join('')}</div>
+              ${curWork === 'แก้ไขแล้ว' ? '<div class="hint" style="color:var(--amber)">สถานะ "แก้ไขแล้ว" เหตุยังค้างอยู่จนกว่าจะกรอกเลขที่โทรเลขยกเลิกขัดข้องในหัวข้อ 2 เพื่อปิดงาน</div>' : ''}
               <div class="chip-group">${['ใช้งานได้ปกติ','ใช้ได้บางส่วน','ใช้ไม่ได้'].map(u => `<button type="button" class="chip cl-use ${curUse === u ? 'on' : ''}" data-val="${u}">${u}</button>`).join('')}</div>
               <div class="chip-group">${['จัดแล้ว','ยังไม่จัด','จัดไม่ได้','ไม่ต้องจัด'].map(g => `<button type="button" class="chip cl-guard ${curGuard === g ? 'on' : ''}" data-val="${g}">${g}</button>`).join('')}</div>
               <div class="grid-2">
@@ -1741,6 +1763,7 @@
       <section class="grid-2">
         <div class="card">
           <h2 style="margin:0 0 10px;font-size:17px">Minimum Viable Schema เชื่อมเว็บกลาง ยท. × สส.</h2>
+          <div style="overflow-x:auto">
           <table>
             <thead><tr><th>ฟิลด์ (Field)</th><th>รูปแบบ / ตัวอย่าง</th><th>เจ้าของข้อมูล / เฟส</th></tr></thead>
             <tbody>
@@ -1754,12 +1777,13 @@
               <tr><td><code>watchdog_checkin</code></td><td><code>qr_id + gps (3–200 ม.)</code></td><td>พนักงานบำรุงรักษาหน้างาน · Phase 3</td></tr>
             </tbody>
           </table>
+          </div>
         </div>
 
         <div class="card">
           <h2 style="margin:0 0 10px;font-size:17px">ฐานข้อมูลตั้งต้นสำหรับงานสำรวจปรับ ก.1–ก.3 → ก.0 (สิ้น ม.ค. 2570)</h2>
           <p style="margin:0 0 8px;font-size:13px;color:var(--muted)">เครื่องกั้นชนิดมีพนักงานควบคุมทั่วประเทศรวม <strong>${totSurvey} แห่ง</strong> (จากไฟล์เขตพื้นที่รับผิดชอบ-สส.xlsx) พร้อมส่งต่อ พดร. และ กศป. คัดเลือกเครื่องกั้น</p>
-          <div style="max-height:300px;overflow-y:auto">
+          <div style="max-height:300px;overflow:auto">
             <table>
               <thead><tr><th>แขวง</th><th class="num">ก.1</th><th class="num">ก.2</th><th class="num">ก.3</th><th class="num">รวมเป้าหมายสำรวจ</th></tr></thead>
               <tbody>
@@ -2055,7 +2079,7 @@
         document.getElementById('kmTestBox').innerHTML = `
           <div style="border:1px solid var(--border);border-radius:8px;padding:12px;background:#F9FAFB">
             <strong style="font-size:13px">ตัวอย่างการจับคู่ กม. 5 เคสจริง (เกณฑ์ ≤ 50 ม.):</strong>
-            <table style="margin-top:6px"><thead><tr><th>ข้อความเข้า</th><th>สถานะจับคู่</th><th>เครื่องกั้นในทะเบียน / ตัวเลือก</th><th>คำอธิบาย</th></tr></thead><tbody>${html}</tbody></table>
+            <div style="overflow-x:auto"><table style="margin-top:6px"><thead><tr><th>ข้อความเข้า</th><th>สถานะจับคู่</th><th>เครื่องกั้นในทะเบียน / ตัวเลือก</th><th>คำอธิบาย</th></tr></thead><tbody>${html}</tbody></table></div>
           </div>`;
       };
     }
