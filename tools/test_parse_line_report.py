@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""ชุดทดสอบ TDD สำหรับการอ่านรายงานประจำวัน LINE และสร้างข้อเสนอ (`tools/parse_line_report.py`)"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+
+import parse_line_report as plr
+
+
+class TestParseLineReport(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        reg = json.loads((ROOT / "data" / "registry_khonkaen.json").read_text(encoding="utf-8"))
+        cls.gates = []
+        for idx, g in enumerate(reg["gates"], start=1):
+            row = dict(g)
+            row["id"] = idx
+            cls.gates.append(row)
+        cls.gate_id_by_km = {g["km"]: g["id"] for g in cls.gates}
+        cls.line_9_nov = (ROOT / "data" / "source" / "รายงานประจำวัน-LINE-2569-11-09.txt").read_text(encoding="utf-8")
+
+        # เหตุขัดข้องที่เปิดค้าง ณ 9 พ.ย. 69 (ก่อนนำเข้ารายงานประจำวัน)
+        cls.open_faults = [
+            {"id": 1, "gate_id": cls.gate_id_by_km["486+254.50"], "km": "486+254.50", "reported_at": "2026-08-07", "repair_status": "รอดำเนินการ", "report_telegram": "—"},
+            {"id": 2, "gate_id": cls.gate_id_by_km["497+029.00"], "km": "497+029.00", "reported_at": "2026-08-17", "repair_status": "รอดำเนินการ", "report_telegram": "สง.13"},
+            {"id": 3, "gate_id": cls.gate_id_by_km["613+116.30"], "km": "613+116.30", "reported_at": "2026-08-21", "repair_status": "รอดำเนินการ", "report_telegram": "ยน.12"},
+            {"id": 4, "gate_id": cls.gate_id_by_km["614+558.92"], "km": "614+558.92", "reported_at": "2026-08-21", "repair_status": "รอดำเนินการ", "report_telegram": "ยน.13"},
+            {"id": 5, "gate_id": cls.gate_id_by_km["481+724.00"], "km": "481+724.00", "reported_at": "2026-09-21", "repair_status": "รอดำเนินการ", "report_telegram": "อง.20"},
+            {"id": 6, "gate_id": cls.gate_id_by_km["504+642.00"], "km": "504+642.00", "reported_at": "2026-10-06", "repair_status": "รอดำเนินการ", "report_telegram": "สง.5"},
+        ]
+
+    def test_01_five_real_km_matching_cases(self) -> None:
+        c1 = plr.match_km("241+515", self.gates)
+        self.assertTrue(c1["matched"])
+        self.assertEqual(c1["matched_gate"]["km"], "241+515.15")
+        self.assertEqual(c1["diff_m"], 0.15)
+
+        c2 = plr.match_km("486+254.30", self.gates)
+        self.assertTrue(c2["matched"])
+        self.assertEqual(c2["matched_gate"]["km"], "486+254.50")
+        self.assertEqual(c2["diff_m"], 0.20)
+
+        c3 = plr.match_km("479+029.00", self.gates)
+        self.assertFalse(c3["matched"])
+        self.assertEqual(c3["status"], "กม. ไม่ตรงทะเบียน")
+        self.assertTrue(any(c["km"] == "497+029.00" and c.get("transposed_hint") for c in c3["candidates"]))
+
+        c4 = plr.match_km("561+705.50", self.gates)
+        self.assertTrue(c4["matched"])
+        self.assertEqual(c4["matched_gate"]["km"], "561+702.50")
+        self.assertEqual(c4["diff_m"], 3.00)
+
+        c5 = plr.match_km("สทบ.468/11-22", self.gates)
+        self.assertFalse(c5["matched"])
+        self.assertEqual(c5["status"], "กม. ไม่ตรงทะเบียน")
+        self.assertTrue({"467+651.75", "468+932.50", "469+725.25"}.issubset({c["km"] for c in c5["candidates"]}))
+
+    def test_02_generate_proposals_from_9_nov_daily_report(self) -> None:
+        res = plr.generate_proposals_from_daily_report(self.line_9_nov, self.gates, self.open_faults)
+        self.assertEqual(res["report_date"], "09 พ.ย. 69")
+        proposals = res["proposals"]
+
+        open_fault_props = [p for p in proposals if p["proposal_kind"] == "open_fault"]
+        progress_props = [p for p in proposals if p["proposal_kind"] == "fault_progress"]
+        reg_props = [p for p in proposals if p["proposal_kind"] == "registry_change"]
+
+        # 539+715.50 (ไม่มีเหตุค้าง) และ 241+515 -> 241+515.15 (แก้ไขแล้ววันนี้) ต้องเป็น open_fault
+        open_kms = {p["proposed_payload"]["km"]: p for p in open_fault_props}
+        self.assertIn("539+715.50", open_kms)
+        self.assertFalse(open_kms["539+715.50"]["proposed_payload"]["is_closed_today"])
+        self.assertEqual(open_kms["539+715.50"]["proposed_payload"]["report_telegram"], "หพ.01")
+
+        self.assertIn("241+515.15", open_kms)
+        self.assertTrue(open_kms["241+515.15"]["proposed_payload"]["is_closed_today"])
+        self.assertEqual(open_kms["241+515.15"]["km_diff_meters"], 0.15)
+
+        # 481+724.00 (มีเหตุค้างและสถานะเปลี่ยนเป็น กำลังดำเนินการ) และ 486+254.50 (วันที่ต่าง) ต้องเป็น fault_progress
+        prog_by_fid = {p["fault_id"]: p for p in progress_props}
+        self.assertIn(5, prog_by_fid)
+        self.assertEqual(prog_by_fid[5]["proposed_payload"]["repair_status"], "กำลังดำเนินการ")
+        self.assertIn(1, prog_by_fid)
+        self.assertIn("วันที่ไม่ตรง", prog_by_fid[1]["proposed_payload"]["diff_summary"])
+
+        # ข้อเสนอปรับทะเบียน: ไม่ได้ใช้งาน 2 (448+517.30, 449+130.48) + ยอด ก.1 และ ก.3 แยกทางคู่ไม่ตรง
+        status_changes = [p for p in reg_props if p["registry_change_kind"] == "status_change"]
+        type_mismatches = [p for p in reg_props if p["registry_change_kind"] == "type_count_mismatch"]
+        self.assertEqual({p["proposed_payload"]["km"] for p in status_changes}, {"448+517.30", "449+130.48"})
+        self.assertEqual({p["proposed_payload"]["gate_type"] for p in type_mismatches}, {"ก.1", "ก.3"})
+
+    def test_03_unmatched_km_creates_proposal_with_candidates_for_human_selection(self) -> None:
+        sample = (
+            "แจ้งสถานะเครื่องกั้นถนนในเขตแขวง สสญ.ขอ. ทั้งหมด 180 แห่ง\n"
+            "ประจำวันที่ 9 พ.ย. 69\n"
+            "ในเขตโครงการทางคู่ขอนแก่น - หนองคาย 82 แห่ง\n"
+            "    1) สทบ.468/11-22 คานไม่ลง โทรเลข พอ.07 ลว.9 พ.ย.69 รอดำเนินการ\n"
+            "    2) กม.479+029.00 คานลงแล้วไม่ขึ้น โทรเลข สง.13 ลว.17 ส.ค.69 รอดำเนินการ\n"
+        )
+        res = plr.generate_proposals_from_daily_report(sample, self.gates, self.open_faults)
+        open_props = [p for p in res["proposals"] if p["proposal_kind"] == "open_fault"]
+        self.assertEqual(len(open_props), 2)
+
+        for p in open_props:
+            self.assertIsNone(p["gate_id"])
+            self.assertEqual(p["km_match_status"], "กม. ไม่ตรงทะเบียน")
+            self.assertGreaterEqual(len(p["proposed_payload"]["candidates"]), 3)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

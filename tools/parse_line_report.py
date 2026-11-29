@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import pathlib
 import re
+from collections import Counter
 from typing import Any
 
 THAI_DIGITS = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
@@ -14,6 +16,30 @@ THAI_MONTHS = [
     "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
     "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
 ]
+THAI_MONTH_MAP = {m: idx + 1 for idx, m in enumerate(THAI_MONTHS)}
+
+
+def _gate_between(g: dict[str, Any]) -> str:
+    return g.get("between") or g.get("between_stations") or ""
+
+
+def _gate_type(g: dict[str, Any]) -> str:
+    return g.get("type") or g.get("gate_type") or ""
+
+
+def _candidate_dict(g: dict[str, Any], diff_m: float, transposed_hint: bool = False) -> dict[str, Any]:
+    d: dict[str, Any] = {
+        "km": g["km"],
+        "between": _gate_between(g),
+        "ton": g.get("ton", ""),
+        "type": _gate_type(g),
+        "diff_m": diff_m,
+    }
+    if "id" in g:
+        d["gate_id"] = g["id"]
+    if transposed_hint:
+        d["transposed_hint"] = True
+    return d
 
 
 def to_arabic(text: str) -> str:
@@ -60,13 +86,7 @@ def match_km(
         est_meters = km_num * 1000.0 + pole_n * 50.0
         ranked = sorted(gates, key=lambda g: abs(g["km_meters"] - est_meters))
         candidates = [
-            {
-                "km": g["km"],
-                "between": g["between"],
-                "ton": g["ton"],
-                "type": g["type"],
-                "diff_m": round(abs(g["km_meters"] - est_meters), 2),
-            }
+            _candidate_dict(g, round(abs(g["km_meters"] - est_meters), 2))
             for g in ranked[:3]
         ]
         return {
@@ -103,17 +123,20 @@ def match_km(
     if len(within) == 1:
         best = within[0]
         diff_m = round(abs(best["km_meters"] - target_meters), 2)
+        matched_info: dict[str, Any] = {
+            "km": best["km"],
+            "between": _gate_between(best),
+            "ton": best.get("ton", ""),
+            "type": _gate_type(best),
+        }
+        if "id" in best:
+            matched_info["id"] = best["id"]
         return {
             "status": "จับคู่ได้",
             "matched": True,
             "reason": "ตรงกับทะเบียน" if diff_m == 0 else f"กม. ห่างทะเบียน {diff_m:.2f} ม. (<= {int(max_dist_m)} ม.)",
             "input": raw_km,
-            "matched_gate": {
-                "km": best["km"],
-                "between": best["between"],
-                "ton": best["ton"],
-                "type": best["type"],
-            },
+            "matched_gate": matched_info,
             "diff_m": diff_m,
             "candidates": [],
         }
@@ -122,23 +145,18 @@ def match_km(
     transposed = find_transposed_km_candidates(km_part, m_part, gates)
     cand_pool = transposed + [g for g in ranked[:3] if g not in transposed]
     candidates = [
-        {
-            "km": g["km"],
-            "between": g["between"],
-            "ton": g["ton"],
-            "type": g["type"],
-            "diff_m": round(abs(g["km_meters"] - target_meters), 2),
-            "transposed_hint": g in transposed,
-        }
+        _candidate_dict(g, round(abs(g["km_meters"] - target_meters), 2), transposed_hint=(g in transposed))
         for g in cand_pool[:4]
     ]
     if len(within) > 1:
         reason = f"พบเครื่องกั้น {len(within)} เครื่องในระยะ <= {int(max_dist_m)} ม. (กำกวม)"
     elif transposed:
         reason = f"ห่างทะเบียนเกิน {int(max_dist_m)} ม. และพบเลข กม. ที่อาจพิมพ์สลับหลัก ({transposed[0]['km']})"
-    else:
-        nearest_diff = round(abs(ranked[0]["km_meters"] - target_meters), 2) if ranked else None
+    elif ranked:
+        nearest_diff = round(abs(ranked[0]["km_meters"] - target_meters), 2)
         reason = f"ห่างจากเครื่องกั้นที่ใกล้ที่สุด {nearest_diff:.2f} ม. (เกิน {int(max_dist_m)} ม.)"
+    else:
+        reason = "ไม่พบเครื่องกั้นในทะเบียน"
 
     return {
         "status": "กม. ไม่ตรงทะเบียน",
@@ -258,8 +276,8 @@ def parse_line_message(text: str, gates: list[dict[str, Any]]) -> dict[str, Any]
                 i += 1
                 body += " " + lines[i]
 
-            m_km = re.search(r"(?:กม\.?\s*|สทบ\.?\s*)(\d+(?:\+\d+(?:\.\d+)?|/\d+(?:-\d+)?))", body)
-            raw_km = m_km.group(1) if m_km else ""
+            m_km = re.search(r"(?:กม\.?\s*)?((?:สทบ\.?\s*)?\d+(?:\+\d+(?:\.\d+)?|/\d+(?:-\d+)?))", body)
+            raw_km = m_km.group(1).strip() if m_km else ""
             km_res = match_km(raw_km, gates) if raw_km else {"status": "ไม่พบ กม.", "matched": False}
             tel, fault_date = extract_telegram_and_date(body)
             work_status = extract_work_status(body)
@@ -286,6 +304,248 @@ def parse_line_message(text: str, gates: list[dict[str, Any]]) -> dict[str, Any]
         "items_count": len(items),
         "items": items,
         "out_of_service": out_of_service,
+    }
+
+
+def date_to_iso(raw: str | None) -> str | None:
+    """แปลงวันที่ไทยหรือ YYYY-MM-DD เป็น YYYY-MM-DD สำหรับเทียบความต่างวันที่"""
+    if not raw:
+        return None
+    s = normalize_thai_date(str(raw))
+    m_iso = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", s)
+    if m_iso:
+        y = int(m_iso.group(1))
+        if y >= 2400:
+            y -= 543
+        return dt.date(y, int(m_iso.group(2)), int(m_iso.group(3))).isoformat()
+    m_th = re.fullmatch(r"(\d{1,2})\s*([^\d\s]+)\s*(\d{2,4})", s)
+    if m_th:
+        d = int(m_th.group(1))
+        mon = m_th.group(2)
+        y = int(m_th.group(3))
+        if mon in THAI_MONTH_MAP:
+            if y < 100:
+                y = 2500 + y - 543
+            elif y >= 2400:
+                y -= 543
+            return dt.date(y, THAI_MONTH_MAP[mon], d).isoformat()
+    return None
+
+
+def iso_to_thai_short(iso_str: str | None) -> str:
+    if not iso_str:
+        return ""
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", str(iso_str).strip()[:10])
+    if not m:
+        return str(iso_str)
+    y_be = str(int(m.group(1)) + 543)[-2:]
+    mon = THAI_MONTHS[int(m.group(2)) - 1]
+    return f"{int(m.group(3))} {mon} {y_be}"
+
+
+def parse_line_type_counts(text: str) -> dict[tuple[str, str], int]:
+    """อ่านจำนวนเครื่องกั้นแยก (ในทางคู่/นอกทางคู่, ชนิด) จากรายงานประจำวัน LINE"""
+    counts: dict[tuple[str, str], int] = {}
+    scope = ""
+    for raw_ln in to_arabic(text).splitlines():
+        ln = raw_ln.strip()
+        if not ln:
+            continue
+        if "นอกทางโครงการทางคู่" in ln:
+            scope = "นอกทางคู่"
+            continue
+        if "ในเขตโครงการทางคู่" in ln:
+            scope = "ในทางคู่"
+            continue
+        m = re.match(r"^([กข]\.\d)\s*=\s*(\d+)\s*แห่ง", ln)
+        if m and scope:
+            counts[(scope, m.group(1))] = int(m.group(2))
+    return counts
+
+
+def generate_proposals_from_daily_report(
+    text: str,
+    gates: list[dict[str, Any]],
+    open_faults: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """
+    อ่านรายงานประจำวัน LINE แล้วจำแนกเป็นชุดข้อเสนอรอคนยืนยัน:
+    - open_fault: เครื่องที่ยังไม่มีเหตุค้าง (หรือ กม. ไม่ตรงทะเบียนให้คนเลือก)
+    - fault_progress: เครื่องที่มีเหตุค้างอยู่แล้ว (ไม่เปิดเหตุใหม่)
+    - registry_change: เครื่องที่ระบุ 'ไม่ได้ใช้งาน' หรือยอดแยกชนิด/ทางคู่ไม่ตรงกับทะเบียน
+    """
+    parsed = parse_line_message(text, gates)
+    gate_id_by_km = {g["km"]: g.get("id") for g in gates}
+    gate_by_id = {g.get("id"): g for g in gates if "id" in g}
+
+    open_by_km: dict[str, dict[str, Any]] = {}
+    for f in open_faults:
+        km = f.get("km")
+        if not km and f.get("gate_id") in gate_by_id:
+            km = gate_by_id[f["gate_id"]]["km"]
+        if km:
+            open_by_km[km] = f
+
+    proposals: list[dict[str, Any]] = []
+
+    for it in parsed["items"]:
+        km_res = it["km_match"]
+        if not km_res.get("matched"):
+            proposals.append({
+                "proposal_kind": "open_fault",
+                "registry_change_kind": None,
+                "gate_id": None,
+                "fault_id": None,
+                "raw_km": it["raw_km"],
+                "km_match_status": km_res.get("status", "กม. ไม่ตรงทะเบียน"),
+                "km_diff_meters": km_res.get("diff_m"),
+                "proposed_payload": {
+                    "raw_km": it["raw_km"],
+                    "km": None,
+                    "reason": km_res.get("reason", "กม. ไม่ตรงทะเบียน"),
+                    "candidates": km_res.get("candidates", []),
+                    "symptom": it["sym"] if "sym" in it else it["symptom"],
+                    "cause": it["cause"],
+                    "usability": "ใช้ได้บางส่วน" if it["symptom"] == "คานลงช้า" else "ใช้ไม่ได้",
+                    "watchkeeper_status": "ยังไม่ระบุ",
+                    "repair_status": "รอดำเนินการ" if it["work_status"] == "—" else it["work_status"],
+                    "report_telegram": it["telegram"],
+                    "reported_at": it["date"],
+                    "is_closed_today": it["is_closed_today"],
+                    "raw_text": it["raw_text"],
+                },
+            })
+            continue
+
+        mg = km_res["matched_gate"]
+        km = mg["km"]
+        gate_id = mg.get("id") or gate_id_by_km.get(km)
+        existing = open_by_km.get(km)
+
+        if existing is None:
+            work_val = it["work_status"] if it["work_status"] != "—" else "รอดำเนินการ"
+            proposals.append({
+                "proposal_kind": "open_fault",
+                "registry_change_kind": None,
+                "gate_id": gate_id,
+                "fault_id": None,
+                "raw_km": it["raw_km"],
+                "km_match_status": km_res.get("status", "จับคู่ได้"),
+                "km_diff_meters": km_res.get("diff_m"),
+                "proposed_payload": {
+                    "km": km,
+                    "between": mg.get("between", ""),
+                    "type": mg.get("type", ""),
+                    "symptom": it["symptom"],
+                    "cause": it["cause"],
+                    "usability": "ใช้ได้บางส่วน" if it["symptom"] == "คานลงช้า" else "ใช้ไม่ได้",
+                    "watchkeeper_status": "ยังไม่ระบุ",
+                    "repair_status": work_val,
+                    "report_telegram": it["telegram"],
+                    "reported_at": it["date"],
+                    "is_closed_today": it["is_closed_today"],
+                    "note": f"อ่านจากรายงานประจำวัน ({it['raw_text']})",
+                    "raw_text": it["raw_text"],
+                },
+            })
+        else:
+            diffs: list[str] = []
+            web_iso = date_to_iso(existing.get("reported_at") or existing.get("date"))
+            line_iso = date_to_iso(it["date"])
+            if web_iso and line_iso and web_iso != line_iso:
+                diffs.append(f"วันที่ไม่ตรง (เว็บ {iso_to_thai_short(web_iso)} / LINE {it['date']})")
+            web_work = existing.get("repair_status") or existing.get("work") or ""
+            if it["work_status"] != "—" and web_work and it["work_status"] != web_work:
+                diffs.append(f"สถานะใหม่ ({web_work} → {it['work_status']})")
+            web_tel = existing.get("report_telegram") or existing.get("tel") or "—"
+            if it["telegram"] != "—" and web_tel in ("—", "", None):
+                diffs.append(f"พบเลขโทรเลข {it['telegram']}")
+            if not diffs:
+                diffs.append("ข้อมูลตรงกับเหตุขัดข้องที่เปิดค้างอยู่")
+
+            proposals.append({
+                "proposal_kind": "fault_progress",
+                "registry_change_kind": None,
+                "gate_id": gate_id,
+                "fault_id": existing.get("id"),
+                "raw_km": it["raw_km"],
+                "km_match_status": km_res.get("status", "จับคู่ได้"),
+                "km_diff_meters": km_res.get("diff_m"),
+                "proposed_payload": {
+                    "km": km,
+                    "between": mg.get("between", ""),
+                    "repair_status": it["work_status"] if it["work_status"] != "—" else web_work,
+                    "related_telegram": None if it["telegram"] == "—" else it["telegram"],
+                    "reported_at_line": it["date"],
+                    "is_closed_today": it["is_closed_today"],
+                    "diff_summary": " · ".join(diffs),
+                    "has_change": not (len(diffs) == 1 and diffs[0].startswith("ข้อมูลตรง")),
+                    "note": f"เทียบรายงาน LINE: {' · '.join(diffs)}",
+                    "raw_text": it["raw_text"],
+                },
+            })
+
+    # ข้อเสนอปรับทะเบียน (1): รายการ "ไม่ได้ใช้งาน"
+    for oos in parsed["out_of_service"]:
+        km_res = oos["match"]
+        mg = km_res.get("matched_gate")
+        gate_km = mg["km"] if mg else oos["raw_km"]
+        gate_id = (mg.get("id") or gate_id_by_km.get(gate_km)) if mg else None
+        proposals.append({
+            "proposal_kind": "registry_change",
+            "registry_change_kind": "status_change",
+            "gate_id": gate_id,
+            "fault_id": None,
+            "raw_km": oos["raw_km"],
+            "km_match_status": km_res.get("status", "กม. ไม่ตรงทะเบียน"),
+            "km_diff_meters": km_res.get("diff_m"),
+            "proposed_payload": {
+                "field": "gate_status",
+                "old_value": "ปกติ",
+                "new_value": "ไม่ได้ใช้งาน",
+                "km": gate_km,
+                "reason": f"รายงานประจำวัน {parsed['report_date'] or ''} ระบุว่าไม่ได้ใช้งาน".strip(),
+                "source_line": oos["note"],
+            },
+        })
+
+    # ข้อเสนอปรับทะเบียน (2): เทียบยอดจำนวนเครื่องกั้นแยก (ในทางคู่/นอกทางคู่, ชนิด) เมื่อรายงานระบุยอดแยกชนิด
+    line_counts = parse_line_type_counts(text)
+    if line_counts:
+        reg_counts = Counter((g["double_track"], _gate_type(g)) for g in gates)
+        reported_types = sorted({t for _, t in line_counts})
+        for gate_type in reported_types:
+            reg_out = reg_counts.get(("นอกทางคู่", gate_type), 0)
+            reg_in = reg_counts.get(("ในทางคู่", gate_type), 0)
+            line_out = line_counts.get(("นอกทางคู่", gate_type), 0)
+            line_in = line_counts.get(("ในทางคู่", gate_type), 0)
+            if (reg_out, reg_in) != (line_out, line_in):
+                proposals.append({
+                    "proposal_kind": "registry_change",
+                    "registry_change_kind": "type_count_mismatch",
+                    "gate_id": None,
+                    "fault_id": None,
+                    "raw_km": None,
+                    "km_match_status": None,
+                    "km_diff_meters": None,
+                    "proposed_payload": {
+                        "gate_type": gate_type,
+                        "registry_total": reg_out + reg_in,
+                        "registry_by_double_track": {"นอกทางคู่": reg_out, "ในทางคู่": reg_in},
+                        "line_total": line_out + line_in,
+                        "line_by_double_track": {"นอกทางคู่": line_out, "ในทางคู่": line_in},
+                        "reason": (
+                            f"ชนิด {gate_type} ยอดรวมตรงกัน ({reg_out + reg_in} แห่ง) "
+                            f"แต่แยกในทางคู่/นอกทางคู่ไม่ตรง: ทะเบียน Excel ({reg_out}/{reg_in}) "
+                            f"ต่างจากรายงาน LINE ({line_out}/{line_in})"
+                        ),
+                    },
+                })
+
+    return {
+        "report_date": parsed["report_date"],
+        "items_count": parsed["items_count"],
+        "proposals": proposals,
     }
 
 

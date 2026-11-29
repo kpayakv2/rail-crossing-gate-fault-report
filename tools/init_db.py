@@ -321,22 +321,7 @@ def load_bn_open_dates(xlsx_path: pathlib.Path) -> dict[str, tuple[str, str | No
 
 def parse_line_type_counts(text: str) -> dict[tuple[str, str], int]:
     """อ่านจำนวนเครื่องกั้นแยก (ในทางคู่/นอกทางคู่, ชนิด) จากรายงานประจำวัน LINE"""
-    counts: dict[tuple[str, str], int] = {}
-    scope = ""
-    for raw_ln in plr.to_arabic(text).splitlines():
-        ln = raw_ln.strip()
-        if not ln:
-            continue
-        if "นอกทางโครงการทางคู่" in ln:
-            scope = "นอกทางคู่"
-            continue
-        if "ในเขตโครงการทางคู่" in ln:
-            scope = "ในทางคู่"
-            continue
-        m = re.match(r"^([กข]\.\d)\s*=\s*(\d+)\s*แห่ง", ln)
-        if m and scope:
-            counts[(scope, m.group(1))] = int(m.group(2))
-    return counts
+    return plr.parse_line_type_counts(text)
 
 
 def build_initial_registry_proposals(

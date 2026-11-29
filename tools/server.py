@@ -184,6 +184,72 @@ def rows_to_dicts(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def ingest_daily_report_into_db(
+    conn: sqlite3.Connection,
+    line_message_id: int,
+    raw_text: str,
+) -> dict[str, Any]:
+    """อ่านรายงานประจำวัน LINE เทียบกับฐานข้อมูล แล้วบันทึกข้อเสนอรอคนยืนยัน (ไม่แก้ fault/gate เอง)"""
+    gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE is_active = 1 ORDER BY seq, id").fetchall())
+    open_faults = rows_to_dicts(
+        conn.execute(
+            "SELECT f.*, g.km FROM fault f JOIN gate g ON g.id = f.gate_id WHERE f.cancel_telegram IS NULL"
+        ).fetchall()
+    )
+    generated = plr.generate_proposals_from_daily_report(raw_text, gates, open_faults)
+
+    existing_pending = conn.execute(
+        "SELECT proposal_kind, registry_change_kind, gate_id, raw_km, proposed_payload_json FROM proposal WHERE status = 'pending'"
+    ).fetchall()
+    seen_keys: set[tuple[Any, ...]] = set()
+    for row in existing_pending:
+        p_kind = row["proposal_kind"]
+        if p_kind == "registry_change":
+            payload_obj = json.loads(row["proposed_payload_json"])
+            seen_keys.add((p_kind, row["registry_change_kind"], row["gate_id"], payload_obj.get("gate_type")))
+        else:
+            seen_keys.add((p_kind, row["gate_id"], row["raw_km"]))
+
+    created: list[dict[str, Any]] = []
+    for p in generated["proposals"]:
+        p_kind = p["proposal_kind"]
+        if p_kind == "registry_change":
+            key: tuple[Any, ...] = (p_kind, p["registry_change_kind"], p["gate_id"], p["proposed_payload"].get("gate_type"))
+        else:
+            key = (p_kind, p["gate_id"], p["raw_km"])
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+
+        cur = conn.execute(
+            """
+            INSERT INTO proposal (
+                line_message_id, proposal_kind, registry_change_kind,
+                gate_id, fault_id, raw_km, km_match_status, km_diff_meters,
+                proposed_payload_json, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+            """,
+            (
+                line_message_id,
+                p_kind,
+                p.get("registry_change_kind"),
+                p.get("gate_id"),
+                p.get("fault_id"),
+                p.get("raw_km"),
+                p.get("km_match_status"),
+                p.get("km_diff_meters"),
+                json.dumps(p["proposed_payload"], ensure_ascii=False),
+            ),
+        )
+        created.append(dict(conn.execute("SELECT * FROM proposal WHERE id = ?", (cur.lastrowid,)).fetchone()))
+
+    return {
+        "report_date": generated["report_date"],
+        "items_count": generated["items_count"],
+        "created_proposals": created,
+    }
+
+
 def build_bootstrap_payload(conn: sqlite3.Connection) -> dict[str, Any]:
     units = rows_to_dicts(conn.execute("SELECT * FROM unit_ton ORDER BY id").fetchall())
     gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE is_active = 1 ORDER BY seq, id").fetchall())
@@ -430,6 +496,10 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 self._handle_daily_confirmation(data)
                 return
 
+            if path == "/api/line-reports":
+                self._handle_ingest_line_report(data)
+                return
+
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "ไม่พบเส้นทางที่ร้องขอ"})
 
         def _handle_create_fault(self, data: dict[str, Any]) -> None:
@@ -655,8 +725,16 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
 
                     payload = json.loads(prop["proposed_payload_json"])
                     pkind = prop["proposal_kind"]
-                    msg_row = conn.execute("SELECT received_at FROM line_message WHERE id = ?", (prop["line_message_id"],)).fetchone()
+                    msg_row = conn.execute(
+                        "SELECT received_at, message_kind, raw_text FROM line_message WHERE id = ?",
+                        (prop["line_message_id"],),
+                    ).fetchone()
                     source_date = msg_row["received_at"][:10] if msg_row else ts[:10]
+                    confirm_date = source_date
+                    if msg_row and msg_row["message_kind"] == "daily_report":
+                        m_rd = re.search(r"ประจำวันที่\s*(\d{1,2}\s*[^\d\s]+\s*\d{2,4})", plr.to_arabic(msg_row["raw_text"]))
+                        if m_rd:
+                            confirm_date = parse_date_to_iso(m_rd.group(1)) or source_date
 
                     if pkind == "registry_change":
                         rkind = prop["registry_change_kind"]
@@ -738,56 +816,88 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                         if not target_gate_id:
                             self.send_json(HTTPStatus.BAD_REQUEST, {"error": "ต้องระบุ gate_id ที่คนแขวงเลือกก่อนยืนยัน"})
                             return
+                        merged = {**payload, **edits}
+                        is_closed_today = bool(merged.get("is_closed_today"))
                         existing = conn.execute("SELECT id FROM fault WHERE gate_id = ? AND cancel_telegram IS NULL", (target_gate_id,)).fetchone()
-                        if existing:
+                        if existing and not is_closed_today:
                             self.send_json(HTTPStatus.CONFLICT, {"error": "เครื่องกั้นนี้มีเหตุขัดข้องเปิดค้างอยู่แล้ว"})
                             return
-                        merged = {**payload, **edits}
                         rep_iso = parse_date_to_iso(merged.get("reported_at")) or merged.get("reported_at") or source_date
-                        cur_f = conn.execute(
-                            """
-                            INSERT INTO fault (
-                                gate_id, report_telegram, reported_at, symptom, cause,
-                                usability, watchkeeper_status, repair_status,
-                                source_channel, source_proposal_id, created_by, created_at, updated_by, updated_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'line', ?, ?, ?, ?, ?)
-                            """,
-                            (
-                                target_gate_id,
-                                merged.get("report_telegram") or "—",
-                                rep_iso,
-                                merged.get("symptom") or "ยังไม่ระบุ",
-                                merged.get("cause") or "ไม่ทราบสาเหตุ",
-                                merged.get("usability") or "ใช้ไม่ได้",
-                                merged.get("watchkeeper_status") or "ยังไม่ระบุ",
-                                merged.get("repair_status") or "รอดำเนินการ",
-                                proposal_id,
-                                actor,
-                                ts,
-                                actor,
-                                ts,
-                            ),
-                        )
-                        conn.execute(
-                            """
-                            INSERT INTO fault_progress (
-                                fault_id, repair_status, usability, watchkeeper_status,
-                                related_telegram, note, source_channel, source_proposal_id, recorded_by, recorded_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, 'line', ?, ?, ?)
-                            """,
-                            (
-                                cur_f.lastrowid,
-                                merged.get("repair_status") or "รอดำเนินการ",
-                                merged.get("usability") or "ใช้ไม่ได้",
-                                merged.get("watchkeeper_status") or "ยังไม่ระบุ",
-                                merged.get("report_telegram"),
-                                merged.get("note") or "ยืนยันจากข้อเสนอ LINE",
-                                proposal_id,
-                                actor,
-                                ts,
-                            ),
-                        )
-                        conn.execute("UPDATE gate SET gate_status = 'ชำรุด', updated_at = ? WHERE id = ?", (ts, target_gate_id))
+                        if is_closed_today:
+                            cancel_tel = merged.get("cancel_telegram") or merged.get("report_telegram") or "แก้ไขแล้วในวันเดียว"
+                            cur_f = conn.execute(
+                                """
+                                INSERT INTO fault (
+                                    gate_id, report_telegram, reported_at, symptom, cause,
+                                    usability, watchkeeper_status, repair_status,
+                                    cancel_telegram, cancelled_at, repair_detail, spare_parts,
+                                    source_channel, source_proposal_id, created_by, created_at, updated_by, updated_at
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'แก้ไขแล้ว', ?, ?, ?, ?, 'line', ?, ?, ?, ?, ?)
+                                """,
+                                (
+                                    target_gate_id,
+                                    merged.get("report_telegram") or "—",
+                                    rep_iso,
+                                    merged.get("symptom") or "ยังไม่ระบุ",
+                                    merged.get("cause") or "ไม่ทราบสาเหตุ",
+                                    merged.get("usability") or "ใช้ไม่ได้",
+                                    merged.get("watchkeeper_status") or "ไม่ต้องจัด",
+                                    cancel_tel,
+                                    rep_iso,
+                                    merged.get("repair_detail") or merged.get("note") or "แก้ไขแล้วภายในวัน",
+                                    merged.get("spare_parts") or "ไม่มีข้อมูล",
+                                    proposal_id,
+                                    actor,
+                                    ts,
+                                    actor,
+                                    ts,
+                                ),
+                            )
+                        else:
+                            cur_f = conn.execute(
+                                """
+                                INSERT INTO fault (
+                                    gate_id, report_telegram, reported_at, symptom, cause,
+                                    usability, watchkeeper_status, repair_status,
+                                    source_channel, source_proposal_id, created_by, created_at, updated_by, updated_at
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'line', ?, ?, ?, ?, ?)
+                                """,
+                                (
+                                    target_gate_id,
+                                    merged.get("report_telegram") or "—",
+                                    rep_iso,
+                                    merged.get("symptom") or "ยังไม่ระบุ",
+                                    merged.get("cause") or "ไม่ทราบสาเหตุ",
+                                    merged.get("usability") or "ใช้ไม่ได้",
+                                    merged.get("watchkeeper_status") or "ยังไม่ระบุ",
+                                    merged.get("repair_status") or "รอดำเนินการ",
+                                    proposal_id,
+                                    actor,
+                                    ts,
+                                    actor,
+                                    ts,
+                                ),
+                            )
+                            conn.execute(
+                                """
+                                INSERT INTO fault_progress (
+                                    fault_id, repair_status, usability, watchkeeper_status,
+                                    related_telegram, note, source_channel, source_proposal_id, recorded_by, recorded_at
+                                ) VALUES (?, ?, ?, ?, ?, ?, 'line', ?, ?, ?)
+                                """,
+                                (
+                                    cur_f.lastrowid,
+                                    merged.get("repair_status") or "รอดำเนินการ",
+                                    merged.get("usability") or "ใช้ไม่ได้",
+                                    merged.get("watchkeeper_status") or "ยังไม่ระบุ",
+                                    merged.get("report_telegram"),
+                                    merged.get("note") or "ยืนยันจากข้อเสนอ LINE",
+                                    proposal_id,
+                                    actor,
+                                    ts,
+                                ),
+                            )
+                            conn.execute("UPDATE gate SET gate_status = 'ชำรุด', updated_at = ? WHERE id = ?", (ts, target_gate_id))
 
                     elif pkind == "fault_progress":
                         fid = edits.get("fault_id") or prop["fault_id"]
@@ -820,11 +930,62 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                         "UPDATE proposal SET status = 'confirmed', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ?",
                         (actor, ts, review_note, proposal_id),
                     )
+                    if msg_row and msg_row["message_kind"] == "daily_report":
+                        conn.execute(
+                            """
+                            INSERT INTO daily_confirmation (khaeng, confirm_date, method, line_message_id, confirmed_by, confirmed_at)
+                            VALUES ('ขอนแก่น', ?, 'line_import', ?, ?, ?)
+                            ON CONFLICT(khaeng, confirm_date) DO UPDATE SET
+                                method = excluded.method,
+                                line_message_id = excluded.line_message_id,
+                                confirmed_by = excluded.confirmed_by,
+                                confirmed_at = excluded.confirmed_at
+                            """,
+                            (confirm_date, prop["line_message_id"], actor, ts),
+                        )
                     ctx.commit_and_export(conn)
                     updated = dict(conn.execute("SELECT * FROM proposal WHERE id = ?", (proposal_id,)).fetchone())
                 finally:
                     conn.close()
             self.send_json(HTTPStatus.OK, {"proposal": updated})
+
+        def _handle_ingest_line_report(self, data: dict[str, Any]) -> None:
+            raw_text = str(data.get("raw_text") or "").strip()
+            if not raw_text:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "กรุณาวางข้อความรายงานประจำวัน"})
+                return
+            sender = str(data.get("sender_display_name") or "วางข้อความในเว็บ").strip()
+            ts = now_iso()
+
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    cur_msg = conn.execute(
+                        """
+                        INSERT INTO line_message (
+                            webhook_event_id, line_message_id, group_id,
+                            sender_user_id, sender_display_name, message_kind,
+                            raw_text, received_at, is_edited, is_unsent, raw_webhook_json
+                        ) VALUES (NULL, NULL, NULL, NULL, ?, 'daily_report', ?, ?, 0, 0, NULL)
+                        """,
+                        (sender, raw_text, ts),
+                    )
+                    msg_id = cur_msg.lastrowid
+                    ingest_res = ingest_daily_report_into_db(conn, msg_id, raw_text)
+                    ctx.commit_and_export(conn)
+                    msg_row = dict(conn.execute("SELECT * FROM line_message WHERE id = ?", (msg_id,)).fetchone())
+                finally:
+                    conn.close()
+
+            self.send_json(
+                HTTPStatus.CREATED,
+                {
+                    "line_message": msg_row,
+                    "report_date": ingest_res["report_date"],
+                    "items_count": ingest_res["items_count"],
+                    "proposals": ingest_res["created_proposals"],
+                },
+            )
 
         def _handle_daily_confirmation(self, data: dict[str, Any]) -> None:
             khaeng = str(data.get("khaeng") or "ขอนแก่น").strip()
@@ -906,7 +1067,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                                 continue
                             if ev_id and conn.execute("SELECT 1 FROM line_message WHERE webhook_event_id = ?", (ev_id,)).fetchone():
                                 continue
-                            conn.execute(
+                            cur_msg = conn.execute(
                                 """
                                 INSERT INTO line_message (
                                     webhook_event_id, line_message_id, group_id,
@@ -925,6 +1086,8 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                                     json.dumps(ev, ensure_ascii=False),
                                 ),
                             )
+                            if kind == "daily_report":
+                                ingest_daily_report_into_db(conn, cur_msg.lastrowid, text)
                             stored += 1
 
                         elif ev_type == "unsend":

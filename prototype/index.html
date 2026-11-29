@@ -189,9 +189,15 @@
     lineParsed: null,
     lineDiffs: null,
     lineImported: false,
+    lineFlash: '',
+    lineErr: '',
     noNewConfirmed: false,
     latestConfirmation: null,
     selectedCandidates: {},
+    propEdits: {},
+    propGate: {},
+    propChoice: {},
+    propEditOpen: {},
     closedTodayList: [],
     // Gate state
     selectedGateKm: '537+279.35',
@@ -403,7 +409,12 @@
       state.apiReady = true;
       state.apiError = '';
     } catch (err) {
+      // ไม่มีเซิร์ฟเวอร์ (เช่น เปิดจากเว็บที่ดีพลอยแค่หน้าเว็บ) → ใช้ข้อมูลตัวอย่างใน data.js แทน
       state.apiError = err.message || 'เชื่อมต่อฐานข้อมูลไม่ได้';
+      state.apiMode = false;
+      document.body.insertAdjacentHTML('afterbegin',
+        '<div role="status" style="background:#FFFAEB;border-bottom:1px solid #F5D9A8;color:#7A2E0E;padding:8px 16px;font-size:14px">' +
+        'โหมดสาธิต: ไม่ได้ต่อฐานข้อมูล ใช้ข้อมูลตัวอย่าง และสิ่งที่กรอกจะหายเมื่อรีเฟรชหน้า</div>');
     }
   }
 
@@ -1253,12 +1264,144 @@
               </div>
             </div>
             <div>
-              ${!state.lineDiffs ? `
+              ${state.apiMode ? (() => {
+                const pendingProps = state.proposals.filter(p => p.status === 'pending');
+                const reviewedProps = state.proposals.filter(p => p.status !== 'pending');
+                const matchedFaultProps = pendingProps.filter(p => p.gate_id && (p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress'));
+                const orderedProps = [...pendingProps, ...reviewedProps];
+                return `
+                  ${state.lineFlash ? `<div class="banner banner-green" style="margin-bottom:8px"><div>${escapeHtml(state.lineFlash)}</div></div>` : ''}
+                  ${state.lineErr ? `<div class="banner banner-red" style="margin-bottom:8px"><div>${escapeHtml(state.lineErr)}</div></div>` : ''}
+                  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+                    <div style="font-size:13px;font-weight:700">ข้อเสนอในฐานข้อมูล: รอยืนยัน ${pendingProps.length} · ดำเนินการแล้ว ${reviewedProps.length}</div>
+                    ${(isKhaengRole && matchedFaultProps.length) ? `<button type="button" class="btn btn-green btn-sm" id="btnPropConfirmAllMatched">ยืนยันเหตุขัดข้อง/ความคืบหน้าที่จับคู่ได้ทั้งหมด (${matchedFaultProps.length})</button>` : ''}
+                  </div>
+                  ${!orderedProps.length ? `
+                    <div style="border:1px dashed #98A2B3;border-radius:10px;padding:24px;min-height:200px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted)">
+                      ยังไม่มีข้อเสนอจากรายงานประจำวัน — กด "อ่านข้อความและสร้างข้อเสนอ" เพื่อสกัด กม./อาการ/สาเหตุ/โทรเลข และจับคู่กับทะเบียน 180 เครื่องของ สสญ.ขอ. (เกณฑ์ ≤ 50 ม.)
+                    </div>
+                  ` : `
+                    <div style="overflow-x:auto">
+                      <table>
+                        <thead><tr><th>ข้อเสนอ</th><th>กม.</th><th>รายละเอียดที่สกัดได้</th><th>สถานะ</th><th>การยืนยัน</th></tr></thead>
+                        <tbody>
+                          ${orderedProps.map(p => {
+                            let payload = {};
+                            try { payload = JSON.parse(p.proposed_payload_json || '{}'); } catch (_) {}
+                            const ed = state.propEdits[p.id] || {};
+                            let kindBadge = '<span class="pill pill-gray">ข้อเสนอ</span>';
+                            if (p.proposal_kind === 'open_fault' && !p.gate_id) kindBadge = '<span class="pill pill-amber">กม. ไม่ตรงทะเบียน</span>';
+                            else if (p.proposal_kind === 'open_fault' && payload.is_closed_today) kindBadge = '<span class="pill pill-green">แก้ไขแล้ววันนี้ (บันทึกประวัติ)</span>';
+                            else if (p.proposal_kind === 'open_fault') kindBadge = '<span class="pill pill-red">เสนอเปิดเหตุใหม่</span>';
+                            else if (p.proposal_kind === 'fault_progress') kindBadge = '<span class="pill pill-gray">ความคืบหน้าเหตุเดิม</span>';
+                            else if (p.proposal_kind === 'registry_change') kindBadge = '<span class="pill pill-amber">ข้อเสนอปรับทะเบียน</span>';
+
+                            const kmLabel = payload.km || p.raw_km || (payload.gate_type ? 'ชนิด ' + payload.gate_type : '—');
+                            const kmDiffHtml = (p.km_diff_meters != null && p.km_diff_meters > 0)
+                              ? `<div style="font-size:11px;color:var(--muted)">ห่างทะเบียน ${p.km_diff_meters} ม.</div>`
+                              : '';
+
+                            let detailHtml = '—';
+                            if (p.proposal_kind === 'open_fault') {
+                              const symV = ed.symptom ?? payload.symptom ?? 'ยังไม่ระบุ';
+                              const causeV = ed.cause ?? payload.cause ?? 'ไม่ทราบสาเหตุ';
+                              const telV = ed.report_telegram ?? payload.report_telegram ?? '—';
+                              const dtV = payload.reported_at || '—';
+                              const workV = ed.repair_status ?? payload.repair_status ?? 'รอดำเนินการ';
+                              detailHtml = `${escapeHtml(symV)} · ${escapeHtml(causeV)} · โทรเลข ${escapeHtml(telV)} (${escapeHtml(dtV)}) · ${escapeHtml(workV)}`;
+                            } else if (p.proposal_kind === 'fault_progress') {
+                              const sumV = payload.diff_summary || payload.note || 'อัปเดตความคืบหน้า';
+                              const workV = ed.repair_status ?? payload.repair_status ?? '—';
+                              detailHtml = `${escapeHtml(sumV)} · ${escapeHtml(workV)}`;
+                            } else if (p.proposal_kind === 'registry_change') {
+                              detailHtml = escapeHtml(payload.reason || '—');
+                            }
+
+                            const gateSelectHtml = (p.status === 'pending' && isKhaengRole && !p.gate_id && Array.isArray(payload.candidates) && payload.candidates.length)
+                              ? `<select class="sel-prop-gate" data-id="${p.id}" style="margin-top:4px;min-height:30px;font-size:12px">
+                                  <option value="">-- เลือกเครื่องกั้นจากทะเบียน --</option>
+                                  ${payload.candidates.map(c => `<option value="${c.gate_id || ''}" ${String(state.propGate[p.id] || '') === String(c.gate_id || '') ? 'selected' : ''}>${escapeHtml(c.km)} (${escapeHtml(c.between)} · ห่าง ${c.diff_m} ม.${c.transposed_hint ? ' · อาจสลับหลัก' : ''})</option>`).join('')}
+                                </select>`
+                              : '';
+
+                            const statusChoiceHtml = (p.status === 'pending' && isKhaengRole && p.registry_change_kind === 'status_change')
+                              ? `<select class="sel-prop-choice" data-id="${p.id}" style="margin-top:4px;min-height:30px;font-size:12px">
+                                  <option value="retire" ${(state.propChoice[p.id] || 'retire') === 'retire' ? 'selected' : ''}>(ข) เลิกใช้ถาวร (ปรับทะเบียนเป็นไม่ได้ใช้งาน)</option>
+                                  <option value="open_fault" ${state.propChoice[p.id] === 'open_fault' ? 'selected' : ''}>(ก) เปิดเหตุค้างรอจัดซื้อจัดจ้างทดแทน</option>
+                                </select>`
+                              : '';
+
+                            const isEditableKind = p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress';
+                            let editBoxHtml = '';
+                            if (p.status === 'pending' && isKhaengRole && isEditableKind && state.propEditOpen[p.id]) {
+                              const workCur = ed.repair_status ?? payload.repair_status ?? 'รอดำเนินการ';
+                              const noteCur = ed.note ?? payload.note ?? '';
+                              const telField = p.proposal_kind === 'fault_progress' ? 'related_telegram' : 'report_telegram';
+                              const telCur = ed[telField] ?? payload[telField] ?? '';
+                              const causeCur = ed.cause ?? payload.cause ?? 'ไม่ทราบสาเหตุ';
+                              const symCur = ed.symptom ?? payload.symptom ?? '';
+                              editBoxHtml = `
+                                <div style="margin-top:6px;padding:8px;border:1px solid var(--border);border-radius:6px;background:#F9FAFB;display:grid;gap:6px">
+                                  ${p.proposal_kind === 'open_fault' ? `
+                                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+                                      <input type="text" class="inp-prop-edit" data-id="${p.id}" data-field="symptom" value="${escapeHtml(symCur)}" placeholder="อาการ" style="min-height:30px;font-size:12px">
+                                      <select class="inp-prop-edit" data-id="${p.id}" data-field="cause" style="min-height:30px;font-size:12px">
+                                        ${CAUSE_OPTIONS.map(c => `<option value="${escapeHtml(c)}" ${causeCur === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                                      </select>
+                                    </div>
+                                  ` : ''}
+                                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+                                    <select class="inp-prop-edit" data-id="${p.id}" data-field="repair_status" style="min-height:30px;font-size:12px">
+                                      ${['รอดำเนินการ', 'กำลังดำเนินการ', 'รออะไหล่', 'แก้ไขแล้ว'].map(w => `<option value="${escapeHtml(w)}" ${workCur === w ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}
+                                    </select>
+                                    <input type="text" class="inp-prop-edit" data-id="${p.id}" data-field="${telField}" value="${escapeHtml(telCur)}" placeholder="โทรเลขแจ้งขัดข้อง / เกี่ยวข้อง" style="min-height:30px;font-size:12px">
+                                  </div>
+                                  <input type="text" class="inp-prop-edit" data-id="${p.id}" data-field="note" value="${escapeHtml(noteCur)}" placeholder="หมายเหตุเพิ่มเติม" style="min-height:30px;font-size:12px">
+                                </div>`;
+                            }
+
+                            let statusBadge = '<span class="pill pill-amber">รอยืนยัน</span>';
+                            if (p.status === 'confirmed') statusBadge = '<span class="pill pill-green">ยืนยันแล้ว</span>';
+                            else if (p.status === 'dismissed') statusBadge = '<span class="pill pill-gray">ปัดตก</span>';
+                            else if (p.status === 'withdrawn') statusBadge = '<span class="pill pill-gray">ถอนแล้ว</span>';
+
+                            let actionHtml = `<span style="font-size:11px;color:var(--muted)">${escapeHtml(p.reviewed_by || '—')}</span>`;
+                            if (p.status === 'pending') {
+                              actionHtml = isKhaengRole
+                                ? `<div style="display:flex;flex-wrap:wrap;gap:4px">
+                                    <button type="button" class="btn btn-green btn-sm btn-prop-confirm" data-id="${p.id}">ยืนยัน</button>
+                                    ${isEditableKind ? `<button type="button" class="btn btn-outline btn-sm btn-prop-edit" data-id="${p.id}">${state.propEditOpen[p.id] ? 'ซ่อนแก้ไข' : 'แก้ไข'}</button>` : ''}
+                                    <button type="button" class="btn btn-outline btn-sm btn-prop-dismiss" data-id="${p.id}">ปัดตก</button>
+                                  </div>`
+                                : '<span class="muted-empty">ดูอย่างเดียว</span>';
+                            }
+
+                            return `<tr>
+                              <td>${kindBadge}</td>
+                              <td><strong>${escapeHtml(kmLabel)}</strong>${kmDiffHtml}</td>
+                              <td style="font-size:12px">${detailHtml}${gateSelectHtml}${statusChoiceHtml}${editBoxHtml}</td>
+                              <td>${statusBadge}</td>
+                              <td>${actionHtml}</td>
+                            </tr>`;
+                          }).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  `}
+                  <div style="margin-top:10px">
+                    ${state.lineImported
+                      ? `<div class="banner banner-green"><strong>ยืนยันข้อมูลประจำวันแล้ว (${escapeHtml(state.latestConfirmation && state.latestConfirmation.confirm_date || '')}) · บันทึกแหล่งที่มา LINE โดย ${escapeHtml(state.latestConfirmation && state.latestConfirmation.confirmed_by || 'STLx07')}</strong></div>`
+                      : (isKhaengRole
+                          ? `<div style="font-size:12px;color:var(--muted)">เมื่อกด "ยืนยัน" ข้อเสนอจากรายงานประจำวัน ระบบจะบันทึกการยืนยันข้อมูลประจำวันให้อัตโนมัติ</div>`
+                          : `<div class="banner banner-blue"><strong>สิทธิ์ฝ่าย สส.:</strong> ดูข้อเสนอได้อย่างเดียว</div>`)}
+                  </div>
+                `;
+              })() : (!state.lineDiffs ? `
                 <div style="border:1px dashed #98A2B3;border-radius:10px;padding:24px;min-height:240px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted)">
                   กด "อ่านข้อความและเทียบกับเว็บ" เพื่อสกัด กม./อาการ/สาเหตุ/โทรเลข และจับคู่กับทะเบียน 180 เครื่องของ สสญ.ขอ. (เกณฑ์ ≤ 50 ม.)
                 </div>
               ` : `
-                <div style="font-size:13px;font-weight:700;margin-bottom:8px">ผลการอ่านวันที่ ${escapeHtml(state.lineParsed.reportDate || '—')} · พบ ${state.lineParsed.items.length} เครื่อง</div>
+                <div style="font-size:13px;font-weight:700;margin-bottom:8px">สรุปการอ่านวันที่ ${escapeHtml(state.lineParsed.reportDate || '—')} · พบ ${state.lineParsed.items.length} เครื่อง</div>
                 <div style="overflow-x:auto">
                   <table>
                     <thead><tr><th>กม.</th><th>อ่านได้จาก LINE</th><th>เทียบกับเว็บ</th><th>ระบบจะทำ / ตัวเลือก</th></tr></thead>
@@ -1287,9 +1430,9 @@
                     ? `<div class="banner banner-green"><strong>นำเข้าแล้ว · บันทึกแหล่งที่มา LINE โดย STLx07</strong></div>`
                     : (isKhaengRole
                         ? `<button type="button" class="btn btn-green" id="btnConfirmImport">ยืนยันนำเข้าข้อมูลเข้าเว็บ</button>`
-                        : `<div class="banner banner-blue"><strong>สิทธิ์ฝ่าย สส.:</strong> ดูผลเทียบได้อย่างเดียว</div>`)}
+                        : `<div class="banner banner-blue"><strong>สิทธิ์ฝ่าย สส.:</strong> ดูข้อมูลเทียบได้อย่างเดียว</div>`)}
                 </div>
-              `}
+              `)}
             </div>
           </div>
           <div id="kmTestBox" style="margin-top:12px"></div>
@@ -1668,9 +1811,13 @@
         }
         state.closedTodayList = [];
         state.selectedCandidates = {};
+        state.propEdits = {};
+        state.propGate = {};
+        state.propChoice = {};
+        state.propEditOpen = {};
         state.lineParsed = null;
         state.lineDiffs = null;
-        state.repFlash = state.repErr = state.closeFlash = state.closeErr = '';
+        state.lineFlash = state.lineErr = state.repFlash = state.repErr = state.closeFlash = state.closeErr = '';
         state.closeSelId = state.incidents.length ? state.incidents[0].id : -1;
         render();
       };
@@ -1775,31 +1922,128 @@
       const ta = document.getElementById('lineTextarea');
       if (ta) ta.oninput = e => { state.lineText = e.target.value; };
       const btnParse = document.getElementById('btnParseLine');
-      if (btnParse) btnParse.onclick = () => { runLineComparison(); render(); };
-      const btnResetSample = document.getElementById('btnResetLineSample');
-      if (btnResetSample) btnResetSample.onclick = () => { state.lineText = DATA.lineSample; state.lineParsed = null; state.lineDiffs = null; state.lineImported = false; render(); };
-      const btnImp = document.getElementById('btnConfirmImport');
-      if (btnImp) {
-        btnImp.onclick = async () => {
-          applyLineImport();
+      if (btnParse) {
+        btnParse.onclick = async () => {
           if (state.apiMode) {
+            state.lineErr = '';
+            state.lineFlash = '';
             try {
-              await apiRequest('POST', '/api/daily-confirmations', {
-                khaeng: state.activeKhaeng,
-                confirm_date: '2026-11-09',
-                method: 'line_import',
-                confirmed_by: 'STLx07 (สสญ.ขอ.)'
+              const res = await apiRequest('POST', '/api/line-reports', {
+                raw_text: state.lineText,
+                sender_display_name: 'STLx07 (วางในเว็บ)'
               });
               await loadFromApi();
+              const cnt = Array.isArray(res.created_proposals) ? res.created_proposals.length : 0;
+              state.lineFlash = `อ่านข้อความรายงานประจำวัน${res.report_date ? ' (' + res.report_date + ')' : ''} และสร้างข้อเสนอใหม่ ${cnt} ข้อเสนอลงฐานข้อมูลแล้ว กรุณาตรวจและกดยืนยันทีละข้อเสนอ`;
             } catch (err) {
-              alert('บันทึกการยืนยันไม่สำเร็จ: ' + err.message);
-              return;
+              state.lineErr = err.message || 'ไม่สามารถอ่านรายงานประจำวันได้';
             }
+            render();
+            return;
           }
+          runLineComparison();
+          render();
+        };
+      }
+      const btnResetSample = document.getElementById('btnResetLineSample');
+      if (btnResetSample) btnResetSample.onclick = () => {
+        state.lineText = DATA.lineSample;
+        state.lineParsed = null;
+        state.lineDiffs = null;
+        state.lineFlash = '';
+        state.lineErr = '';
+        if (!state.apiMode) state.lineImported = false;
+        render();
+      };
+      const btnImp = document.getElementById('btnConfirmImport');
+      if (btnImp) {
+        btnImp.onclick = () => {
+          applyLineImport();
           render();
         };
       }
       document.querySelectorAll('.sel-cand').forEach(s => s.onchange = () => { state.selectedCandidates[s.dataset.key] = s.value; });
+      document.querySelectorAll('.sel-prop-gate').forEach(s => s.onchange = () => { state.propGate[s.dataset.id] = s.value; });
+      document.querySelectorAll('.sel-prop-choice').forEach(s => s.onchange = () => { state.propChoice[s.dataset.id] = s.value; });
+      document.querySelectorAll('.btn-prop-edit').forEach(b => b.onclick = () => {
+        state.propEditOpen[b.dataset.id] = !state.propEditOpen[b.dataset.id];
+        render();
+      });
+      document.querySelectorAll('.inp-prop-edit').forEach(el => {
+        const syncEdit = () => {
+          state.propEdits[el.dataset.id] = state.propEdits[el.dataset.id] || {};
+          state.propEdits[el.dataset.id][el.dataset.field] = el.value;
+        };
+        el.oninput = syncEdit;
+        el.onchange = syncEdit;
+      });
+      document.querySelectorAll('.btn-prop-confirm').forEach(b => {
+        b.onclick = async () => {
+          const p = state.proposals.find(x => String(x.id) === String(b.dataset.id));
+          if (!p) return;
+          const edits = Object.assign({}, state.propEdits[p.id] || {});
+          if (!p.gate_id && state.propGate[p.id]) {
+            edits.gate_id = Number(state.propGate[p.id]);
+          }
+          const body = { action: 'confirm', reviewed_by: 'STLx07 (สสญ.ขอ.)' };
+          if (Object.keys(edits).length) body.edits = edits;
+          if (p.registry_change_kind === 'status_change') {
+            body.choice = state.propChoice[p.id] || 'retire';
+          }
+          state.lineErr = '';
+          try {
+            await apiRequest('POST', `/api/proposals/${p.id}/review`, body);
+            await loadFromApi();
+            state.propEditOpen[p.id] = false;
+            delete state.propEdits[p.id];
+            state.lineFlash = `ยืนยันข้อเสนอ #${p.id} เรียบร้อยแล้ว`;
+          } catch (err) {
+            state.lineErr = err.message || 'ไม่สามารถยืนยันข้อเสนอได้';
+          }
+          render();
+        };
+      });
+      document.querySelectorAll('.btn-prop-dismiss').forEach(b => {
+        b.onclick = async () => {
+          state.lineErr = '';
+          try {
+            await apiRequest('POST', `/api/proposals/${b.dataset.id}/review`, {
+              action: 'dismiss',
+              reviewed_by: 'STLx07 (สสญ.ขอ.)'
+            });
+            await loadFromApi();
+            state.propEditOpen[b.dataset.id] = false;
+            state.lineFlash = `ปัดตกข้อเสนอ #${b.dataset.id} แล้ว`;
+          } catch (err) {
+            state.lineErr = err.message || 'ไม่สามารถปัดตกข้อเสนอได้';
+          }
+          render();
+        };
+      });
+      const btnConfirmAllMatched = document.getElementById('btnPropConfirmAllMatched');
+      if (btnConfirmAllMatched) {
+        btnConfirmAllMatched.onclick = async () => {
+          const matched = state.proposals.filter(p => p.status === 'pending' && p.gate_id && (p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress'));
+          if (!matched.length) return;
+          state.lineErr = '';
+          let confirmedCount = 0;
+          try {
+            for (const p of matched) {
+              const edits = Object.assign({}, state.propEdits[p.id] || {});
+              const body = { action: 'confirm', reviewed_by: 'STLx07 (สสญ.ขอ.)' };
+              if (Object.keys(edits).length) body.edits = edits;
+              await apiRequest('POST', `/api/proposals/${p.id}/review`, body);
+              confirmedCount++;
+            }
+            await loadFromApi();
+            state.lineFlash = `ยืนยันข้อเสนอที่จับคู่ได้ทั้งหมด (${confirmedCount}) เรียบร้อยแล้ว`;
+          } catch (err) {
+            await loadFromApi().catch(() => {});
+            state.lineErr = `ยืนยันได้ ${confirmedCount} ข้อเสนอ ก่อนพบข้อผิดพลาด: ${err.message || err}`;
+          }
+          render();
+        };
+      }
 
       const btn5 = document.getElementById('btnRun5KmTests');
       if (btn5) btn5.onclick = () => {
@@ -1810,8 +2054,8 @@
         }).join('');
         document.getElementById('kmTestBox').innerHTML = `
           <div style="border:1px solid var(--border);border-radius:8px;padding:12px;background:#F9FAFB">
-            <strong style="font-size:13px">ผลทดสอบตัวจับคู่ กม. 5 เคสจริง (เกณฑ์ ≤ 50 ม.):</strong>
-            <table style="margin-top:6px"><thead><tr><th>ข้อความเข้า</th><th>ผลจับคู่</th><th>เครื่องกั้นในทะเบียน / ตัวเลือก</th><th>เหตุผล</th></tr></thead><tbody>${html}</tbody></table>
+            <strong style="font-size:13px">ตัวอย่างการจับคู่ กม. 5 เคสจริง (เกณฑ์ ≤ 50 ม.):</strong>
+            <table style="margin-top:6px"><thead><tr><th>ข้อความเข้า</th><th>สถานะจับคู่</th><th>เครื่องกั้นในทะเบียน / ตัวเลือก</th><th>คำอธิบาย</th></tr></thead><tbody>${html}</tbody></table>
           </div>`;
       };
     }

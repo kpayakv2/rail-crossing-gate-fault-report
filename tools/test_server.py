@@ -327,6 +327,88 @@ class TestServer(unittest.TestCase):
         # คืนค่าเริ่มต้นให้สะอาด
         self.request_json("POST", "/api/reset", {})
 
+    def test_07_ingest_daily_report_and_review_proposals_individually(self) -> None:
+        self.request_json("POST", "/api/reset", {})
+        line_9_nov = (ROOT / "data" / "source" / "รายงานประจำวัน-LINE-2569-11-09.txt").read_text(encoding="utf-8")
+        # เพิ่มเคส กม. ไม่ตรงทะเบียน (สทบ.468/11-22) เพื่อทดสอบให้คนเลือกเครื่องกั้นเอง
+        sample_text = line_9_nov.rstrip() + "\n    8) สทบ.468/11-22 คานไม่ลง โทรเลข พอ.07 ลว.9 พ.ย.69 รอดำเนินการ\n"
+
+        # 1. ส่งรายงานประจำวันเข้า POST /api/line-reports -> ต้องเก็บข้อความดิบและสร้างข้อเสนอโดยไม่แก้ fault/gate เอง
+        st, res = self.request_json("POST", "/api/line-reports", {"raw_text": sample_text, "sender_display_name": "กาน (วางเอง)"})
+        self.assertEqual(st, 201)
+        self.assertIn("line_message", res)
+        self.assertEqual(res["line_message"]["message_kind"], "daily_report")
+
+        _, boot_before = self.request_json("GET", "/api/bootstrap")
+        # เหตุค้างใน DB ต้องยังเท่าเดิม (6 เหตุเปิด + 3 เหตุปิด = 9) จนกว่าคนจะกดยืนยัน
+        self.assertEqual(len(boot_before["faults"]), 9)
+
+        pending = [p for p in boot_before["proposals"] if p["status"] == "pending"]
+        p_539 = next(p for p in pending if p["proposal_kind"] == "open_fault" and json.loads(p["proposed_payload_json"]).get("km") == "539+715.50")
+        p_241 = next(p for p in pending if p["proposal_kind"] == "open_fault" and json.loads(p["proposed_payload_json"]).get("km") == "241+515.15")
+        p_481 = next(p for p in pending if p["proposal_kind"] == "fault_progress" and json.loads(p["proposed_payload_json"]).get("km") == "481+724.00")
+        p_468 = next(p for p in pending if p["proposal_kind"] == "open_fault" and p["raw_km"] == "สทบ.468/11-22")
+        p_486 = next(p for p in pending if p["proposal_kind"] == "fault_progress" and json.loads(p["proposed_payload_json"]).get("km") == "486+254.50")
+
+        # 2. ยืนยันเปิดเหตุใหม่ 539+715.50 พร้อมแก้สถานะเป็น รออะไหล่ -> เปิดเหตุใน DB และนับเป็น ยืนยันข้อมูลประจำวัน
+        st_539, _ = self.request_json(
+            "POST",
+            f"/api/proposals/{p_539['id']}/review",
+            {"action": "confirm", "reviewed_by": "กาน", "edits": {"repair_status": "รออะไหล่"}},
+        )
+        self.assertEqual(st_539, 200)
+
+        # 3. ยืนยันเคส 241+515 -> 241+515.15 (แก้ไขแล้ววันนี้) -> บันทึกเป็นประวัติเปิดและปิดในวันเดียว เครื่องยังเป็น ปกติ
+        st_241, _ = self.request_json("POST", f"/api/proposals/{p_241['id']}/review", {"action": "confirm", "reviewed_by": "กาน"})
+        self.assertEqual(st_241, 200)
+
+        # 4. ยืนยันความคืบหน้า 481+724.00 -> อัปเดตเหตุเดิมเป็น กำลังดำเนินการ (ไม่เปิดเหตุซ้อน)
+        st_481, _ = self.request_json("POST", f"/api/proposals/{p_481['id']}/review", {"action": "confirm", "reviewed_by": "กาน"})
+        self.assertEqual(st_481, 200)
+
+        # 5. ข้อเสนอที่ กม. ไม่ตรงทะเบียน (สทบ.468/11-22): ถ้าไม่เลือก gate_id ต้องได้ 400, พอเลือก 468+932.50 ต้องเปิดเหตุได้
+        st_bad468, _ = self.request_json("POST", f"/api/proposals/{p_468['id']}/review", {"action": "confirm", "reviewed_by": "กาน"})
+        self.assertEqual(st_bad468, 400)
+        gate_468 = next(g for g in boot_before["gates"] if g["km"] == "468+932.50")
+        st_ok468, _ = self.request_json(
+            "POST",
+            f"/api/proposals/{p_468['id']}/review",
+            {"action": "confirm", "reviewed_by": "กาน", "edits": {"gate_id": gate_468["id"]}},
+        )
+        self.assertEqual(st_ok468, 200)
+
+        # 6. ปัดตกข้อเสนอความคืบหน้า 486+254.50
+        st_dis, res_dis = self.request_json("POST", f"/api/proposals/{p_486['id']}/review", {"action": "dismiss", "reviewed_by": "กาน"})
+        self.assertEqual(st_dis, 200)
+        self.assertEqual(res_dis["proposal"]["status"], "dismissed")
+
+        # ตรวจผลรวมในฐานข้อมูลหลังยืนยันทีละรายการ
+        _, boot_after = self.request_json("GET", "/api/bootstrap")
+        open_kms = {
+            next(g["km"] for g in boot_after["gates"] if g["id"] == f["gate_id"])
+            for f in boot_after["faults"]
+            if f["cancel_telegram"] is None
+        }
+        self.assertEqual(len(open_kms), 8)  # เดิม 6 + 539+715.50 + 468+932.50
+        self.assertIn("539+715.50", open_kms)
+        self.assertIn("468+932.50", open_kms)
+
+        gate_241 = next(g for g in boot_after["gates"] if g["km"] == "241+515.15")
+        self.assertEqual(gate_241["gate_status"], "ปกติ")
+        f_241 = [f for f in boot_after["faults"] if f["gate_id"] == gate_241["id"]]
+        self.assertEqual(len(f_241), 1)
+        self.assertIsNotNone(f_241[0]["cancel_telegram"])
+
+        gate_481 = next(g for g in boot_after["gates"] if g["km"] == "481+724.00")
+        f_481 = next(f for f in boot_after["faults"] if f["gate_id"] == gate_481["id"] and f["cancel_telegram"] is None)
+        self.assertEqual(f_481["repair_status"], "กำลังดำเนินการ")
+
+        # ต้องบันทึกยืนยันข้อมูลประจำวัน (line_import) ให้อัตโนมัติ
+        self.assertTrue(any(c["method"] == "line_import" and c["confirm_date"] == "2026-11-09" for c in boot_after["daily_confirmations"]))
+
+        # คืนค่าเริ่มต้น
+        self.request_json("POST", "/api/reset", {})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
