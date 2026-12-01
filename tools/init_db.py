@@ -427,8 +427,9 @@ def init_database(
     root: pathlib.Path = ROOT,
     db_path: pathlib.Path | None = None,
     sql_path: pathlib.Path | None = None,
+    export_sql_file: bool = True,
 ) -> dict[str, Any]:
-    """สร้างฐานข้อมูล SQLite และไฟล์ data/khonkaen.sql จากไฟล์ Excel และรายงาน LINE 9 พ.ย. 2569"""
+    """สร้างฐานข้อมูล SQLite และ (ถ้าเปิด export_sql_file) ส่งออกไฟล์ SQL จากข้อมูลตั้งต้นของเดโม"""
     kk_xlsx = root / "data" / "source" / "ข้อมูลเครื่องกั้นถนน-สสญ.ขอ.xlsx"
     area_xlsx = root / "data" / "source" / "เขตพื้นที่รับผิดชอบ-สส.xlsx"
     line_txt_path = root / "data" / "source" / "รายงานประจำวัน-LINE-2569-11-09.txt"
@@ -436,7 +437,7 @@ def init_database(
 
     if db_path is None:
         db_path = root / "data" / "runtime" / "khonkaen.db"
-    if sql_path is None:
+    if export_sql_file and sql_path is None:
         sql_path = root / "data" / "khonkaen.sql"
 
     units_data = nr.build_all_units_and_tons(area_xlsx)
@@ -655,13 +656,14 @@ def init_database(
             )
 
         conn.commit()
-        export_sql(conn, sql_path)
+        if export_sql_file and sql_path is not None:
+            export_sql(conn, sql_path)
     finally:
         conn.close()
 
     return {
         "db_path": str(db_path),
-        "sql_path": str(sql_path),
+        "sql_path": str(sql_path) if (export_sql_file and sql_path is not None) else None,
         "unit_ton_rows": sum(len(u["tons"]) for u in units_data["units"]),
         "units_total_gates": units_data["grand_total"],
         "khonkaen_gates": reg["total"],
