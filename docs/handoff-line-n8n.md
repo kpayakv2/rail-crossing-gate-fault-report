@@ -66,3 +66,5 @@ flowchart LR
 - 29 พ.ย. ช่วงเย็นเคยเจอ `n8n.smilesboo.com` ตอบ `530` (Cloudflare ต่อไปหาเครื่องที่รัน n8n ไม่ได้) ตอนนี้กลับมาแล้ว แต่ยังไม่ทราบสาเหตุ ช่วงที่ n8n ล่ม LINE ส่งข้อความไม่ถึง และข้อความช่วงนั้นจะไม่ถูกเก็บ
 - `gate.smilesboo.com/webhook/line` ยังเปิดรับตรงอยู่ แต่มีการตรวจลายเซ็นกันไว้
 - ในตารางมี `groupId` / `userId` ของ LINE เก็บอยู่ใน n8n เท่านั้น อย่าคัดลอกมาลงรีโป
+- ทั้ง `LINE Gate Relay + Backup` (`JJrKCWOUipnwcFFj`) และ `LINE Gate Replay Failed` (`rGlr5fsgIxaiFepy`) ติดแท็ก `gate` แล้ว เก็บ JSON สำรองไว้ใน `n8n/workflows/` และมี Data Table `line_gate_images` (`Cvrt5t4fGEJXIBUe`) สำหรับเก็บรูปจาก LINE และลบเมื่อ unsend
+- กติกาการเข้าถึง n8n สำหรับเอเจนต์ AI อยู่ที่ `docs/adr/0001-n8n-agent-access-rules.md`

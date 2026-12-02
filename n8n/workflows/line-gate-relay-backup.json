@@ -1,0 +1,1868 @@
+{
+  "id": "JJrKCWOUipnwcFFj",
+  "name": "LINE Gate Relay + Backup",
+  "active": true,
+  "isArchived": false,
+  "versionId": "8726aefb-26a7-4e97-9edb-52315a1f4802",
+  "activeVersionId": "348a8674-5944-4c2d-b8ce-bbde446c7ef3",
+  "triggerCount": 1,
+  "createdAt": "2026-11-29T07:39:13.260Z",
+  "updatedAt": "2026-12-02T03:01:28.947Z",
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "connections": {
+    "LINE Webhook": {
+      "main": [
+        [
+          {
+            "node": "Capture Raw Body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capture Raw Body": {
+      "main": [
+        [
+          {
+            "node": "Store Raw Inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Raw Inbox": {
+      "main": [
+        [
+          {
+            "node": "Forward to Gate Server",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Extract Image & Unsend Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forward to Gate Server": {
+      "main": [
+        [
+          {
+            "node": "Update Forward Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Image & Unsend Events": {
+      "main": [
+        [
+          {
+            "node": "Is Image Fetch?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Image Fetch?": {
+      "main": [
+        [
+          {
+            "node": "Is LINE Provider?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Delete Unsent Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is LINE Provider?": {
+      "main": [
+        [
+          {
+            "node": "Fetch LINE Image",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Store External Image Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch LINE Image": {
+      "main": [
+        [
+          {
+            "node": "Encode Image for Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encode Image for Storage": {
+      "main": [
+        [
+          {
+            "node": "Store LINE Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "line-gate",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "73b87270-ac51-4d06-8e76-b879d08caa04",
+      "name": "LINE Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        64,
+        208
+      ],
+      "webhookId": "f1860bff-b57e-4fe7-ac46-57b9e1a04213"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst out = [];\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  let raw = '';\n  if (item.binary && item.binary.data) {\n    const buf = await this.helpers.getBinaryDataBuffer(i, 'data');\n    raw = buf.toString('utf8');\n  } else {\n    raw = JSON.stringify(item.json.body || {});\n  }\n  const headers = item.json.headers || {};\n  let count = 0;\n  try { count = (JSON.parse(raw).events || []).length; } catch (e) { count = -1; }\n  out.push({ json: { received_at: new Date().toISOString(), signature: String(headers['x-line-signature'] || ''), raw_body: raw, event_count: count } });\n}\nreturn out;"
+      },
+      "id": "f6c980ec-950b-438b-871d-ce9c7d059efe",
+      "name": "Capture Raw Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        304,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "sm1BzW4QyZdQabCH",
+          "cachedResultName": "line_gate_inbox"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "received_at": "={{ $json.received_at }}",
+            "signature": "={{ $json.signature }}",
+            "raw_body": "={{ $json.raw_body }}",
+            "event_count": "={{ $json.event_count }}",
+            "forward_status": "pending"
+          },
+          "schema": [
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "signature",
+              "displayName": "signature",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "raw_body",
+              "displayName": "raw_body",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event_count",
+              "displayName": "event_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "forward_status",
+              "displayName": "forward_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9ca1cb81-e38f-4e68-9545-260e99a6a22b",
+      "name": "Store Raw Inbox",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        464,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gate.smilesboo.com/webhook/line",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Line-Signature",
+              "value": "={{ $('Capture Raw Body').item.json.signature }}"
+            },
+            {
+              "name": "User-Agent",
+              "value": "LineBotWebhook/2.0"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $('Capture Raw Body').item.json.raw_body }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "47427a7d-1cdd-4673-95b5-7c883888e0c5",
+      "name": "Forward to Gate Server",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        896,
+        432
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "sm1BzW4QyZdQabCH",
+          "cachedResultName": "line_gate_inbox"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyValue": "={{ $('Store Raw Inbox').item.json.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "forward_status": "={{ $json.statusCode == 200 ? 'forwarded' : 'failed' }}",
+            "forward_code": "={{ $json.statusCode ?? 0 }}",
+            "forward_response": "={{ (typeof $json.body === 'object' ? JSON.stringify($json.body) : String($json.body ?? $json.error?.message ?? $json.error ?? '')).slice(0, 500) }}",
+            "forwarded_at": "={{ $now.toISO() }}"
+          },
+          "schema": [
+            {
+              "id": "forward_status",
+              "displayName": "forward_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "forward_code",
+              "displayName": "forward_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "forward_response",
+              "displayName": "forward_response",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "forwarded_at",
+              "displayName": "forwarded_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "07647fb2-c1cd-4340-bb50-055aaa3258ba",
+      "name": "Update Forward Status",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1136,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## LINE → Gate relay\nLINE OA (เครื่องกั้นถนน) ยิงเข้า Webhook นี้ → เก็บ raw body ลง Data Table line_gate_inbox → ส่งต่อ raw body + X-Line-Signature เดิมไป gate.smilesboo.com/webhook/line → อัปเดตสถานะ forwarded/failed",
+        "height": 248,
+        "width": 1260,
+        "color": 4
+      },
+      "id": "1fd69788-878d-4525-a325-1986f6c4b367",
+      "name": "Sticky Note 75b9a327",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        48,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const inboxItems = $input.all();\nconst rawItems = $('Capture Raw Body').all();\nconst out = [];\nfor (let i = 0; i < inboxItems.length; i++) {\n  const inbox = inboxItems[i].json || {};\n  const rawObj = rawItems[i]?.json || {};\n  const rawBody = String(rawObj.raw_body || '');\n  const receivedAt = String(rawObj.received_at || new Date().toISOString());\n  let parsed = {};\n  try { parsed = JSON.parse(rawBody); } catch (e) { continue; }\n  const events = Array.isArray(parsed.events) ? parsed.events : [];\n  for (const ev of events) {\n    if (ev?.type === 'message' && ev?.message?.type === 'image') {\n      const msg = ev.message || {};\n      const imgSet = msg.imageSet || {};\n      out.push({\n        json: {\n          action: 'fetch_image',\n          messageId: String(msg.id || ''),\n          webhookEventId: String(ev.webhookEventId || ''),\n          inboxId: Number(inbox.id || 0),\n          receivedAt,\n          imageSetId: String(imgSet.id || ''),\n          imageSetIndex: Number(imgSet.index || 0),\n          imageSetTotal: Number(imgSet.total || 0),\n          contentProviderType: String(msg.contentProvider?.type || 'line'),\n        },\n      });\n    } else if (ev?.type === 'unsend' && ev?.unsend?.messageId) {\n      out.push({\n        json: {\n          action: 'unsend_image',\n          messageId: String(ev.unsend.messageId),\n        },\n      });\n    }\n  }\n}\nreturn out;"
+      },
+      "id": "40dfe197-8838-4770-876c-be0f0c83bc47",
+      "name": "Extract Image & Unsend Events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-is-image-fetch",
+              "leftValue": "={{ $('Extract Image & Unsend Events').item.json.action }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "fetch_image"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "id": "ac369a00-eda0-4b05-9501-f46f70f8ebce",
+      "name": "Is Image Fetch?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1136,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-is-line-provider",
+              "leftValue": "={{ $('Extract Image & Unsend Events').item.json.contentProviderType }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "line"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "id": "f671b429-08dc-4114-a24d-f1bc6b700482",
+      "name": "Is LINE Provider?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1360,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://api-data.line.me/v2/bot/message/' + encodeURIComponent($('Extract Image & Unsend Events').item.json.messageId) + '/content' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "id": "7277ef2b-8963-41fd-bcd2-ced7d5f2aaf4",
+      "name": "Fetch LINE Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1584,
+        384
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst metaItems = $('Is LINE Provider?').all();\nconst out = [];\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  const meta = metaItems[i]?.json || {};\n  const hasBinary = Boolean(item.binary && item.binary.data);\n  const rawStatus = item.json?.statusCode;\n  const statusCode = rawStatus !== undefined && rawStatus !== null ? Number(rawStatus) : (hasBinary ? 200 : 0);\n  let fetchStatus = 'failed';\n  let mimeType = '';\n  let byteSize = 0;\n  let imageBase64 = '';\n  if (statusCode === 200 && hasBinary) {\n    const buf = await this.helpers.getBinaryDataBuffer(i, 'data');\n    const ctHeader = item.json?.headers?.['content-type'] || item.json?.headers?.['Content-Type'] || '';\n    mimeType = String(item.binary.data.mimeType || ctHeader || 'image/jpeg').split(';')[0].trim();\n    byteSize = buf.length;\n    imageBase64 = buf.toString('base64');\n    fetchStatus = 'fetched';\n  }\n  out.push({\n    json: {\n      messageId: String(meta.messageId || ''),\n      webhookEventId: String(meta.webhookEventId || ''),\n      inboxId: Number(meta.inboxId || 0),\n      receivedAt: String(meta.receivedAt || new Date().toISOString()),\n      imageSetId: String(meta.imageSetId || ''),\n      imageSetIndex: Number(meta.imageSetIndex || 0),\n      imageSetTotal: Number(meta.imageSetTotal || 0),\n      contentProviderType: String(meta.contentProviderType || 'line'),\n      fetchStatus,\n      fetchHttpCode: statusCode,\n      mimeType,\n      byteSize,\n      imageBase64,\n      ocrStatus: fetchStatus === 'fetched' ? 'pending' : 'skipped',\n      ocrText: '',\n      forwardStatus: fetchStatus === 'fetched' ? 'pending' : 'failed',\n    },\n  });\n}\nreturn out;"
+      },
+      "id": "d2384dbf-931e-4659-ba49-17bcc25a997b",
+      "name": "Encode Image for Storage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1808,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "cachedResultName": "line_gate_images",
+          "mode": "id",
+          "value": "Cvrt5t4fGEJXIBUe"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "messageId",
+              "id": "messageId",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "webhookEventId",
+              "id": "webhookEventId",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "inboxId",
+              "id": "inboxId",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "receivedAt",
+              "id": "receivedAt",
+              "required": false,
+              "type": "dateTime"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "imageSetId",
+              "id": "imageSetId",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "imageSetIndex",
+              "id": "imageSetIndex",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "imageSetTotal",
+              "id": "imageSetTotal",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "contentProviderType",
+              "id": "contentProviderType",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "fetchStatus",
+              "id": "fetchStatus",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "fetchHttpCode",
+              "id": "fetchHttpCode",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "mimeType",
+              "id": "mimeType",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "byteSize",
+              "id": "byteSize",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "imageBase64",
+              "id": "imageBase64",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "ocrStatus",
+              "id": "ocrStatus",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "ocrText",
+              "id": "ocrText",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "forwardStatus",
+              "id": "forwardStatus",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "byteSize": "={{ $('Encode Image for Storage').item.json.byteSize }}",
+            "contentProviderType": "={{ $('Encode Image for Storage').item.json.contentProviderType }}",
+            "fetchHttpCode": "={{ $('Encode Image for Storage').item.json.fetchHttpCode }}",
+            "fetchStatus": "={{ $('Encode Image for Storage').item.json.fetchStatus }}",
+            "forwardStatus": "={{ $('Encode Image for Storage').item.json.forwardStatus }}",
+            "imageBase64": "={{ $('Encode Image for Storage').item.json.imageBase64 }}",
+            "imageSetId": "={{ $('Encode Image for Storage').item.json.imageSetId }}",
+            "imageSetIndex": "={{ $('Encode Image for Storage').item.json.imageSetIndex }}",
+            "imageSetTotal": "={{ $('Encode Image for Storage').item.json.imageSetTotal }}",
+            "inboxId": "={{ $('Encode Image for Storage').item.json.inboxId }}",
+            "messageId": "={{ $('Encode Image for Storage').item.json.messageId }}",
+            "mimeType": "={{ $('Encode Image for Storage').item.json.mimeType }}",
+            "ocrStatus": "={{ $('Encode Image for Storage').item.json.ocrStatus }}",
+            "ocrText": "={{ $('Encode Image for Storage').item.json.ocrText }}",
+            "receivedAt": "={{ $('Encode Image for Storage').item.json.receivedAt }}",
+            "webhookEventId": "={{ $('Encode Image for Storage').item.json.webhookEventId }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "b8ea849f-17fd-4a07-89f5-37ad8c5fce68",
+      "name": "Store LINE Image",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2032,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "cachedResultName": "line_gate_images",
+          "mode": "id",
+          "value": "Cvrt5t4fGEJXIBUe"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "messageId",
+              "id": "messageId",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "webhookEventId",
+              "id": "webhookEventId",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "inboxId",
+              "id": "inboxId",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "receivedAt",
+              "id": "receivedAt",
+              "required": false,
+              "type": "dateTime"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "imageSetId",
+              "id": "imageSetId",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "imageSetIndex",
+              "id": "imageSetIndex",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "imageSetTotal",
+              "id": "imageSetTotal",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "contentProviderType",
+              "id": "contentProviderType",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "fetchStatus",
+              "id": "fetchStatus",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "fetchHttpCode",
+              "id": "fetchHttpCode",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "mimeType",
+              "id": "mimeType",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "byteSize",
+              "id": "byteSize",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "imageBase64",
+              "id": "imageBase64",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "ocrStatus",
+              "id": "ocrStatus",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "ocrText",
+              "id": "ocrText",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "forwardStatus",
+              "id": "forwardStatus",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "byteSize": "={{ 0 }}",
+            "contentProviderType": "={{ $('Is LINE Provider?').item.json.contentProviderType }}",
+            "fetchHttpCode": "={{ 0 }}",
+            "fetchStatus": "skipped_external",
+            "forwardStatus": "skipped",
+            "imageBase64": "",
+            "imageSetId": "={{ $('Is LINE Provider?').item.json.imageSetId }}",
+            "imageSetIndex": "={{ $('Is LINE Provider?').item.json.imageSetIndex }}",
+            "imageSetTotal": "={{ $('Is LINE Provider?').item.json.imageSetTotal }}",
+            "inboxId": "={{ $('Is LINE Provider?').item.json.inboxId }}",
+            "messageId": "={{ $('Is LINE Provider?').item.json.messageId }}",
+            "mimeType": "",
+            "ocrStatus": "skipped",
+            "ocrText": "",
+            "receivedAt": "={{ $('Is LINE Provider?').item.json.receivedAt }}",
+            "webhookEventId": "={{ $('Is LINE Provider?').item.json.webhookEventId }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "da76a8bf-8719-473a-a826-0aa6d5860526",
+      "name": "Store External Image Metadata",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1584,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "deleteRows",
+        "dataTableId": {
+          "__rl": true,
+          "cachedResultName": "line_gate_images",
+          "mode": "id",
+          "value": "Cvrt5t4fGEJXIBUe"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "messageId",
+              "keyValue": "={{ $('Extract Image & Unsend Events').item.json.messageId }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "95e4999d-2d0e-4af4-b377-eb95ef6dfbe4",
+      "name": "Delete Unsent Image",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1360,
+        672
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## ดึงรูปจาก LINE ทันที + ลบรูปเมื่อยกเลิกส่ง (#18)\nแยกเฉพาะ event รูป (ดึงด้วย LINE OA Gate (Bearer) เก็บลง line_gate_images รออ่าน/ส่งต่อ) และ event unsend (ลบรูปใน line_gate_images) โดยไม่แตะทางส่งต่อข้อความเดิม",
+        "height": 480,
+        "width": 1360,
+        "color": 5
+      },
+      "id": "c9fc99a9-f2ea-40be-8a7b-1a5b9f43ba94",
+      "name": "Sticky Note Image Fetch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        624,
+        320
+      ]
+    }
+  ],
+  "nodeGroups": [],
+  "activeVersion": {
+    "nodes": [
+      {
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "line-gate",
+          "options": {
+            "rawBody": true
+          }
+        },
+        "id": "73b87270-ac51-4d06-8e76-b879d08caa04",
+        "name": "LINE Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.1,
+        "position": [
+          240,
+          384
+        ],
+        "webhookId": "f1860bff-b57e-4fe7-ac46-57b9e1a04213"
+      },
+      {
+        "parameters": {
+          "jsCode": "const items = $input.all();\nconst out = [];\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  let raw = '';\n  if (item.binary && item.binary.data) {\n    const buf = await this.helpers.getBinaryDataBuffer(i, 'data');\n    raw = buf.toString('utf8');\n  } else {\n    raw = JSON.stringify(item.json.body || {});\n  }\n  const headers = item.json.headers || {};\n  let count = 0;\n  try { count = (JSON.parse(raw).events || []).length; } catch (e) { count = -1; }\n  out.push({ json: { received_at: new Date().toISOString(), signature: String(headers['x-line-signature'] || ''), raw_body: raw, event_count: count } });\n}\nreturn out;"
+        },
+        "id": "f6c980ec-950b-438b-871d-ce9c7d059efe",
+        "name": "Capture Raw Body",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          464,
+          384
+        ]
+      },
+      {
+        "parameters": {
+          "dataTableId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "sm1BzW4QyZdQabCH",
+            "cachedResultName": "line_gate_inbox"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "received_at": "={{ $json.received_at }}",
+              "signature": "={{ $json.signature }}",
+              "raw_body": "={{ $json.raw_body }}",
+              "event_count": "={{ $json.event_count }}",
+              "forward_status": "pending"
+            },
+            "schema": [
+              {
+                "id": "received_at",
+                "displayName": "received_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "dateTime",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "signature",
+                "displayName": "signature",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "raw_body",
+                "displayName": "raw_body",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "event_count",
+                "displayName": "event_count",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "number",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "forward_status",
+                "displayName": "forward_status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              }
+            ]
+          },
+          "options": {}
+        },
+        "id": "9ca1cb81-e38f-4e68-9545-260e99a6a22b",
+        "name": "Store Raw Inbox",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          672,
+          400
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "https://gate.smilesboo.com/webhook/line",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "X-Line-Signature",
+                "value": "={{ $('Capture Raw Body').item.json.signature }}"
+              },
+              {
+                "name": "User-Agent",
+                "value": "LineBotWebhook/2.0"
+              }
+            ]
+          },
+          "sendBody": true,
+          "contentType": "raw",
+          "rawContentType": "application/json",
+          "body": "={{ $('Capture Raw Body').item.json.raw_body }}",
+          "options": {
+            "response": {
+              "response": {
+                "fullResponse": true,
+                "neverError": true
+              }
+            },
+            "timeout": 15000
+          }
+        },
+        "id": "47427a7d-1cdd-4673-95b5-7c883888e0c5",
+        "name": "Forward to Gate Server",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.4,
+        "position": [
+          912,
+          384
+        ],
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 3000,
+        "onError": "continueRegularOutput"
+      },
+      {
+        "parameters": {
+          "operation": "update",
+          "dataTableId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "sm1BzW4QyZdQabCH",
+            "cachedResultName": "line_gate_inbox"
+          },
+          "matchType": "allConditions",
+          "filters": {
+            "conditions": [
+              {
+                "keyValue": "={{ $('Store Raw Inbox').item.json.id }}"
+              }
+            ]
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "forward_status": "={{ $json.statusCode == 200 ? 'forwarded' : 'failed' }}",
+              "forward_code": "={{ $json.statusCode ?? 0 }}",
+              "forward_response": "={{ (typeof $json.body === 'object' ? JSON.stringify($json.body) : String($json.body ?? $json.error?.message ?? $json.error ?? '')).slice(0, 500) }}",
+              "forwarded_at": "={{ $now.toISO() }}"
+            },
+            "schema": [
+              {
+                "id": "forward_status",
+                "displayName": "forward_status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "forward_code",
+                "displayName": "forward_code",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "number",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "forward_response",
+                "displayName": "forward_response",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "forwarded_at",
+                "displayName": "forwarded_at",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "dateTime",
+                "canBeUsedToMatch": true
+              }
+            ]
+          },
+          "options": {}
+        },
+        "id": "07647fb2-c1cd-4340-bb50-055aaa3258ba",
+        "name": "Update Forward Status",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1136,
+          384
+        ]
+      },
+      {
+        "parameters": {
+          "content": "## LINE → Gate relay\nLINE OA (เครื่องกั้นถนน) ยิงเข้า Webhook นี้ → เก็บ raw body ลง Data Table line_gate_inbox → ส่งต่อ raw body + X-Line-Signature เดิมไป gate.smilesboo.com/webhook/line → อัปเดตสถานะ forwarded/failed",
+          "height": 200,
+          "width": 1260,
+          "color": 4
+        },
+        "id": "1fd69788-878d-4525-a325-1986f6c4b367",
+        "name": "Sticky Note 75b9a327",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          112,
+          272
+        ]
+      },
+      {
+        "id": "40dfe197-8838-4770-876c-be0f0c83bc47",
+        "name": "Extract Image & Unsend Events",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          912,
+          656
+        ],
+        "parameters": {
+          "jsCode": "const inboxItems = $input.all();\nconst rawItems = $('Capture Raw Body').all();\nconst out = [];\nfor (let i = 0; i < inboxItems.length; i++) {\n  const inbox = inboxItems[i].json || {};\n  const rawObj = rawItems[i]?.json || {};\n  const rawBody = String(rawObj.raw_body || '');\n  const receivedAt = String(rawObj.received_at || new Date().toISOString());\n  let parsed = {};\n  try { parsed = JSON.parse(rawBody); } catch (e) { continue; }\n  const events = Array.isArray(parsed.events) ? parsed.events : [];\n  for (const ev of events) {\n    if (ev?.type === 'message' && ev?.message?.type === 'image') {\n      const msg = ev.message || {};\n      const imgSet = msg.imageSet || {};\n      out.push({\n        json: {\n          action: 'fetch_image',\n          messageId: String(msg.id || ''),\n          webhookEventId: String(ev.webhookEventId || ''),\n          inboxId: Number(inbox.id || 0),\n          receivedAt,\n          imageSetId: String(imgSet.id || ''),\n          imageSetIndex: Number(imgSet.index || 0),\n          imageSetTotal: Number(imgSet.total || 0),\n          contentProviderType: String(msg.contentProvider?.type || 'line'),\n        },\n      });\n    } else if (ev?.type === 'unsend' && ev?.unsend?.messageId) {\n      out.push({\n        json: {\n          action: 'unsend_image',\n          messageId: String(ev.unsend.messageId),\n        },\n      });\n    }\n  }\n}\nreturn out;",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "ac369a00-eda0-4b05-9501-f46f70f8ebce",
+        "name": "Is Image Fetch?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1136,
+          656
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "cond-is-image-fetch",
+                "leftValue": "={{ $('Extract Image & Unsend Events').item.json.action }}",
+                "operator": {
+                  "operation": "equals",
+                  "type": "string"
+                },
+                "rightValue": "fetch_image"
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            }
+          }
+        }
+      },
+      {
+        "id": "f671b429-08dc-4114-a24d-f1bc6b700482",
+        "name": "Is LINE Provider?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1360,
+          592
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "cond-is-line-provider",
+                "leftValue": "={{ $('Extract Image & Unsend Events').item.json.contentProviderType }}",
+                "operator": {
+                  "operation": "equals",
+                  "type": "string"
+                },
+                "rightValue": "line"
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            }
+          }
+        }
+      },
+      {
+        "id": "7277ef2b-8963-41fd-bcd2-ced7d5f2aaf4",
+        "name": "Fetch LINE Image",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.4,
+        "position": [
+          1600,
+          528
+        ],
+        "parameters": {
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpBearerAuth",
+          "method": "GET",
+          "options": {
+            "response": {
+              "response": {
+                "fullResponse": true,
+                "neverError": true,
+                "outputPropertyName": "data",
+                "responseFormat": "file"
+              }
+            },
+            "timeout": 20000
+          },
+          "url": "={{ 'https://api-data.line.me/v2/bot/message/' + encodeURIComponent($('Extract Image & Unsend Events').item.json.messageId) + '/content' }}"
+        },
+        "onError": "continueRegularOutput",
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 3000
+      },
+      {
+        "id": "d2384dbf-931e-4659-ba49-17bcc25a997b",
+        "name": "Encode Image for Storage",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1824,
+          528
+        ],
+        "parameters": {
+          "jsCode": "const items = $input.all();\nconst metaItems = $('Is LINE Provider?').all();\nconst out = [];\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  const meta = metaItems[i]?.json || {};\n  const hasBinary = Boolean(item.binary && item.binary.data);\n  const rawStatus = item.json?.statusCode;\n  const statusCode = rawStatus !== undefined && rawStatus !== null ? Number(rawStatus) : (hasBinary ? 200 : 0);\n  let fetchStatus = 'failed';\n  let mimeType = '';\n  let byteSize = 0;\n  let imageBase64 = '';\n  if (statusCode === 200 && hasBinary) {\n    const buf = await this.helpers.getBinaryDataBuffer(i, 'data');\n    const ctHeader = item.json?.headers?.['content-type'] || item.json?.headers?.['Content-Type'] || '';\n    mimeType = String(item.binary.data.mimeType || ctHeader || 'image/jpeg').split(';')[0].trim();\n    byteSize = buf.length;\n    imageBase64 = buf.toString('base64');\n    fetchStatus = 'fetched';\n  }\n  out.push({\n    json: {\n      messageId: String(meta.messageId || ''),\n      webhookEventId: String(meta.webhookEventId || ''),\n      inboxId: Number(meta.inboxId || 0),\n      receivedAt: String(meta.receivedAt || new Date().toISOString()),\n      imageSetId: String(meta.imageSetId || ''),\n      imageSetIndex: Number(meta.imageSetIndex || 0),\n      imageSetTotal: Number(meta.imageSetTotal || 0),\n      contentProviderType: String(meta.contentProviderType || 'line'),\n      fetchStatus,\n      fetchHttpCode: statusCode,\n      mimeType,\n      byteSize,\n      imageBase64,\n      ocrStatus: fetchStatus === 'fetched' ? 'pending' : 'skipped',\n      ocrText: '',\n      forwardStatus: fetchStatus === 'fetched' ? 'pending' : 'failed',\n    },\n  });\n}\nreturn out;",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "b8ea849f-17fd-4a07-89f5-37ad8c5fce68",
+        "name": "Store LINE Image",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          2048,
+          528
+        ],
+        "parameters": {
+          "columns": {
+            "mappingMode": "defineBelow",
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "messageId",
+                "id": "messageId",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "webhookEventId",
+                "id": "webhookEventId",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "inboxId",
+                "id": "inboxId",
+                "required": false,
+                "type": "number"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "receivedAt",
+                "id": "receivedAt",
+                "required": false,
+                "type": "dateTime"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "imageSetId",
+                "id": "imageSetId",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "imageSetIndex",
+                "id": "imageSetIndex",
+                "required": false,
+                "type": "number"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "imageSetTotal",
+                "id": "imageSetTotal",
+                "required": false,
+                "type": "number"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "contentProviderType",
+                "id": "contentProviderType",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "fetchStatus",
+                "id": "fetchStatus",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "fetchHttpCode",
+                "id": "fetchHttpCode",
+                "required": false,
+                "type": "number"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "mimeType",
+                "id": "mimeType",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "byteSize",
+                "id": "byteSize",
+                "required": false,
+                "type": "number"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "imageBase64",
+                "id": "imageBase64",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "ocrStatus",
+                "id": "ocrStatus",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "ocrText",
+                "id": "ocrText",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "forwardStatus",
+                "id": "forwardStatus",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "byteSize": "={{ $('Encode Image for Storage').item.json.byteSize }}",
+              "contentProviderType": "={{ $('Encode Image for Storage').item.json.contentProviderType }}",
+              "fetchHttpCode": "={{ $('Encode Image for Storage').item.json.fetchHttpCode }}",
+              "fetchStatus": "={{ $('Encode Image for Storage').item.json.fetchStatus }}",
+              "forwardStatus": "={{ $('Encode Image for Storage').item.json.forwardStatus }}",
+              "imageBase64": "={{ $('Encode Image for Storage').item.json.imageBase64 }}",
+              "imageSetId": "={{ $('Encode Image for Storage').item.json.imageSetId }}",
+              "imageSetIndex": "={{ $('Encode Image for Storage').item.json.imageSetIndex }}",
+              "imageSetTotal": "={{ $('Encode Image for Storage').item.json.imageSetTotal }}",
+              "inboxId": "={{ $('Encode Image for Storage').item.json.inboxId }}",
+              "messageId": "={{ $('Encode Image for Storage').item.json.messageId }}",
+              "mimeType": "={{ $('Encode Image for Storage').item.json.mimeType }}",
+              "ocrStatus": "={{ $('Encode Image for Storage').item.json.ocrStatus }}",
+              "ocrText": "={{ $('Encode Image for Storage').item.json.ocrText }}",
+              "receivedAt": "={{ $('Encode Image for Storage').item.json.receivedAt }}",
+              "webhookEventId": "={{ $('Encode Image for Storage').item.json.webhookEventId }}"
+            }
+          },
+          "dataTableId": {
+            "__rl": true,
+            "cachedResultName": "line_gate_images",
+            "mode": "id",
+            "value": "Cvrt5t4fGEJXIBUe"
+          },
+          "operation": "insert",
+          "options": {},
+          "resource": "row"
+        }
+      },
+      {
+        "id": "da76a8bf-8719-473a-a826-0aa6d5860526",
+        "name": "Store External Image Metadata",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1600,
+          704
+        ],
+        "parameters": {
+          "columns": {
+            "mappingMode": "defineBelow",
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "messageId",
+                "id": "messageId",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "webhookEventId",
+                "id": "webhookEventId",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "inboxId",
+                "id": "inboxId",
+                "required": false,
+                "type": "number"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "receivedAt",
+                "id": "receivedAt",
+                "required": false,
+                "type": "dateTime"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "imageSetId",
+                "id": "imageSetId",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "imageSetIndex",
+                "id": "imageSetIndex",
+                "required": false,
+                "type": "number"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "imageSetTotal",
+                "id": "imageSetTotal",
+                "required": false,
+                "type": "number"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "contentProviderType",
+                "id": "contentProviderType",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "fetchStatus",
+                "id": "fetchStatus",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "fetchHttpCode",
+                "id": "fetchHttpCode",
+                "required": false,
+                "type": "number"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "mimeType",
+                "id": "mimeType",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "byteSize",
+                "id": "byteSize",
+                "required": false,
+                "type": "number"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "imageBase64",
+                "id": "imageBase64",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "ocrStatus",
+                "id": "ocrStatus",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "ocrText",
+                "id": "ocrText",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "forwardStatus",
+                "id": "forwardStatus",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "byteSize": "={{ 0 }}",
+              "contentProviderType": "={{ $('Is LINE Provider?').item.json.contentProviderType }}",
+              "fetchHttpCode": "={{ 0 }}",
+              "fetchStatus": "skipped_external",
+              "forwardStatus": "skipped",
+              "imageBase64": "",
+              "imageSetId": "={{ $('Is LINE Provider?').item.json.imageSetId }}",
+              "imageSetIndex": "={{ $('Is LINE Provider?').item.json.imageSetIndex }}",
+              "imageSetTotal": "={{ $('Is LINE Provider?').item.json.imageSetTotal }}",
+              "inboxId": "={{ $('Is LINE Provider?').item.json.inboxId }}",
+              "messageId": "={{ $('Is LINE Provider?').item.json.messageId }}",
+              "mimeType": "",
+              "ocrStatus": "skipped",
+              "ocrText": "",
+              "receivedAt": "={{ $('Is LINE Provider?').item.json.receivedAt }}",
+              "webhookEventId": "={{ $('Is LINE Provider?').item.json.webhookEventId }}"
+            }
+          },
+          "dataTableId": {
+            "__rl": true,
+            "cachedResultName": "line_gate_images",
+            "mode": "id",
+            "value": "Cvrt5t4fGEJXIBUe"
+          },
+          "operation": "insert",
+          "options": {},
+          "resource": "row"
+        }
+      },
+      {
+        "id": "95e4999d-2d0e-4af4-b377-eb95ef6dfbe4",
+        "name": "Delete Unsent Image",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1360,
+          816
+        ],
+        "parameters": {
+          "dataTableId": {
+            "__rl": true,
+            "cachedResultName": "line_gate_images",
+            "mode": "id",
+            "value": "Cvrt5t4fGEJXIBUe"
+          },
+          "filters": {
+            "conditions": [
+              {
+                "condition": "eq",
+                "keyName": "messageId",
+                "keyValue": "={{ $('Extract Image & Unsend Events').item.json.messageId }}"
+              }
+            ]
+          },
+          "matchType": "allConditions",
+          "operation": "deleteRows",
+          "options": {},
+          "resource": "row"
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "c9fc99a9-f2ea-40be-8a7b-1a5b9f43ba94",
+        "name": "Sticky Note Image Fetch",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          864,
+          464
+        ],
+        "parameters": {
+          "color": 5,
+          "content": "## ดึงรูปจาก LINE ทันที + ลบรูปเมื่อยกเลิกส่ง (#18)\nแยกเฉพาะ event รูป (ดึงด้วย LINE OA Gate (Bearer) เก็บลง line_gate_images รออ่าน/ส่งต่อ) และ event unsend (ลบรูปใน line_gate_images) โดยไม่แตะทางส่งต่อข้อความเดิม",
+          "height": 480,
+          "width": 1360
+        }
+      }
+    ],
+    "connections": {
+      "LINE Webhook": {
+        "main": [
+          [
+            {
+              "node": "Capture Raw Body",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Capture Raw Body": {
+        "main": [
+          [
+            {
+              "node": "Store Raw Inbox",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Store Raw Inbox": {
+        "main": [
+          [
+            {
+              "node": "Forward to Gate Server",
+              "type": "main",
+              "index": 0
+            },
+            {
+              "node": "Extract Image & Unsend Events",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Forward to Gate Server": {
+        "main": [
+          [
+            {
+              "node": "Update Forward Status",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Extract Image & Unsend Events": {
+        "main": [
+          [
+            {
+              "node": "Is Image Fetch?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is Image Fetch?": {
+        "main": [
+          [
+            {
+              "node": "Is LINE Provider?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Delete Unsent Image",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is LINE Provider?": {
+        "main": [
+          [
+            {
+              "node": "Fetch LINE Image",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Store External Image Metadata",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Fetch LINE Image": {
+        "main": [
+          [
+            {
+              "node": "Encode Image for Storage",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Encode Image for Storage": {
+        "main": [
+          [
+            {
+              "node": "Store LINE Image",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": []
+  },
+  "tags": [
+    {
+      "id": "0TBYcg1uugFVAl2c",
+      "name": "gate"
+    }
+  ],
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "parentFolderId": null,
+  "description": "รับ LINE Webhook ของ OA เครื่องกั้นถนน เก็บ raw body ลง line_gate_inbox ส่งต่อข้อความเดิมไป gate.smilesboo.com/webhook/line และดึงรูปจาก LINE ทันทีลง line_gate_images (พร้อมลบเมื่อ unsend)",
+  "scopes": [
+    "execution:reveal",
+    "workflow:create",
+    "workflow:delete",
+    "workflow:disableRedaction",
+    "workflow:enableRedaction",
+    "workflow:execute",
+    "workflow:execute-chat",
+    "workflow:export",
+    "workflow:import",
+    "workflow:list",
+    "workflow:move",
+    "workflow:publish",
+    "workflow:read",
+    "workflow:share",
+    "workflow:unpublish",
+    "workflow:unshare",
+    "workflow:update"
+  ],
+  "canExecute": true
+}

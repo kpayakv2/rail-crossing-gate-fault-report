@@ -28,6 +28,14 @@
 ## แผนที่
 `tools/map/` สร้างภาพพื้นแผนที่จาก Natural Earth และระบายสีเขตแขวงบนแผนที่ รฟท. วิธีรันดู `tools/map/README.md`
 
+## กติกาการเข้าถึง n8n
+ยึดรายละเอียดเต็มตาม `docs/adr/0001-n8n-agent-access-rules.md` สำหรับเอเจนต์ AI ทุกตัว:
+- **ช่องทางและเขตอนุญาต:** เข้าผ่าน **n8n MCP เท่านั้น** (ห้าม REST API ตรง, เบราว์เซอร์ UI, หรือไฟล์/ฐานข้อมูล n8n; ห้ามเก็บคีย์ในรีโป) แตะได้เฉพาะ workflow ที่มีคำว่า `Gate` + แท็ก `gate`, Data Table `line_gate_*`, และ Credential ตามกลุ่มที่อนุญาต — **ห้ามแตะของนอกเขตเด็ดขาด** (เช่น `loco`, `LINE Bot Header Auth`, `Bearer Auth account`)
+- **ลำดับก่อนแก้ + แบ็กอัป 2 ชั้น:** อ่าน `CLAUDE.md` → `CONTEXT.md` → `docs/adr/0001-n8n-agent-access-rules.md` → n8n skills → ค้นกรองเฉพาะเขต `gate`/`Gate`/`line_gate` → เรียก `get_workflow_details` + จด `versionId` จาก `get_workflow_history` และเซฟ JSON สำรองลง `n8n/workflows/` ก่อนเสนอแผนให้กานยืนยัน
+- **ระดับสิทธิ์:** ระดับ 1 (อ่าน/กรอง/validate/ดีบัก) ทำได้เลย · ระดับ 2 (สร้าง/แก้ draft, publish/unpublish, test/execute, สร้าง/เพิ่มคอลัมน์ Data Table, ผูก Credential ใช้ร่วม) **ต้องแจ้งแผนและขอกานยืนยันก่อนทุกครั้ง** · ระดับ 3 (สร้าง/แก้/ลบ Credential, archive/ลบ workflow, ลบคอลัมน์/ลบแถวจริงด้วยคำสั่งตรง) **ห้ามทำเด็ดขาด**
+- **ข้อมูลจริงและรูปจริง:** ดูข้อมูลใน `line_gate_inbox`, `line_gate_images` (รวมรูปจริง) และ execution เพื่อดีบักได้ แต่ **ห้ามคัดลอก `groupId`, `userId`, ข้อความจริง, หรือรูปจริงลงรีโป เอกสาร หรือ GitHub Issue**
+- **ก่อนเผยแพร่และหลังแก้:** ตรวจครบ `validate_workflow` → `get_workflow_details` (ตรวจ `connections`) → `test_workflow` (ข้อมูลจำลอง) แล้วค่อยขอเผยแพร่ จากนั้นแจ้ง `versionId` ก่อน-หลังแก้ อัปเดต JSON ใน `n8n/workflows/` และ `docs/handoff-line-n8n.md`
+
 ## Agent skills
 
 ### Issue tracker
