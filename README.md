@@ -20,6 +20,8 @@ data/source/           ข้อมูลต้นทาง: Excel เครื�
 data/seed.json         ตัวเลขตั้งต้น พิกัดเครื่องกั้นที่ชำรุด และตารางรูป /_blob/
 data/khonkaen.sql      ฐานข้อมูล SQLite ในรูปไฟล์ข้อความสำหรับดู diff ใน git และรีเซ็ตข้อมูล
 prototype/             หน้าเว็บเดโม (index.html + data.js)
+data/registry_lamchi.json  ทะเบียนเครื่องกั้นแขวงลำชี (ร่าง รอแขวงยืนยัน)
+tools/build_lamchi_registry.py  สร้างทะเบียนลำชีจาก Excel ใน data/source/
 tools/init_db.py       นำเข้าทะเบียนจาก xlsx ลงฐานข้อมูล SQLite และส่งออก data/khonkaen.sql
 tools/server.py        เว็บเซิร์ฟเวอร์ + API ฐานข้อมูล + LINE webhook (ใช้เฉพาะไลบรารีมาตรฐาน Python)
 tools/map/             สคริปต์ทำภาพแผนที่
@@ -62,4 +64,5 @@ endpoint รับ webhook คือ `POST /webhook/line` (ตรวจลาย
 $env:PYTHONIOENCODING = "utf-8"
 python tools/test_init_db.py
 python tools/test_server.py
+python tools/test_build_lamchi_registry.py
 ```

@@ -1,0 +1,275 @@
+{
+  "id": "rGlr5fsgIxaiFepy",
+  "name": "LINE Gate Replay Failed",
+  "active": false,
+  "isArchived": false,
+  "versionId": "0597d1aa-a6c9-4a24-a093-6f8c32a61247",
+  "activeVersionId": null,
+  "triggerCount": 0,
+  "createdAt": "2026-11-30T02:43:44.462Z",
+  "updatedAt": "2026-12-02T03:01:30.166Z",
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "connections": {
+    "Start Replay": {
+      "main": [
+        [
+          {
+            "node": "Get Failed Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Failed Rows": {
+      "main": [
+        [
+          {
+            "node": "Replay to Gate Server",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replay to Gate Server": {
+      "main": [
+        [
+          {
+            "node": "Mark Replay Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "56e094ba-a0e6-44ef-80e9-f005c35cd6b5",
+      "name": "Start Replay",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "sm1BzW4QyZdQabCH",
+          "cachedResultName": "line_gate_inbox"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "forward_status",
+              "keyValue": "failed"
+            },
+            {
+              "condition": "gte",
+              "keyValue": "6"
+            }
+          ]
+        },
+        "returnAll": true,
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC"
+      },
+      "id": "bb3e98aa-e1d2-49dc-aa89-7ce666bc7253",
+      "name": "Get Failed Rows",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gate.smilesboo.com/webhook/line",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Line-Signature",
+              "value": "={{ $json.signature }}"
+            },
+            {
+              "name": "User-Agent",
+              "value": "LineBotWebhook/2.0"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.raw_body }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "c005837f-bd0f-4982-a742-667f9d94f3ca",
+      "name": "Replay to Gate Server",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        720,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "sm1BzW4QyZdQabCH",
+          "cachedResultName": "line_gate_inbox"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyValue": "={{ $('Get Failed Rows').item.json.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "forward_status": "={{ $json.statusCode == 200 ? 'forwarded' : 'failed' }}",
+            "forward_code": "={{ $json.statusCode ?? 0 }}",
+            "forward_response": "={{ (typeof $json.body === 'object' ? JSON.stringify($json.body) : String($json.body ?? $json.error?.message ?? $json.error ?? '')).slice(0, 500) }}",
+            "forwarded_at": "={{ $now.toISO() }}"
+          },
+          "schema": [
+            {
+              "id": "forward_status",
+              "displayName": "forward_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "forward_code",
+              "displayName": "forward_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "forward_response",
+              "displayName": "forward_response",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "forwarded_at",
+              "displayName": "forwarded_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4b61a5f8-2ee8-44de-a11c-53ab91111d6d",
+      "name": "Mark Replay Result",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## ส่งซ้ำข้อความ LINE ที่ค้าง\nกด Execute เพื่อดึงแถว failed (id >= 6, ข้ามแถวทดสอบ) จาก line_gate_inbox ส่ง raw_body + signature เดิมไป gate ใหม่ทีละรายการ แล้วอัปเดตสถานะ",
+        "height": 200,
+        "width": 1020,
+        "color": 5
+      },
+      "id": "4d9db056-b764-4d6e-9ded-a14f7b58af1a",
+      "name": "Sticky Note 0b701669",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        192,
+        256
+      ]
+    }
+  ],
+  "nodeGroups": [],
+  "activeVersion": null,
+  "tags": [
+    {
+      "id": "0TBYcg1uugFVAl2c",
+      "name": "gate"
+    }
+  ],
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "parentFolderId": null,
+  "description": "กดรันเองเพื่อส่งซ้ำแถว failed ใน line_gate_inbox (ข้ามแถวทดสอบ) ไป gate.smilesboo.com/webhook/line ด้วย raw body และลายเซ็นเดิม",
+  "scopes": [
+    "execution:reveal",
+    "workflow:create",
+    "workflow:delete",
+    "workflow:disableRedaction",
+    "workflow:enableRedaction",
+    "workflow:execute",
+    "workflow:execute-chat",
+    "workflow:export",
+    "workflow:import",
+    "workflow:list",
+    "workflow:move",
+    "workflow:publish",
+    "workflow:read",
+    "workflow:share",
+    "workflow:unpublish",
+    "workflow:unshare",
+    "workflow:update"
+  ],
+  "canExecute": true
+}

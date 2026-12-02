@@ -140,17 +140,32 @@ def verify_line_signature(raw_body: bytes, signature: str, channel_secret: str) 
     return hmac.compare_digest(expected, signature.strip())
 
 
+def default_data_dir() -> pathlib.Path:
+    """โฟลเดอร์เก็บฐานข้อมูลตอนรันจริงและรูปรายงานจริง (อยู่นอกรีโปและ Google Drive)"""
+    env_dir = os.environ.get("GATE_DATA_DIR", "").strip()
+    if env_dir:
+        return pathlib.Path(env_dir).expanduser()
+    if os.name == "nt":
+        return pathlib.Path(r"C:\gate-data")
+    return pathlib.Path.home() / "gate-data"
+
+
 class AppContext:
     def __init__(
         self,
         root: pathlib.Path = ROOT,
+        data_dir: pathlib.Path | None = None,
         db_path: pathlib.Path | None = None,
+        images_dir: pathlib.Path | None = None,
         sql_path: pathlib.Path | None = None,
         channel_secret: str | None = None,
     ) -> None:
         self.root = root
-        self.db_path = db_path or (root / "data" / "runtime" / "khonkaen.db")
-        self.sql_path = sql_path or (root / "data" / "khonkaen.sql")
+        self.data_dir = pathlib.Path(data_dir) if data_dir is not None else default_data_dir()
+        self.db_path = pathlib.Path(db_path) if db_path is not None else (self.data_dir / "khonkaen.db")
+        self.images_dir = pathlib.Path(images_dir) if images_dir is not None else (self.data_dir / "images")
+        # ฐานข้อมูลตอนรันจริงต้องไม่เขียนกลับลง data/khonkaen.sql (ใช้ส่งออกเฉพาะตอนทดสอบหรือระบุ sql_path ชัดเจน)
+        self.sql_path = pathlib.Path(sql_path) if sql_path is not None else None
         self.channel_secret = channel_secret
         self.lock = threading.Lock()
         self.ensure_db()
@@ -161,12 +176,24 @@ class AppContext:
         return os.environ.get("LINE_CHANNEL_SECRET", "")
 
     def ensure_db(self) -> None:
+        self.images_dir.mkdir(parents=True, exist_ok=True)
         if not self.db_path.exists():
-            init_db.init_database(root=self.root, db_path=self.db_path, sql_path=self.sql_path)
+            init_db.init_database(
+                root=self.root,
+                db_path=self.db_path,
+                sql_path=self.sql_path,
+                export_sql_file=(self.sql_path is not None),
+            )
 
     def reset_db(self) -> dict[str, Any]:
         with self.lock:
-            return init_db.init_database(root=self.root, db_path=self.db_path, sql_path=self.sql_path)
+            self.images_dir.mkdir(parents=True, exist_ok=True)
+            return init_db.init_database(
+                root=self.root,
+                db_path=self.db_path,
+                sql_path=self.sql_path,
+                export_sql_file=(self.sql_path is not None),
+            )
 
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path)
@@ -1114,13 +1141,14 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
     return DemoHandler
 
 
-def serve(port: int = 8000, host: str = "127.0.0.1") -> None:
+def serve(port: int = 8000, host: str = "127.0.0.1", data_dir: pathlib.Path | None = None) -> None:
     load_dotenv(ROOT / ".env")
-    ctx = AppContext(root=ROOT)
+    ctx = AppContext(root=ROOT, data_dir=data_dir)
     server = ThreadingHTTPServer((host, port), make_handler(ctx))
     print(f"[OK] เปิดเซิร์ฟเวอร์เดโมที่ http://{host}:{port}")
     print(f"     ฐานข้อมูล SQLite: {ctx.db_path}")
-    print(f"     ไฟล์ข้อความ SQL: {ctx.sql_path}")
+    print(f"     โฟลเดอร์รูปรายงาน: {ctx.images_dir}")
+    print("     ไฟล์ SQL เดโม: ไม่เขียนทับ (data/khonkaen.sql ใช้เป็นข้อมูลตั้งต้นเท่านั้น)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -1133,17 +1161,22 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="เซิร์ฟเวอร์เดโมหน้าเว็บรายงานเครื่องกั้นถนนชำรุด")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")), help="พอร์ตของเว็บเซิร์ฟเวอร์ (ค่าเริ่มต้น 8000)")
     parser.add_argument("--host", default="127.0.0.1", help="host ที่จะเปิดรับ (ค่าเริ่มต้น 127.0.0.1)")
+    parser.add_argument("--data-dir", default=None, help="โฟลเดอร์เก็บฐานข้อมูลและรูปรายงานจริง (ค่าเริ่มต้น GATE_DATA_DIR หรือ C:\\gate-data)")
     parser.add_argument("--reset", action="store_true", help="ล้างฐานข้อมูลกลับเป็นข้อมูลตัวอย่างเริ่มต้น แล้วออก")
     args = parser.parse_args()
 
+    data_dir = pathlib.Path(args.data_dir) if args.data_dir else None
+
     if args.reset:
         load_dotenv(ROOT / ".env")
-        ctx = AppContext(root=ROOT)
+        ctx = AppContext(root=ROOT, data_dir=data_dir)
         summary = ctx.reset_db()
         print(f"[OK] เริ่มใหม่เรียบร้อย: {summary['khonkaen_gates']} เครื่อง, {summary['initial_proposals_count']} ข้อเสนอ")
+        print(f"     ฐานข้อมูล SQLite: {ctx.db_path}")
+        print(f"     โฟลเดอร์รูปรายงาน: {ctx.images_dir}")
         return
 
-    serve(port=args.port, host=args.host)
+    serve(port=args.port, host=args.host, data_dir=data_dir)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -425,6 +426,86 @@ class TestServer(unittest.TestCase):
 
         # คืนค่าเริ่มต้น
         self.request_json("POST", "/api/reset", {})
+
+    def test_08_runtime_db_and_images_outside_repo_no_sql_export(self) -> None:
+        # 1. ค่าเริ่มต้นของ default_data_dir() ต้องอยู่นอกโฟลเดอร์รีโป และรองรับ GATE_DATA_DIR
+        prev_env = os.environ.get("GATE_DATA_DIR")
+        try:
+            os.environ.pop("GATE_DATA_DIR", None)
+            default_dir = srv.default_data_dir().resolve()
+            self.assertFalse(default_dir.is_relative_to(ROOT.resolve()))
+
+            with tempfile.TemporaryDirectory() as tmp_env:
+                os.environ["GATE_DATA_DIR"] = tmp_env
+                self.assertEqual(srv.default_data_dir().resolve(), pathlib.Path(tmp_env).resolve())
+        finally:
+            if prev_env is None:
+                os.environ.pop("GATE_DATA_DIR", None)
+            else:
+                os.environ["GATE_DATA_DIR"] = prev_env
+
+        # 2. รัน AppContext ด้วย data_dir นอกรีโป (ไม่ส่ง sql_path) -> data/khonkaen.sql ในรีโปต้องไม่ถูกแก้เลย
+        demo_sql_path = ROOT / "data" / "khonkaen.sql"
+        sql_before = demo_sql_path.read_bytes()
+
+        with tempfile.TemporaryDirectory() as tmp_dir_str:
+            tmp_data_dir = pathlib.Path(tmp_dir_str)
+            isolated_secret = "isolated-secret-9999"
+            ctx = srv.AppContext(
+                root=ROOT,
+                data_dir=tmp_data_dir,
+                channel_secret=isolated_secret,
+            )
+            self.assertIsNone(ctx.sql_path)
+            self.assertEqual(ctx.db_path, tmp_data_dir / "khonkaen.db")
+            self.assertEqual(ctx.images_dir, tmp_data_dir / "images")
+            self.assertTrue(ctx.db_path.is_file())
+            self.assertTrue(ctx.images_dir.is_dir())
+
+            # ทดสอบรับ LINE webhook ที่มี groupId/userId จริงจำลอง + reset_db()
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(ctx))
+            port = httpd.server_address[1]
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            try:
+                payload = {
+                    "events": [
+                        {
+                            "type": "message",
+                            "webhookEventId": "ev-isolated-001",
+                            "timestamp": 1794225600000,
+                            "source": {"type": "group", "groupId": "Cisolated", "userId": "Uisolated"},
+                            "message": {"id": "line-iso-1", "type": "text", "text": "กม.539+715.50 คานลงช้า โทรเลข หพ.09"},
+                        }
+                    ]
+                }
+                raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/webhook/line",
+                    data=raw,
+                    headers={
+                        "Content-Type": "application/json; charset=utf-8",
+                        "X-Line-Signature": sign_line(raw, isolated_secret),
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    res_json = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(res_json["stored"], 1)
+
+                conn = ctx.connect()
+                try:
+                    ctx.commit_and_export(conn)
+                finally:
+                    conn.close()
+                ctx.reset_db()
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                thread.join(timeout=3)
+
+        self.assertEqual(demo_sql_path.read_bytes(), sql_before)
 
 
 if __name__ == "__main__":
