@@ -214,7 +214,7 @@ def build(xlsx: pathlib.Path, unit: dict[str, Any]) -> dict[str, Any]:
         {"topic": "ยี่ห้อ", "ask": "ยี่ห้อที่ถูกคืออะไร", "km": by_code["ยี่ห้อ"]},
         {"topic": "บริษัทฯ", "ask": "คอลัมน์ 'บริษัทฯ' คือผู้ติดตั้งใช่หรือไม่", "count": sum(g["installer"] != NO_DATA for g in gates)},
         {"topic": "สัญญา", "ask": "สัญญาในหมายเหตุเป็นสัญญาดูแลหรือสัญญาติดตั้ง", "count": sum(g["contract_in_note"] != NO_DATA for g in gates)},
-        {"topic": "ระบบ (นับล้อ / วงจรไฟตอน)", "ask": "ขอให้เติม", "count": len(gates)},
+        {"topic": "ระบบ (นับล้อ / วงจรไฟตอน)", "ask": "ขอให้เติม (เฉพาะ ข.1)", "count": sum(g["type"] == "ข.1" for g in gates)},
         {"topic": "ในทางคู่ / นอกทางคู่", "ask": "ขอให้เติม", "count": len(gates)},
         {"topic": "รหัสสินทรัพย์", "ask": "ขอให้เติม", "count": sum(g["asset_id"] in (NO_DATA, NO_ASSET) for g in gates)},
     ]

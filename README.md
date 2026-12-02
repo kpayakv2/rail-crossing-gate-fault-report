@@ -25,6 +25,7 @@ data/registry_nakhonsawan.json  ทะเบียนเครื่องกั
 data/registry_lampang.json  ทะเบียนเครื่องกั้นแขวงลำปาง (ร่าง รอแขวงยืนยัน)
 tools/build_lamchi_registry.py  สร้างทะเบียนลำชีจาก Excel ใน data/source/
 tools/build_nakhonsawan_registry.py, tools/build_lampang_registry.py  สร้างทะเบียนนครสวรรค์และลำปาง
+tools/build_question_files.py  สร้างไฟล์คำถามถึงแขวง (docs/คำถามถึงแขวง/)
 tools/init_db.py       นำเข้าทะเบียนจาก xlsx ลงฐานข้อมูล SQLite และส่งออก data/khonkaen.sql
 tools/server.py        เว็บเซิร์ฟเวอร์ + API ฐานข้อมูล + LINE webhook (ใช้เฉพาะไลบรารีมาตรฐาน Python)
 tools/map/             สคริปต์ทำภาพแผนที่
@@ -69,4 +70,5 @@ python tools/test_init_db.py
 python tools/test_server.py
 python tools/test_build_lamchi_registry.py
 python tools/test_build_north_registries.py
+python tools/test_build_question_files.py
 ```
