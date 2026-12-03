@@ -1,0 +1,64 @@
+TAB main: {"expected":50,"stops":50,"noRing":0,"offscreen":0}
+TAB main-map-gate: {"expected":41,"stops":41,"noRing":0,"offscreen":0}
+TAB khaeng: {"expected":65,"stops":65,"noRing":0,"offscreen":0}
+TAB khaeng-edit: {"expected":78,"stops":78,"noRing":0,"offscreen":0}
+TAB gate: {"expected":12,"stops":12,"noRing":0,"offscreen":0}
+TAB report: {"expected":31,"stops":31,"noRing":0,"offscreen":0}
+TAB close: {"expected":39,"stops":39,"noRing":0,"offscreen":0}
+TAB arch: {"expected":9,"stops":10,"noRing":0,"offscreen":0}
+TAB flow: {"expected":11,"stops":11,"noRing":0,"offscreen":0}
+TAB hq-main: {"expected":48,"stops":48,"noRing":0,"offscreen":0}
+FOCUS เปลี่ยนหน้าด้วยเมนู: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ปุ่มโหมดข้อมูล: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ช่องกาประชุม: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ตัวกรองแขวง (ลูกศรลง): BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ตัวกรองชนิด (ลูกศรลง): BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ล้างตัวกรอง: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS วงกลมแขวงลำปาง: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS วงกลมแขวงขอนแก่น: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS หมุดเครื่องกั้น: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ปุ่มซูมเข้า: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ปุ่มซูมออก: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS กลับแผนที่ประเทศ: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS เปลี่ยนสิทธิ์: #selRole {} "STLx07 · สสญ.ขอ. · แก้ไขได้
+  "  (ไม่มีเสียงแจ้ง)
+FOCUS สลับแขวง: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS เปิดกล่องแก้ข้อเสนอ: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS เปลี่ยนหน้ารูป: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS เปิดกรอกข้อเสนอจากรูป: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ยกเลิกกรอกข้อเสนอ: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ตัวอย่างข้อความ: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ทดสอบ กม. 5 เคส: #btnRun5KmTests {} "ทดสอบตัวจับคู่ กม. 5 เคสจริง"  (ไม่มีเสียงแจ้ง)
+FOCUS เลือกเครื่องกั้น (ลูกศรลง): BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ปุ่มอาการ: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ปุ่มสภาพ: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS สาเหตุ (ลูกศรลง): BODY  (ไม่มีเสียงแจ้ง)
+FOCUS เลือกงานค้าง: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ปุ่มสถานะงานซ่อม: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ปุ่มตั้งค่าจัดซื้อ: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ปิดงานไม่ครบช่อง: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS แจ้งเหตุ อื่นๆ ไม่ระบุ: #btnSaveNewIncident {} "บันทึกเปิดเหตุขัดข้อง"  (ไม่มีเสียงแจ้ง)
+FOCUS บันทึกความคืบหน้า*: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ปัดตกข้อเสนอ*: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ยืนยันข้อเสนอ*: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ยืนยันทั้งหมด*: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS เป็นรายงาน*: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS ไม่มีเหตุใหม่*: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS บันทึกเปิดเหตุ*: BODY  (ไม่มีเสียงแจ้ง)
+FOCUS เริ่มใหม่*: #btnResetDemo {} "เริ่มใหม่"  (ไม่มีเสียงแจ้ง)
+โฟกัสหลุดไป BODY: 33/37
+พิมพ์ค้นหา gate: {"val":"4","focus":"BODY"}
+  ช่องเดิมไม่ถูกสร้างใหม่ (แป้นพิมพ์ไทยมือถือ): false
+พิมพ์ค้นหา report: {"val":"4","focus":"BODY"}
+  ช่องเดิมไม่ถูกสร้างใหม่ (แป้นพิมพ์ไทยมือถือ): false
+ป๊อปอัปรูป: {"opener":"button.btn-zoom-img {\"url\":\"/api/line-images/1/file\",\"title\":\"ขอนแก่น · 9 พ.ย. 69\"} \"\"","tabStaysInside":false,"focusInside":false,"escCloses":false,"focusAfter":"button.btn-open-gate {\"km\":\"497+029.00\"} \"497+029.00\""}
+แผนที่รับโฟกัส: {"tabIndex":-1,"role":null,"label":null}
+ซูม/เลื่อนด้วยแป้น: {"t0":"translate(0px, 0px) scale(1)","t1":"translate(0px, 0px) scale(1)","t2":"translate(0px, 0px) scale(1)","focus":"BODY"}
+จุดแรกที่ Tab: button.nav-btn {"page":"main"} "1. ภาพรวมทั้งประเทศ"
+หลังกด Enter: BODY
+จำนวนชื่อหน้าไม่ซ้ำ (จาก 7): 1
+ชื่อหน้า: ["ระบบติดตามสถานะเครื่องกั้นถนนชำรุด · ฝ่าย สส. × ฝ่าย ยท. (ต้นแบบใช้งานจริง)","ระบบติดตามสถานะเครื่องกั้นถนนชำรุด · ฝ่าย สส. × ฝ่าย ยท. (ต้นแบบใช้งานจริง)","ระบบติดตามสถานะเครื่องกั้นถนนชำรุด · ฝ่าย สส. × ฝ่าย ยท. (ต้นแบบใช้งานจริง)","ระบบติดตามสถานะเครื่องกั้นถนนชำรุด · ฝ่าย สส. × ฝ่าย ยท. (ต้นแบบใช้งานจริง)","ระบบติดตามสถานะเครื่องกั้นถนนชำรุด · ฝ่าย สส. × ฝ่าย ยท. (ต้นแบบใช้งานจริง)","ระบบติดตามสถานะเครื่องกั้นถนนชำรุด · ฝ่าย สส. × ฝ่าย ยท. (ต้นแบบใช้งานจริง)","ระบบติดตามสถานะเครื่องกั้นถนนชำรุด · ฝ่าย สส. × ฝ่าย ยท. (ต้นแบบใช้งานจริง)"]
+AX main: {"controls":52,"unnamed":0,"nameFromPlaceholder":0,"dup":3,"dupEx":[["button:?",5],["button:0",4],["button:4",2]],"landmarks":["banner","main","navigation","region(ตัวกรอง)"],"tables":["(ไม่มีชื่อ)","(ไม่มีชื่อ)"]}
+AX khaeng: {"controls":65,"unnamed":7,"nameFromPlaceholder":0,"dup":8,"dupEx":[["combobox:",6],["button:ยืนยัน",8],["button:ปัดตก",8],["button:แก้ไข",3]],"landmarks":["banner","main","navigation"],"tables":["(ไม่มีชื่อ)","(ไม่มีชื่อ)","(ไม่มีชื่อ)"]}
+AX report: {"controls":31,"unnamed":0,"nameFromPlaceholder":0,"dup":0,"dupEx":[],"landmarks":["banner","main","navigation"],"tables":[]}
+AX close: {"controls":39,"unnamed":0,"nameFromPlaceholder":0,"dup":0,"dupEx":[],"landmarks":["banner","main","navigation"],"tables":[]}

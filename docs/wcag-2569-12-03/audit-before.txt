@@ -1,0 +1,27 @@
+states=58 axe nodes total=598
+axe color-contrast => 8 flow@320×6, flow@375×6, flow@768×6, flow@1280×6
+axe label => 76 khaeng@320×1, khaeng@375×1, khaeng@768×1, khaeng@1280×1
+axe nested-interactive => 8 flow@320×1, flow@375×1, flow@768×1, flow@1280×1
+axe scrollable-region-focusable => 78 main@320×1, main@375×1, main-151@320×1, main-151@375×1
+axe select-name => 72 khaeng@320×6, khaeng@375×6, khaeng@768×6, khaeng@1280×6
+badNest => 24 close@320:18, close@375:18, close@768:18, close@1280:18
+bp landmark-complementary-is-top-level => 44 main@320, main@375, main@768, main@1280
+bp landmark-unique => 8 flow@320, flow@375, flow@768, flow@1280
+bp page-has-heading-one => 44 main@320, main@375, main@768, main@1280
+chipGroupNoName => 64 report@320:3, report@375:3, report@768:3, report@1280:3
+chipsNoState => 168 main@320:2, main@375:2, main@768:2, main@1280:2
+clip div => 32 main@320, main@375, main@768, main@1280
+dialog bad {"role":false,"focusIn":false} => 8 khaeng-zoom@320, khaeng-zoom@375, khaeng-zoom@768, khaeng-zoom@1280
+dupNames => 112 main@320:3, main@375:3, main@768:3, main@1280:3
+hscroll => 21 khaeng@320:3, khaeng-other@320:3, khaeng-unsent@320:3, khaeng-edit@320:3
+hskipไม่เริ่มที่ h1 => 44 main@320, main@375, main@768, main@1280
+inc color-contrast => 180 main@320×59, main@375×49, main@768×28, main@1280×22
+no aria-current => 232 main@320, main@375, main@768, main@1280
+noVisibleLabel => 84 khaeng@320:7, khaeng@375:7, khaeng@768:7, khaeng@1280:7
+numOnly => 44 main@320:16, main@375:16, main@768:16, main@1280:16
+reqNoMark => 64 report@320:5, report@375:5, report@768:5, report@1280:5
+rowNoTh => 136 main@320:20, main@375:20, main@768:20, main@1280:20
+scrollNoTab => 102 main@320:2, main@375:2, main@768:1, main-151@320:2
+sp-hscroll => 24 khaeng@320:12, khaeng-other@320:12, khaeng-unsent@320:12, khaeng-edit@320:12
+spclip div => 32 main@320, main@375, main@768, main@1280
+thNoScope => 136 main@320:12, main@375:12, main@768:12, main@1280:12
