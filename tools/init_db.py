@@ -245,10 +245,50 @@ CREATE TABLE line_message (
     raw_webhook_json TEXT                -- JSON ดิบจาก webhook
 );
 
+-- 5.1 รูปภาพจาก LINE (เก็บเมตาและ path ไฟล์นอกรีโป/Google Drive)
+CREATE TABLE IF NOT EXISTS line_image (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    line_message_id INTEGER REFERENCES line_message(id),
+    webhook_event_id TEXT UNIQUE,
+    line_message_key TEXT,
+    inbox_id INTEGER,
+    image_set_id TEXT,
+    image_set_index INTEGER DEFAULT 0,
+    image_set_total INTEGER DEFAULT 0,
+    file_path TEXT,
+    mime_type TEXT,
+    byte_size INTEGER DEFAULT 0,
+    sha256 TEXT,
+    image_category TEXT NOT NULL DEFAULT 'other',
+    khaeng_name TEXT,
+    report_date TEXT,
+    ocr_engine TEXT,
+    ocr_status TEXT NOT NULL DEFAULT 'pending',
+    ocr_json TEXT,
+    triage_status TEXT NOT NULL DEFAULT 'other_pending',
+    attached_fault_id INTEGER REFERENCES fault(id),
+    received_at TEXT NOT NULL,
+    expires_at TEXT,
+    is_unsent INTEGER NOT NULL DEFAULT 0,
+    deleted_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_line_image_msg_key ON line_image(line_message_key);
+CREATE INDEX IF NOT EXISTS idx_line_image_set_id ON line_image(image_set_id);
+
+-- 5.2 บันทึกการยกเลิกข้อความ (ป้องกันกรณี OCR ส่งตามมาหลัง unsend)
+CREATE TABLE IF NOT EXISTS line_unsent_tombstone (
+    line_message_key TEXT PRIMARY KEY,
+    unsent_at TEXT NOT NULL
+);
+
 -- 6. ข้อเสนอ (รอคนแขวงยืนยัน / แก้ / ปัดตก)
 CREATE TABLE proposal (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     line_message_id INTEGER NOT NULL REFERENCES line_message(id), -- ข้อความ LINE ที่มา
+    line_image_id INTEGER REFERENCES line_image(id),               -- รูปภาพ LINE ที่มา (ถ้ามี)
+    image_set_id TEXT,                                             -- ชุดหลายรูป (ถ้ามี)
+    khaeng_name TEXT,                                              -- แขวงเจ้าของรายงาน
     proposal_kind TEXT NOT NULL,         -- ชนิดข้อเสนอ: 'open_fault' / 'fault_progress' / 'registry_change'
     registry_change_kind TEXT,           -- กรณีปรับทะเบียน: 'status_change' / 'update_field' / 'add_gate' / 'retire_gate' / 'type_count_mismatch'
     gate_id INTEGER REFERENCES gate(id), -- เครื่องกั้นที่จับคู่ได้ (NULL ถ้า กม. ไม่ตรงทะเบียน หรือเพิ่มเครื่องใหม่)
@@ -297,6 +337,8 @@ TABLE_EXPORT_ORDER = [
     "fault",
     "fault_progress",
     "line_message",
+    "line_image",
+    "line_unsent_tombstone",
     "proposal",
     "registry_history",
     "daily_confirmation",
@@ -408,7 +450,8 @@ def export_sql(conn: sqlite3.Connection, out_sql_path: pathlib.Path) -> None:
     for table in TABLE_EXPORT_ORDER:
         cols_info = conn.execute(f"PRAGMA table_info({table})").fetchall()
         col_names = [row[1] for row in cols_info]
-        rows = conn.execute(f"SELECT {', '.join(col_names)} FROM {table} ORDER BY id").fetchall()
+        order_col = "id" if "id" in col_names else "rowid"
+        rows = conn.execute(f"SELECT {', '.join(col_names)} FROM {table} ORDER BY {order_col}").fetchall()
         if not rows:
             continue
         lines.append("")

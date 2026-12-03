@@ -35,13 +35,17 @@ class TestServer(unittest.TestCase):
         cls._tmpdir = tempfile.TemporaryDirectory()
         tmp = pathlib.Path(cls._tmpdir.name)
         cls.db_path = tmp / "server_test.db"
+        cls.images_dir = tmp / "images"
         cls.sql_path = tmp / "server_test.sql"
         cls.secret = "test-channel-secret-1234"
+        cls.internal_secret = "test-internal-secret-5678"
         cls.ctx = srv.AppContext(
             root=ROOT,
             db_path=cls.db_path,
+            images_dir=cls.images_dir,
             sql_path=cls.sql_path,
             channel_secret=cls.secret,
+            internal_secret=cls.internal_secret,
         )
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(cls.ctx))
         cls.port = cls.httpd.server_address[1]
@@ -336,8 +340,10 @@ class TestServer(unittest.TestCase):
         # 4. ตรวจหน้าเว็บที่เสิร์ฟผ่าน / มีการเชื่อม API ครบ พร้อมปุ่ม แก้ไขแล้ว และยอดตั้งต้นที่แก้แล้ว
         with urllib.request.urlopen(f"{self.base_url}/", timeout=5) as resp:
             html = resp.read().decode("utf-8")
-        for endpoint in ("/api/bootstrap", "/api/faults", "/api/daily-confirmations", "/api/reset"):
+        for endpoint in ("/api/bootstrap", "/api/faults", "/api/daily-confirmations", "/api/reset", "/api/line-images/"):
             self.assertIn(endpoint, html)
+        self.assertIn("mark-report", html)
+        self.assertIn("attach-fault", html)
         self.assertIn("['รอดำเนินการ','กำลังดำเนินการ','รออะไหล่','แก้ไขแล้ว']", html)
         self.assertIn("'ข.1': 14", html)
         self.assertIn("'ก.1': 2, 'ก.2': 0", html)
@@ -506,6 +512,450 @@ class TestServer(unittest.TestCase):
                 thread.join(timeout=3)
 
         self.assertEqual(demo_sql_path.read_bytes(), sql_before)
+
+    def test_09_internal_line_images_auth_storage_and_khonkaen_proposals(self) -> None:
+        self.request_json("POST", "/api/reset", {})
+        sample_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
+        sample_b64 = base64.b64encode(sample_png).decode("ascii")
+        ocr_payload = {
+            "is_daily_report": True,
+            "image_category": "daily_report",
+            "khaeng_name": "สสญ.ขอ.",
+            "report_date": "10 พ.ย. 69",
+            "summary": {"total": 180, "normal": 173, "faulty": 7, "normal_rate_pct": 96.11},
+            "open_fault_items": [
+                {
+                    "order": 1,
+                    "scope": "ในทางคู่",
+                    "gate_type": "ข.1",
+                    "km": "539+715.50",
+                    "symptom": "คานลงช้า",
+                    "cause": "ระบบไฟฟ้า",
+                    "repair_status": "รออะไหล่",
+                    "usage_status": "ใช้ได้บางส่วน",
+                    "guard_status": "ไม่ต้องจัด",
+                    "telegram": "หพ.01",
+                    "fault_date": "10 พ.ย. 69",
+                    "note": "ตัวต้านทานชำรุด",
+                }
+            ],
+            "notes_or_anomalies": [],
+        }
+        req_body = {
+            "messageId": "mock-img-009",
+            "webhookEventId": "ev-img-009",
+            "inboxId": 99,
+            "receivedAt": "2026-11-10T08:30:00+07:00",
+            "imageSetId": "",
+            "imageSetIndex": 0,
+            "imageSetTotal": 0,
+            "mimeType": "image/png",
+            "byteSize": len(sample_png),
+            "imageBase64": sample_b64,
+            "ocrStatus": "done",
+            "ocrEngine": "gemini-3.6-flash",
+            "ocrResult": ocr_payload,
+        }
+
+        # 1. ไม่มี Bearer หรือใช้ secret ผิด (รวมทั้ง LINE_CHANNEL_SECRET) ต้องได้ 401
+        st_noauth, _ = self.request_json("POST", "/api/internal/line-images", req_body)
+        self.assertEqual(st_noauth, 401)
+        st_line_sec, _ = self.request_json(
+            "POST",
+            "/api/internal/line-images",
+            req_body,
+            headers={"Authorization": f"Bearer {self.secret}"},
+        )
+        self.assertEqual(st_line_sec, 401)
+
+        # 2. ส่งด้วย GATE_INTERNAL_SECRET ถูกต้อง -> สร้าง line_image, เซฟไฟล์นอกรีโป, สร้างข้อเสนอ
+        st_ok, res_ok = self.request_json(
+            "POST",
+            "/api/internal/line-images",
+            req_body,
+            headers={"Authorization": f"Bearer {self.internal_secret}"},
+        )
+        self.assertEqual(st_ok, 201)
+        self.assertTrue(res_ok["ok"])
+        self.assertEqual(res_ok["khaeng"], "ขอนแก่น")
+        self.assertEqual(len(res_ok["created_proposals"]), 1)
+        img_id = res_ok["line_image"]["id"]
+        prop_id = res_ok["created_proposals"][0]["id"]
+        self.assertEqual(res_ok["created_proposals"][0]["line_image_id"], img_id)
+
+        # 3. ดึงไฟล์รูปผ่าน /api/line-images/<id>/file ต้องได้ไฟล์ PNG ต้นฉบับ
+        with urllib.request.urlopen(f"{self.base_url}/api/line-images/{img_id}/file", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.read(), sample_png)
+
+        # 4. ยืนยันข้อเสนอ -> เปิดเหตุและผูก photo_path เข้าเหตุขัดข้อง
+        st_rev, _ = self.request_json(
+            "POST",
+            f"/api/proposals/{prop_id}/review",
+            {"action": "confirm", "reviewed_by": "กาน"},
+        )
+        self.assertEqual(st_rev, 200)
+        _, boot = self.request_json("GET", "/api/bootstrap")
+        f_539 = next(f for f in boot["faults"] if f["source_proposal_id"] == prop_id)
+        self.assertEqual(f_539["photo_path"], f"/api/line-images/{img_id}/file")
+        self.assertTrue(any(c["confirm_date"] == "2026-11-10" and c["khaeng"] == "ขอนแก่น" for c in boot["daily_confirmations"]))
+
+    def test_10_image_set_grouping_and_dynamic_khaeng_isolation(self) -> None:
+        self.request_json("POST", "/api/reset", {})
+        sample_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
+        sample_b64 = base64.b64encode(sample_png).decode("ascii")
+        auth_h = {"Authorization": f"Bearer {self.internal_secret}"}
+
+        # 1. imageSet ส่ง 2 รูปสลับลำดับ (index 2 มาก่อน index 1) และมี กม. ซ้ำกันข้ามหน้า
+        page2 = {
+            "messageId": "mock-set-2",
+            "webhookEventId": "ev-set-2",
+            "receivedAt": "2026-11-11T08:05:00+07:00",
+            "imageSetId": "set-kk-11",
+            "imageSetIndex": 2,
+            "imageSetTotal": 2,
+            "mimeType": "image/png",
+            "imageBase64": sample_b64,
+            "ocrStatus": "done",
+            "ocrEngine": "gemini-3.6-flash",
+            "ocrResult": {
+                "is_daily_report": True,
+                "image_category": "daily_report",
+                "khaeng_name": "ขอนแก่น",
+                "report_date": "11 พ.ย. 69",
+                "open_fault_items": [
+                    {"km": "539+715.50", "symptom": "คานลงช้า", "cause": "ระบบไฟฟ้า", "repair_status": "รออะไหล่", "telegram": "หพ.01"},
+                    {"km": "241+515", "symptom": "คานไม่ลง", "cause": "กลไกคาน", "repair_status": "รอดำเนินการ", "telegram": "กภ.20"},
+                ],
+            },
+        }
+        page1 = {
+            "messageId": "mock-set-1",
+            "webhookEventId": "ev-set-1",
+            "receivedAt": "2026-11-11T08:05:01+07:00",
+            "imageSetId": "set-kk-11",
+            "imageSetIndex": 1,
+            "imageSetTotal": 2,
+            "mimeType": "image/png",
+            "imageBase64": sample_b64,
+            "ocrStatus": "done",
+            "ocrEngine": "gemini-3.6-flash",
+            "ocrResult": {
+                "is_daily_report": True,
+                "image_category": "daily_report",
+                "khaeng_name": "สสญ.ขอ.",
+                "report_date": "11 พ.ย. 69",
+                "open_fault_items": [
+                    {"km": "539+715.50", "symptom": "คานลงช้า", "cause": "ระบบไฟฟ้า", "repair_status": "รออะไหล่", "telegram": "หพ.01"},
+                ],
+            },
+        }
+        st2, r2 = self.request_json("POST", "/api/internal/line-images", page2, headers=auth_h)
+        st1, r1 = self.request_json("POST", "/api/internal/line-images", page1, headers=auth_h)
+        self.assertEqual(st2, 201)
+        self.assertEqual(st1, 201)
+        self.assertEqual(len(r2["created_proposals"]), 2)
+        self.assertEqual(len(r1["created_proposals"]), 0)  # กันซ้ำในชุดเดียวกัน
+
+        # 2. รายงานของแขวงอื่น (ลำปาง - ยังไม่มีทะเบียนใน DB) ต้องไม่ปนเข้าข้อเสนอขอนแก่น
+        other_district = {
+            "messageId": "mock-lp-1",
+            "webhookEventId": "ev-lp-1",
+            "receivedAt": "2026-11-11T09:00:00+07:00",
+            "mimeType": "image/png",
+            "imageBase64": sample_b64,
+            "ocrStatus": "done",
+            "ocrEngine": "gemini-3.6-flash",
+            "ocrResult": {
+                "is_daily_report": True,
+                "image_category": "daily_report",
+                "khaeng_name": "สสญ.ลป.",
+                "report_date": "11 พ.ย. 69",
+                "open_fault_items": [
+                    {"km": "539+715.50", "symptom": "คานลงช้า", "cause": "ระบบไฟฟ้า", "telegram": "ลป.99"},
+                ],
+            },
+        }
+        st_lp, r_lp = self.request_json("POST", "/api/internal/line-images", other_district, headers=auth_h)
+        self.assertEqual(st_lp, 201)
+        self.assertFalse(r_lp["has_registry"])
+        self.assertEqual(r_lp["khaeng"], "ลำปาง")
+        self.assertEqual(r_lp["created_proposals"], [])
+        self.assertEqual(r_lp["line_image"]["triage_status"], "other_district")
+
+        _, boot = self.request_json("GET", "/api/bootstrap")
+        set_imgs = [im for im in boot["line_images"] if im["image_set_id"] == "set-kk-11"]
+        self.assertEqual(len(set_imgs), 2)
+        self.assertEqual(sorted(im["image_set_index"] for im in set_imgs), [1, 2])
+        self.assertFalse(any(p.get("khaeng_name") == "ลำปาง" for p in boot["proposals"]))
+
+    def test_11_other_images_24h_triage_attach_fault_and_90d_retention(self) -> None:
+        self.request_json("POST", "/api/reset", {})
+        sample_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
+        sample_b64 = base64.b64encode(sample_png).decode("ascii")
+        auth_h = {"Authorization": f"Bearer {self.internal_secret}"}
+
+        # 1. รูปที่ไม่ใช่รายงาน (field_photo) -> เข้า 'รูปอื่น' อายุ 24 ชม.
+        st_f, r_f = self.request_json(
+            "POST",
+            "/api/internal/line-images",
+            {
+                "messageId": "mock-other-attach",
+                "webhookEventId": "ev-other-attach",
+                "receivedAt": "2026-11-10T10:00:00+07:00",
+                "mimeType": "image/png",
+                "imageBase64": sample_b64,
+                "ocrStatus": "done",
+                "ocrEngine": "gemini-3.6-flash",
+                "ocrResult": {"is_daily_report": False, "image_category": "field_photo", "khaeng_name": "ขอนแก่น"},
+            },
+            headers=auth_h,
+        )
+        self.assertEqual(st_f, 201)
+        attach_img = r_f["line_image"]
+        self.assertEqual(attach_img["triage_status"], "other_pending")
+        self.assertIsNotNone(attach_img["expires_at"])
+
+        # 2. รูปอื่นที่ไม่มีใครกด (other) -> จะโดนลบหลัง 24 ชม.
+        st_o, r_o = self.request_json(
+            "POST",
+            "/api/internal/line-images",
+            {
+                "messageId": "mock-other-expire",
+                "webhookEventId": "ev-other-expire",
+                "receivedAt": "2026-11-10T10:00:00+07:00",
+                "mimeType": "image/png",
+                "imageBase64": sample_b64,
+                "ocrStatus": "done",
+                "ocrEngine": "gemini-3.6-flash",
+                "ocrResult": {"is_daily_report": False, "image_category": "other"},
+            },
+            headers=auth_h,
+        )
+        self.assertEqual(st_o, 201)
+        expire_img = r_o["line_image"]
+        expire_file = self.images_dir / expire_img["file_path"]
+        self.assertTrue(expire_file.is_file())
+
+        # 3. รูปหลงเข้า 'รูปอื่น' แล้วกด 'เป็นรายงาน' -> ย้ายออกและสร้างข้อเสนอจาก ocr_json
+        st_m, r_m = self.request_json(
+            "POST",
+            "/api/internal/line-images",
+            {
+                "messageId": "mock-other-markrep",
+                "webhookEventId": "ev-other-markrep",
+                "receivedAt": "2026-11-10T10:00:00+07:00",
+                "mimeType": "image/png",
+                "imageBase64": sample_b64,
+                "ocrStatus": "done",
+                "ocrEngine": "gemini-3.6-flash",
+                "ocrResult": {
+                    "is_daily_report": False,
+                    "image_category": "other",
+                    "khaeng_name": "ขอนแก่น",
+                    "report_date": "10 พ.ย. 69",
+                    "open_fault_items": [{"km": "539+715.50", "symptom": "คานลงช้า", "cause": "ระบบไฟฟ้า", "telegram": "หพ.05"}],
+                },
+            },
+            headers=auth_h,
+        )
+        self.assertEqual(st_m, 201)
+        mark_img_id = r_m["line_image"]["id"]
+        st_promoted, res_promoted = self.request_json(
+            "POST",
+            f"/api/line-images/{mark_img_id}/mark-report",
+            {},
+        )
+        self.assertEqual(st_promoted, 200)
+        self.assertEqual(res_promoted["line_image"]["triage_status"], "report_ready")
+        self.assertIsNone(res_promoted["line_image"]["expires_at"])
+        self.assertEqual(len(res_promoted["created_proposals"]), 1)
+
+        # 4. ผูกกับเหตุขัดข้องที่ยังเปิดอยู่ (fault_id=1) -> เก็บตลอดจนปิดเหตุครบ 90 วัน
+        st_att, res_att = self.request_json(
+            "POST",
+            f"/api/line-images/{attach_img['id']}/attach-fault",
+            {"fault_id": 1, "actor": "กาน"},
+        )
+        self.assertEqual(st_att, 200)
+        self.assertEqual(res_att["line_image"]["triage_status"], "attached_to_fault")
+        self.assertIsNone(res_att["line_image"]["expires_at"])
+
+        # รัน cleanup ที่ +25 ชม. -> ลบเฉพาะรูปที่ไม่มีใครกด, ส่วนรูปผูกเหตุและรูปรายงานต้องยังอยู่
+        conn = self.ctx.connect()
+        try:
+            c1 = srv.run_image_retention_cleanup(
+                conn,
+                self.images_dir,
+                now_dt=srv.parse_iso_datetime("2026-11-11T11:00:00+07:00"),
+            )
+            self.ctx.commit_and_export(conn)
+        finally:
+            conn.close()
+        self.assertEqual(c1["deleted_other_24h"], 1)
+        self.assertEqual(c1["deleted_expired_90d"], 0)
+        self.assertFalse(expire_file.is_file())
+        self.assertTrue((self.images_dir / attach_img["file_path"]).is_file())
+
+        # รัน cleanup ที่ +100 วัน แต่ fault_id=1 ยังไม่ปิด -> รูปที่ผูกอยู่ต้องไม่ถูกลบ (ส่วนรูปรายงานไม่มีเหตุผูก ครบ 90 วันโดนลบ)
+        conn = self.ctx.connect()
+        try:
+            c2 = srv.run_image_retention_cleanup(
+                conn,
+                self.images_dir,
+                now_dt=srv.parse_iso_datetime("2027-02-20T12:00:00+07:00"),
+            )
+            self.ctx.commit_and_export(conn)
+        finally:
+            conn.close()
+        self.assertTrue((self.images_dir / attach_img["file_path"]).is_file())
+        self.assertEqual(c2["deleted_expired_90d"], 1)  # mark_img ไม่มี fault ผูกจึงครบ 90 วัน
+
+        # ปิด fault_id=1 วันที่ 2026-12-01 -> วันที่ 89 (2027-02-28) ต้องยังอยู่, วันที่ 91 (2027-03-02) ต้องถูกลบ
+        st_cl, _ = self.request_json(
+            "POST",
+            "/api/faults/1/close",
+            {"cancel_telegram": "สง.99", "cancelled_at": "2026-12-01", "repair_detail": "เปลี่ยนหม้อแปลงแล้ว"},
+        )
+        self.assertEqual(st_cl, 200)
+
+        conn = self.ctx.connect()
+        try:
+            c89 = srv.run_image_retention_cleanup(
+                conn,
+                self.images_dir,
+                now_dt=srv.parse_iso_datetime("2027-02-28T12:00:00+07:00"),
+            )
+            self.assertEqual(c89["deleted_expired_90d"], 0)
+            self.assertTrue((self.images_dir / attach_img["file_path"]).is_file())
+
+            c91 = srv.run_image_retention_cleanup(
+                conn,
+                self.images_dir,
+                now_dt=srv.parse_iso_datetime("2027-03-02T12:00:00+07:00"),
+            )
+            self.ctx.commit_and_export(conn)
+            self.assertEqual(c91["deleted_expired_90d"], 1)
+            self.assertFalse((self.images_dir / attach_img["file_path"]).is_file())
+        finally:
+            conn.close()
+
+    def test_12_image_unsend_withdraws_pending_keeps_confirmed_and_blocks_late_ocr(self) -> None:
+        self.request_json("POST", "/api/reset", {})
+        sample_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
+        sample_b64 = base64.b64encode(sample_png).decode("ascii")
+        auth_h = {"Authorization": f"Bearer {self.internal_secret}"}
+
+        # 1. รูปมี 2 ข้อเสนอ: กดยืนยัน 1 ข้อเสนอ, อีก 1 ข้อเสนอค้าง pending -> unsend ต้องถอนเฉพาะ pending และคงข้อเสนอ/เหตุที่ยืนยันแล้วไว้
+        st1, r1 = self.request_json(
+            "POST",
+            "/api/internal/line-images",
+            {
+                "messageId": "mock-unsend-partial",
+                "webhookEventId": "ev-unsend-partial",
+                "receivedAt": "2026-11-12T08:00:00+07:00",
+                "mimeType": "image/png",
+                "imageBase64": sample_b64,
+                "ocrStatus": "done",
+                "ocrEngine": "gemini-3.6-flash",
+                "ocrResult": {
+                    "is_daily_report": True,
+                    "image_category": "daily_report",
+                    "khaeng_name": "ขอนแก่น",
+                    "report_date": "12 พ.ย. 69",
+                    "open_fault_items": [
+                        {"km": "539+715.50", "symptom": "คานลงช้า", "cause": "ระบบไฟฟ้า", "telegram": "หพ.11"},
+                        {"km": "241+515", "symptom": "คานไม่ลง", "cause": "กลไกคาน", "telegram": "กภ.22"},
+                    ],
+                },
+            },
+            headers=auth_h,
+        )
+        self.assertEqual(st1, 201)
+        img1 = r1["line_image"]
+        p_conf = next(p for p in r1["created_proposals"] if p["raw_km"] == "539+715.50")
+        p_pend = next(p for p in r1["created_proposals"] if p["raw_km"] == "241+515")
+        self.assertEqual(
+            self.request_json("POST", f"/api/proposals/{p_conf['id']}/review", {"action": "confirm", "reviewed_by": "กาน"})[0],
+            200,
+        )
+
+        st_u1, _ = self.request_json(
+            "POST",
+            "/api/internal/line-images/unsend",
+            {"messageId": "mock-unsend-partial", "receivedAt": "2026-11-12T08:01:00+07:00"},
+            headers=auth_h,
+        )
+        self.assertEqual(st_u1, 200)
+        _, boot1 = self.request_json("GET", "/api/bootstrap")
+        p_conf_after = next(p for p in boot1["proposals"] if p["id"] == p_conf["id"])
+        p_pend_after = next(p for p in boot1["proposals"] if p["id"] == p_pend["id"])
+        self.assertEqual(p_conf_after["status"], "confirmed")
+        self.assertEqual(p_pend_after["status"], "withdrawn")
+        self.assertTrue((self.images_dir / img1["file_path"]).is_file())  # คงรูปไว้เพราะมีเหตุที่ยืนยันแล้ว
+
+        # 2. รูปที่ยังไม่มียืนยันเลย -> unsend ถอน pending และลบไฟล์
+        st2, r2 = self.request_json(
+            "POST",
+            "/api/internal/line-images",
+            {
+                "messageId": "mock-unsend-all",
+                "webhookEventId": "ev-unsend-all",
+                "receivedAt": "2026-11-12T08:10:00+07:00",
+                "mimeType": "image/png",
+                "imageBase64": sample_b64,
+                "ocrStatus": "done",
+                "ocrEngine": "gemini-3.6-flash",
+                "ocrResult": {"is_daily_report": False, "image_category": "other"},
+            },
+            headers=auth_h,
+        )
+        self.assertEqual(st2, 201)
+        file2 = self.images_dir / r2["line_image"]["file_path"]
+        self.assertTrue(file2.is_file())
+        st_u2, res_u2 = self.request_json(
+            "POST",
+            "/api/internal/line-images/unsend",
+            {"messageId": "mock-unsend-all"},
+            headers=auth_h,
+        )
+        self.assertEqual(st_u2, 200)
+        self.assertEqual(res_u2["deleted_files"], 1)
+        self.assertFalse(file2.is_file())
+
+        # 3. กรณี unsend มาก่อน OCR เสร็จ -> tombstone กันผล OCR ที่มาทีหลัง
+        self.request_json(
+            "POST",
+            "/api/internal/line-images/unsend",
+            {"messageId": "mock-unsend-race"},
+            headers=auth_h,
+        )
+        st_race, res_race = self.request_json(
+            "POST",
+            "/api/internal/line-images",
+            {
+                "messageId": "mock-unsend-race",
+                "webhookEventId": "ev-unsend-race",
+                "receivedAt": "2026-11-12T08:15:00+07:00",
+                "mimeType": "image/png",
+                "imageBase64": sample_b64,
+                "ocrStatus": "done",
+                "ocrEngine": "gemini-3.6-flash",
+                "ocrResult": {"is_daily_report": True, "image_category": "daily_report", "khaeng_name": "ขอนแก่น"},
+            },
+            headers=auth_h,
+        )
+        self.assertEqual(st_race, 200)
+        self.assertTrue(res_race["ignored_unsent"])
+        self.assertEqual(res_race["created_proposals"], [])
 
 
 if __name__ == "__main__":

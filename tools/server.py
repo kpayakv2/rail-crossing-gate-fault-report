@@ -41,7 +41,7 @@ def load_dotenv(env_path: pathlib.Path) -> None:
     """โหลดค่าตั้งค่าจากไฟล์ .env เข้า os.environ (ไม่ทับค่าที่ตั้งไว้แล้ว)"""
     if not env_path.is_file():
         return
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+    for raw_line in env_path.read_text(encoding="utf-8-sig").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -52,9 +52,56 @@ def load_dotenv(env_path: pathlib.Path) -> None:
             os.environ.setdefault(key, val)
 
 
+TZ_BKK = dt.timezone(dt.timedelta(hours=7))
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+MIME_EXT_MAP = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+}
+
+
 def now_iso() -> str:
-    tz = dt.timezone(dt.timedelta(hours=7))
-    return dt.datetime.now(tz).isoformat(timespec="seconds")
+    return dt.datetime.now(TZ_BKK).isoformat(timespec="seconds")
+
+
+def parse_iso_datetime(raw: str | None) -> dt.datetime | None:
+    """แปลง ISO datetime หรือวันที่เป็น datetime (เขตเวลา +07:00)"""
+    if not raw:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        parsed = dt.datetime.fromisoformat(s)
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=TZ_BKK)
+        return parsed.astimezone(TZ_BKK)
+    except ValueError:
+        iso_date = parse_date_to_iso(s)
+        if iso_date:
+            d = dt.date.fromisoformat(iso_date)
+            return dt.datetime(d.year, d.month, d.day, tzinfo=TZ_BKK)
+    return None
+
+
+def add_hours_iso(raw_iso: str, hours: int) -> str:
+    base = parse_iso_datetime(raw_iso) or dt.datetime.now(TZ_BKK)
+    return (base + dt.timedelta(hours=hours)).isoformat(timespec="seconds")
+
+
+def verify_bearer_token(auth_header: str | None, expected_secret: str) -> bool:
+    """ตรวจ Authorization: Bearer <secret> ด้วย constant-time comparison"""
+    if not expected_secret or not auth_header:
+        return False
+    parts = auth_header.strip().split(None, 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return False
+    return hmac.compare_digest(parts[1].strip(), expected_secret)
 
 
 def parse_date_to_iso(raw: str | None) -> str | None:
@@ -150,6 +197,55 @@ def default_data_dir() -> pathlib.Path:
     return pathlib.Path.home() / "gate-data"
 
 
+def migrate_db(conn: sqlite3.Connection) -> None:
+    """อัปเดตสคีมาฐานข้อมูลเดิม (เช่น C:\\gate-data\\khonkaen.db) แบบปลอดภัยโดยไม่ล้างข้อมูลเก่า"""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS line_image (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            line_message_id INTEGER REFERENCES line_message(id),
+            webhook_event_id TEXT UNIQUE,
+            line_message_key TEXT,
+            inbox_id INTEGER,
+            image_set_id TEXT,
+            image_set_index INTEGER DEFAULT 0,
+            image_set_total INTEGER DEFAULT 0,
+            file_path TEXT,
+            mime_type TEXT,
+            byte_size INTEGER DEFAULT 0,
+            sha256 TEXT,
+            image_category TEXT NOT NULL DEFAULT 'other',
+            khaeng_name TEXT,
+            report_date TEXT,
+            ocr_engine TEXT,
+            ocr_status TEXT NOT NULL DEFAULT 'pending',
+            ocr_json TEXT,
+            triage_status TEXT NOT NULL DEFAULT 'other_pending',
+            attached_fault_id INTEGER REFERENCES fault(id),
+            received_at TEXT NOT NULL,
+            expires_at TEXT,
+            is_unsent INTEGER NOT NULL DEFAULT 0,
+            deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_line_image_msg_key ON line_image(line_message_key);
+        CREATE INDEX IF NOT EXISTS idx_line_image_set_id ON line_image(image_set_id);
+
+        CREATE TABLE IF NOT EXISTS line_unsent_tombstone (
+            line_message_key TEXT PRIMARY KEY,
+            unsent_at TEXT NOT NULL
+        );
+        """
+    )
+    prop_cols = {r[1] for r in conn.execute("PRAGMA table_info(proposal)").fetchall()}
+    if "line_image_id" not in prop_cols:
+        conn.execute("ALTER TABLE proposal ADD COLUMN line_image_id INTEGER REFERENCES line_image(id)")
+    if "image_set_id" not in prop_cols:
+        conn.execute("ALTER TABLE proposal ADD COLUMN image_set_id TEXT")
+    if "khaeng_name" not in prop_cols:
+        conn.execute("ALTER TABLE proposal ADD COLUMN khaeng_name TEXT")
+    conn.commit()
+
+
 class AppContext:
     def __init__(
         self,
@@ -159,6 +255,7 @@ class AppContext:
         images_dir: pathlib.Path | None = None,
         sql_path: pathlib.Path | None = None,
         channel_secret: str | None = None,
+        internal_secret: str | None = None,
     ) -> None:
         self.root = root
         self.data_dir = pathlib.Path(data_dir) if data_dir is not None else default_data_dir()
@@ -167,13 +264,20 @@ class AppContext:
         # ฐานข้อมูลตอนรันจริงต้องไม่เขียนกลับลง data/khonkaen.sql (ใช้ส่งออกเฉพาะตอนทดสอบหรือระบุ sql_path ชัดเจน)
         self.sql_path = pathlib.Path(sql_path) if sql_path is not None else None
         self.channel_secret = channel_secret
+        self.internal_secret = internal_secret
         self.lock = threading.Lock()
+        self._last_cleanup_ts = 0.0
         self.ensure_db()
 
     def get_secret(self) -> str:
         if self.channel_secret is not None:
             return self.channel_secret
         return os.environ.get("LINE_CHANNEL_SECRET", "")
+
+    def get_internal_secret(self) -> str:
+        if self.internal_secret is not None:
+            return self.internal_secret
+        return os.environ.get("GATE_INTERNAL_SECRET", "")
 
     def ensure_db(self) -> None:
         self.images_dir.mkdir(parents=True, exist_ok=True)
@@ -184,6 +288,11 @@ class AppContext:
                 sql_path=self.sql_path,
                 export_sql_file=(self.sql_path is not None),
             )
+        conn = self.connect()
+        try:
+            migrate_db(conn)
+        finally:
+            conn.close()
 
     def reset_db(self) -> dict[str, Any]:
         with self.lock:
@@ -206,9 +315,165 @@ class AppContext:
         if self.sql_path is not None:
             init_db.export_sql(conn, self.sql_path)
 
+    def maybe_cleanup_expired_images(self) -> None:
+        now_ts = dt.datetime.now(TZ_BKK).timestamp()
+        if now_ts - self._last_cleanup_ts < 900.0:
+            return
+        self._last_cleanup_ts = now_ts
+        with self.lock:
+            conn = self.connect()
+            try:
+                res = run_image_retention_cleanup(conn, self.images_dir)
+                if res["deleted_other_24h"] or res["deleted_expired_90d"]:
+                    self.commit_and_export(conn)
+            finally:
+                conn.close()
+
 
 def rows_to_dicts(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
+
+
+def _safe_json_loads(raw: str | None) -> Any:
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_ocr_result(raw_ocr: Any) -> dict[str, Any] | None:
+    if isinstance(raw_ocr, dict):
+        return raw_ocr
+    if isinstance(raw_ocr, str):
+        txt = raw_ocr.strip()
+        if not txt:
+            return None
+        txt = re.sub(r"^```(?:json)?\s*", "", txt, flags=re.IGNORECASE)
+        txt = re.sub(r"\s*```$", "", txt).strip()
+        parsed = _safe_json_loads(txt)
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def _decode_and_save_image(
+    images_dir: pathlib.Path,
+    image_b64: str,
+    mime_type: str,
+    message_key: str,
+    received_at: str,
+) -> tuple[str, str, int, str]:
+    """ถอดรหัส base64 แล้วเขียนไฟล์รูปลง images_dir นอกรีโป"""
+    b64_clean = (image_b64 or "").strip()
+    if b64_clean.startswith("data:") and ";base64," in b64_clean:
+        header, b64_clean = b64_clean.split(";base64,", 1)
+        if not mime_type:
+            mime_type = header[5:]
+    try:
+        raw_bytes = base64.b64decode(b64_clean, validate=True)
+    except Exception as exc:
+        raise ValueError("ข้อมูล imageBase64 ไม่ถูกต้อง") from exc
+    if not raw_bytes:
+        raise ValueError("ไฟล์รูปว่างเปล่า")
+    if len(raw_bytes) > MAX_IMAGE_BYTES:
+        raise ValueError("ไฟล์รูปมีขนาดใหญ่เกิน 20 MB")
+
+    clean_mime = str(mime_type or "image/jpeg").split(";")[0].strip().lower()
+    ext = MIME_EXT_MAP.get(clean_mime, ".jpg")
+    month_part = (received_at or now_iso())[:7]
+    if not re.fullmatch(r"\d{4}-\d{2}", month_part):
+        month_part = now_iso()[:7]
+    safe_key = re.sub(r"[^A-Za-z0-9_-]", "_", str(message_key or "img"))[:64] or "img"
+    sha = hashlib.sha256(raw_bytes).hexdigest()
+    rel_path = f"{month_part}/{safe_key}_{sha[:8]}{ext}"
+    target = (images_dir / rel_path).resolve()
+    if images_dir.resolve() not in target.parents:
+        raise ValueError("พาธไฟล์รูปไม่ถูกต้อง")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(raw_bytes)
+    return rel_path, sha, len(raw_bytes), clean_mime
+
+
+def _safe_delete_image_file(images_dir: pathlib.Path, rel_path: str | None) -> None:
+    if not rel_path:
+        return
+    root_resolved = images_dir.resolve()
+    target = (root_resolved / rel_path).resolve()
+    if root_resolved in target.parents and target.is_file():
+        target.unlink(missing_ok=True)
+
+
+def _known_khaengs(conn: sqlite3.Connection) -> list[str]:
+    rows = conn.execute("SELECT DISTINCT khaeng FROM unit_ton ORDER BY khaeng").fetchall()
+    return [r[0] for r in rows if r[0]]
+
+
+def _dedup_and_insert_proposals(
+    conn: sqlite3.Connection,
+    line_message_id: int,
+    proposals: list[dict[str, Any]],
+    *,
+    line_image_id: int | None = None,
+    image_set_id: str | None = None,
+    khaeng_name: str | None = None,
+) -> list[dict[str, Any]]:
+    """บันทึกข้อเสนอใหม่ลงตาราง proposal โดยกันซ้ำกับข้อเสนอสถานะ pending เดิม"""
+    existing_pending = conn.execute(
+        "SELECT proposal_kind, registry_change_kind, gate_id, raw_km, khaeng_name, proposed_payload_json FROM proposal WHERE status = 'pending'"
+    ).fetchall()
+    seen_keys: set[tuple[Any, ...]] = set()
+    for row in existing_pending:
+        p_kind = row["proposal_kind"]
+        payload_obj = _safe_json_loads(row["proposed_payload_json"]) or {}
+        if p_kind == "registry_change":
+            seen_keys.add((p_kind, row["registry_change_kind"], row["gate_id"], payload_obj.get("gate_type"), row["khaeng_name"]))
+        elif row["gate_id"] is None and not (row["raw_km"] or "").strip():
+            seen_keys.add((p_kind, None, "", payload_obj.get("note", ""), row["khaeng_name"]))
+        else:
+            seen_keys.add((p_kind, row["gate_id"], row["raw_km"], row["khaeng_name"]))
+
+    created: list[dict[str, Any]] = []
+    for p in proposals:
+        p_kind = p["proposal_kind"]
+        p_payload = p["proposed_payload"]
+        if p_kind == "registry_change":
+            key: tuple[Any, ...] = (p_kind, p["registry_change_kind"], p["gate_id"], p_payload.get("gate_type"), khaeng_name)
+        elif p.get("gate_id") is None and not str(p.get("raw_km") or "").strip():
+            key = (p_kind, None, "", p_payload.get("note", ""), khaeng_name)
+        else:
+            key = (p_kind, p.get("gate_id"), p.get("raw_km"), khaeng_name)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+
+        cur = conn.execute(
+            """
+            INSERT INTO proposal (
+                line_message_id, line_image_id, image_set_id, khaeng_name,
+                proposal_kind, registry_change_kind,
+                gate_id, fault_id, raw_km, km_match_status, km_diff_meters,
+                proposed_payload_json, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+            """,
+            (
+                line_message_id,
+                line_image_id,
+                image_set_id or None,
+                khaeng_name or None,
+                p_kind,
+                p.get("registry_change_kind"),
+                p.get("gate_id"),
+                p.get("fault_id"),
+                p.get("raw_km"),
+                p.get("km_match_status"),
+                p.get("km_diff_meters"),
+                json.dumps(p_payload, ensure_ascii=False),
+            ),
+        )
+        created.append(dict(conn.execute("SELECT * FROM proposal WHERE id = ?", (cur.lastrowid,)).fetchone()))
+    return created
 
 
 def ingest_daily_report_into_db(
@@ -224,57 +489,358 @@ def ingest_daily_report_into_db(
         ).fetchall()
     )
     generated = plr.generate_proposals_from_daily_report(raw_text, gates, open_faults)
-
-    existing_pending = conn.execute(
-        "SELECT proposal_kind, registry_change_kind, gate_id, raw_km, proposed_payload_json FROM proposal WHERE status = 'pending'"
-    ).fetchall()
-    seen_keys: set[tuple[Any, ...]] = set()
-    for row in existing_pending:
-        p_kind = row["proposal_kind"]
-        if p_kind == "registry_change":
-            payload_obj = json.loads(row["proposed_payload_json"])
-            seen_keys.add((p_kind, row["registry_change_kind"], row["gate_id"], payload_obj.get("gate_type")))
-        else:
-            seen_keys.add((p_kind, row["gate_id"], row["raw_km"]))
-
-    created: list[dict[str, Any]] = []
-    for p in generated["proposals"]:
-        p_kind = p["proposal_kind"]
-        if p_kind == "registry_change":
-            key: tuple[Any, ...] = (p_kind, p["registry_change_kind"], p["gate_id"], p["proposed_payload"].get("gate_type"))
-        else:
-            key = (p_kind, p["gate_id"], p["raw_km"])
-        if key in seen_keys:
-            continue
-        seen_keys.add(key)
-
-        cur = conn.execute(
-            """
-            INSERT INTO proposal (
-                line_message_id, proposal_kind, registry_change_kind,
-                gate_id, fault_id, raw_km, km_match_status, km_diff_meters,
-                proposed_payload_json, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-            """,
-            (
-                line_message_id,
-                p_kind,
-                p.get("registry_change_kind"),
-                p.get("gate_id"),
-                p.get("fault_id"),
-                p.get("raw_km"),
-                p.get("km_match_status"),
-                p.get("km_diff_meters"),
-                json.dumps(p["proposed_payload"], ensure_ascii=False),
-            ),
-        )
-        created.append(dict(conn.execute("SELECT * FROM proposal WHERE id = ?", (cur.lastrowid,)).fetchone()))
-
+    created = _dedup_and_insert_proposals(
+        conn,
+        line_message_id,
+        generated["proposals"],
+        khaeng_name="ขอนแก่น",
+    )
     return {
         "report_date": generated["report_date"],
         "items_count": generated["items_count"],
         "created_proposals": created,
     }
+
+
+def _generate_and_store_ocr_proposals(
+    conn: sqlite3.Connection,
+    *,
+    line_message_id: int,
+    line_image_id: int,
+    image_set_id: str | None,
+    ocr_obj: dict[str, Any],
+    khaeng_override: str | None = None,
+) -> dict[str, Any]:
+    gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE is_active = 1 ORDER BY seq, id").fetchall())
+    open_faults = rows_to_dicts(
+        conn.execute(
+            "SELECT f.*, g.km FROM fault f JOIN gate g ON g.id = f.gate_id WHERE f.cancel_telegram IS NULL"
+        ).fetchall()
+    )
+    generated = plr.generate_proposals_from_ocr_payload(
+        ocr_obj,
+        gates,
+        open_faults,
+        known_khaengs=_known_khaengs(conn),
+        khaeng_override=khaeng_override,
+    )
+    created: list[dict[str, Any]] = []
+    if generated["has_registry"] and generated["proposals"]:
+        created = _dedup_and_insert_proposals(
+            conn,
+            line_message_id,
+            generated["proposals"],
+            line_image_id=line_image_id,
+            image_set_id=image_set_id,
+            khaeng_name=generated["khaeng"] or None,
+        )
+    return {"generated": generated, "created_proposals": created}
+
+
+def _serialize_line_image(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+    d = dict(row)
+    ocr_parsed = _parse_ocr_result(d.get("ocr_json"))
+    d["file_url"] = None if d.get("deleted_at") or not d.get("file_path") else f"/api/line-images/{d['id']}/file"
+    d["ocr_summary"] = ocr_parsed.get("summary") if isinstance(ocr_parsed, dict) else None
+    d["notes_or_anomalies"] = ocr_parsed.get("notes_or_anomalies") if isinstance(ocr_parsed, dict) else []
+    d["ocr_parsed"] = ocr_parsed
+    return d
+
+
+def ingest_line_image_into_db(
+    conn: sqlite3.Connection,
+    images_dir: pathlib.Path,
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    """รับรูปและผลอ่าน JSON จาก n8n บันทึกไฟล์ลงนอกรีโป แยกตามแขวง และสร้างข้อเสนอหรือพักไว้ใน 'รูปอื่น'"""
+    msg_key = str(data.get("messageId") or "").strip()
+    ev_id = str(data.get("webhookEventId") or "").strip() or (f"img-{msg_key}" if msg_key else "")
+    if not msg_key and not ev_id:
+        raise ValueError("ต้องระบุ messageId หรือ webhookEventId")
+
+    if msg_key:
+        tomb = conn.execute("SELECT 1 FROM line_unsent_tombstone WHERE line_message_key = ?", (msg_key,)).fetchone()
+        unsent_existing = conn.execute(
+            "SELECT 1 FROM line_image WHERE line_message_key = ? AND is_unsent = 1", (msg_key,)
+        ).fetchone()
+        if tomb or unsent_existing:
+            return {"ok": True, "ignored_unsent": True, "created_proposals": []}
+
+    if ev_id:
+        dup = conn.execute("SELECT * FROM line_image WHERE webhook_event_id = ?", (ev_id,)).fetchone()
+        if dup:
+            return {
+                "ok": True,
+                "duplicate": True,
+                "line_image": _serialize_line_image(dup),
+                "created_proposals": [],
+                "khaeng": dup["khaeng_name"] or "",
+            }
+
+    received_at = str(data.get("receivedAt") or now_iso()).strip()
+    image_set_id = str(data.get("imageSetId") or "").strip() or None
+    image_set_index = int(data.get("imageSetIndex") or 0)
+    image_set_total = int(data.get("imageSetTotal") or 0)
+    inbox_id = data.get("inboxId")
+    inbox_id_val = int(inbox_id) if isinstance(inbox_id, (int, float)) else None
+
+    rel_path = ""
+    sha = ""
+    byte_size = int(data.get("byteSize") or 0)
+    clean_mime = str(data.get("mimeType") or "image/jpeg").split(";")[0].strip().lower()
+    image_b64 = str(data.get("imageBase64") or "").strip()
+    if image_b64:
+        rel_path, sha, byte_size, clean_mime = _decode_and_save_image(
+            images_dir, image_b64, clean_mime, msg_key or ev_id, received_at
+        )
+
+    ocr_obj = _parse_ocr_result(data.get("ocrResult"))
+    raw_ocr_status = str(data.get("ocrStatus") or "").strip().lower()
+    ocr_engine = str(data.get("ocrEngine") or "").strip() or None
+    if ocr_obj is not None and raw_ocr_status != "failed":
+        ocr_status = "done"
+    elif raw_ocr_status == "skipped":
+        ocr_status = "skipped"
+    else:
+        ocr_status = "failed"
+
+    raw_cat = ""
+    report_date = ""
+    khaeng_norm = ""
+    if ocr_obj is not None:
+        raw_cat = str(ocr_obj.get("image_category") or "").strip().lower()
+        if not raw_cat and ocr_obj.get("is_daily_report"):
+            raw_cat = "daily_report"
+        report_date = plr.normalize_thai_date(str(ocr_obj.get("report_date") or ""))
+        khaeng_norm = plr.normalize_khaeng_name(ocr_obj.get("khaeng_name"), _known_khaengs(conn))
+
+    if ocr_status != "done":
+        image_category = "unreadable" if ocr_status == "failed" else "other"
+    elif raw_cat in ("daily_report", "fault_notice", "field_photo", "other"):
+        image_category = raw_cat
+    else:
+        image_category = "other"
+
+    msg_kind = "daily_report" if image_category == "daily_report" else ("incident" if image_category == "fault_notice" else "other")
+    summary_txt = f"[รูปรายงาน {khaeng_norm or 'ไม่ระบุแขวง'} {report_date}]".strip()
+    msg_ev_id = f"imgmsg:{ev_id}" if ev_id else None
+    cur_msg = conn.execute(
+        """
+        INSERT INTO line_message (
+            webhook_event_id, line_message_id, group_id,
+            sender_user_id, sender_display_name, message_kind,
+            raw_text, received_at, is_edited, is_unsent, raw_webhook_json
+        ) VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, 0, 0, NULL)
+        """,
+        (msg_ev_id, msg_key or None, f"n8n ({ocr_engine or 'image'})", msg_kind, summary_txt, received_at),
+    )
+    line_msg_id = cur_msg.lastrowid
+
+    is_report_like = (ocr_status == "done" and image_category in ("daily_report", "fault_notice"))
+    triage_status = "other_pending"
+    expires_at: str | None = add_hours_iso(received_at, 24)
+    if is_report_like:
+        expires_at = None
+        triage_status = "report_ready"
+
+    cur_img = conn.execute(
+        """
+        INSERT INTO line_image (
+            line_message_id, webhook_event_id, line_message_key, inbox_id,
+            image_set_id, image_set_index, image_set_total,
+            file_path, mime_type, byte_size, sha256,
+            image_category, khaeng_name, report_date,
+            ocr_engine, ocr_status, ocr_json,
+            triage_status, attached_fault_id, received_at, expires_at, is_unsent, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 0, NULL)
+        """,
+        (
+            line_msg_id,
+            ev_id or None,
+            msg_key or None,
+            inbox_id_val,
+            image_set_id,
+            image_set_index,
+            image_set_total,
+            rel_path or None,
+            clean_mime,
+            byte_size,
+            sha or None,
+            image_category,
+            khaeng_norm or None,
+            report_date or None,
+            ocr_engine,
+            ocr_status,
+            json.dumps(ocr_obj, ensure_ascii=False) if ocr_obj is not None else None,
+            triage_status,
+            received_at,
+            expires_at,
+        ),
+    )
+    img_id = cur_img.lastrowid
+
+    created_proposals: list[dict[str, Any]] = []
+    has_registry = False
+    if is_report_like and ocr_obj is not None:
+        res_prop = _generate_and_store_ocr_proposals(
+            conn,
+            line_message_id=line_msg_id,
+            line_image_id=img_id,
+            image_set_id=image_set_id,
+            ocr_obj=ocr_obj,
+        )
+        created_proposals = res_prop["created_proposals"]
+        has_registry = bool(res_prop["generated"]["has_registry"])
+        if not has_registry:
+            conn.execute("UPDATE line_image SET triage_status = 'other_district' WHERE id = ?", (img_id,))
+
+    img_row = conn.execute("SELECT * FROM line_image WHERE id = ?", (img_id,)).fetchone()
+    return {
+        "ok": True,
+        "line_image": _serialize_line_image(img_row),
+        "created_proposals": created_proposals,
+        "has_registry": has_registry,
+        "khaeng": khaeng_norm,
+    }
+
+
+def apply_line_unsend(
+    conn: sqlite3.Connection,
+    images_dir: pathlib.Path,
+    message_key: str,
+    unsent_at: str | None = None,
+) -> dict[str, Any]:
+    """จัดการ unsend ทั้งข้อความและรูป: ถอนเฉพาะข้อเสนอ pending, คง confirmed ไว้, และเก็บบันทึกกัน OCR ที่มาช้า"""
+    ts = unsent_at or now_iso()
+    conn.execute(
+        """
+        INSERT INTO line_unsent_tombstone (line_message_key, unsent_at)
+        VALUES (?, ?)
+        ON CONFLICT(line_message_key) DO UPDATE SET unsent_at = excluded.unsent_at
+        """,
+        (message_key, ts),
+    )
+
+    msg_rows = conn.execute("SELECT id FROM line_message WHERE line_message_id = ?", (message_key,)).fetchall()
+    msg_ids = [r["id"] for r in msg_rows]
+    if msg_ids:
+        placeholders = ",".join("?" for _ in msg_ids)
+        conn.execute(
+            f"UPDATE line_message SET is_unsent = 1, raw_text = '[ยกเลิกข้อความ]', raw_webhook_json = NULL WHERE id IN ({placeholders})",
+            msg_ids,
+        )
+        conn.execute(
+            f"UPDATE proposal SET status = 'withdrawn' WHERE line_message_id IN ({placeholders}) AND status = 'pending'",
+            msg_ids,
+        )
+
+    img_rows = conn.execute(
+        "SELECT * FROM line_image WHERE line_message_key = ?",
+        (message_key,),
+    ).fetchall()
+    withdrawn_imgs = 0
+    deleted_files = 0
+    for img in img_rows:
+        conn.execute(
+            "UPDATE proposal SET status = 'withdrawn' WHERE line_image_id = ? AND status = 'pending'",
+            (img["id"],),
+        )
+        has_confirmed = conn.execute(
+            "SELECT 1 FROM proposal WHERE (line_image_id = ? OR line_message_id = ?) AND status = 'confirmed' LIMIT 1",
+            (img["id"], img["line_message_id"]),
+        ).fetchone()
+        has_fault = bool(img["attached_fault_id"])
+        conn.execute("UPDATE line_image SET is_unsent = 1 WHERE id = ?", (img["id"],))
+        if not has_confirmed and not has_fault:
+            _safe_delete_image_file(images_dir, img["file_path"])
+            conn.execute(
+                "UPDATE line_image SET triage_status = 'unsent', deleted_at = COALESCE(deleted_at, ?) WHERE id = ?",
+                (ts, img["id"]),
+            )
+            deleted_files += 1
+        withdrawn_imgs += 1
+
+    return {"ok": True, "messages_matched": len(msg_ids), "images_matched": withdrawn_imgs, "deleted_files": deleted_files}
+
+
+def run_image_retention_cleanup(
+    conn: sqlite3.Connection,
+    images_dir: pathlib.Path,
+    now_dt: dt.datetime | None = None,
+) -> dict[str, int]:
+    """ลบไฟล์รูปที่ครบอายุ: 'รูปอื่น' ครบ 24 ชม. และรูปรายงาน/รูปหน้างานหลังปิดเหตุครบ 90 วัน"""
+    current = now_dt or dt.datetime.now(TZ_BKK)
+    now_str = current.isoformat(timespec="seconds")
+    deleted_other_24h = 0
+    deleted_expired_90d = 0
+
+    # 1. หมวด 'รูปอื่น' ที่ไม่มีใครกดภายใน 24 ชม.
+    other_rows = conn.execute(
+        "SELECT id, file_path, expires_at FROM line_image WHERE triage_status = 'other_pending' AND deleted_at IS NULL AND expires_at IS NOT NULL"
+    ).fetchall()
+    for r in other_rows:
+        exp_dt = parse_iso_datetime(r["expires_at"])
+        if exp_dt and current >= exp_dt:
+            _safe_delete_image_file(images_dir, r["file_path"])
+            conn.execute(
+                "UPDATE line_image SET triage_status = 'expired_deleted', deleted_at = ? WHERE id = ?",
+                (now_str, r["id"]),
+            )
+            deleted_other_24h += 1
+
+    # 2. รูปรายงานและรูปที่ผูกกับเหตุขัดข้อง -> เก็บจนปิดเหตุครบ 90 วัน (ถ้าไม่มีเหตุผูก นับ 90 วันจากวันที่รายงาน/รับเข้า)
+    keep_rows = conn.execute(
+        """
+        SELECT id, line_message_id, file_path, attached_fault_id, report_date, received_at
+        FROM line_image
+        WHERE deleted_at IS NULL AND triage_status IN ('report_ready', 'attached_to_fault', 'other_district')
+        """
+    ).fetchall()
+    for img in keep_rows:
+        fault_rows = conn.execute(
+            """
+            SELECT DISTINCT f.id, f.cancel_telegram, f.cancelled_at, f.updated_at
+            FROM fault f
+            WHERE f.id = ?
+               OR f.source_proposal_id IN (
+                   SELECT id FROM proposal WHERE line_image_id = ? OR line_message_id = ?
+               )
+               OR f.id IN (
+                   SELECT fp.fault_id FROM fault_progress fp
+                   JOIN proposal p ON p.id = fp.source_proposal_id
+                   WHERE p.line_image_id = ? OR p.line_message_id = ?
+               )
+            """,
+            (img["attached_fault_id"], img["id"], img["line_message_id"], img["id"], img["line_message_id"]),
+        ).fetchall()
+
+        if fault_rows:
+            if any(fr["cancel_telegram"] is None for fr in fault_rows):
+                continue
+            close_dates = [
+                parse_iso_datetime(fr["cancelled_at"] or fr["updated_at"])
+                for fr in fault_rows
+                if (fr["cancelled_at"] or fr["updated_at"])
+            ]
+            close_dates = [d for d in close_dates if d is not None]
+            if not close_dates:
+                continue
+            expire_at = max(close_dates) + dt.timedelta(days=90)
+        else:
+            ref_dt = parse_iso_datetime(img["report_date"]) or parse_iso_datetime(img["received_at"])
+            if not ref_dt:
+                continue
+            expire_at = ref_dt + dt.timedelta(days=90)
+
+        if current >= expire_at:
+            _safe_delete_image_file(images_dir, img["file_path"])
+            conn.execute(
+                "UPDATE line_image SET triage_status = 'expired_deleted', deleted_at = ? WHERE id = ?",
+                (now_str, img["id"]),
+            )
+            deleted_expired_90d += 1
+
+    return {"deleted_other_24h": deleted_other_24h, "deleted_expired_90d": deleted_expired_90d}
 
 
 def build_bootstrap_payload(conn: sqlite3.Connection) -> dict[str, Any]:
@@ -286,6 +852,19 @@ def build_bootstrap_payload(conn: sqlite3.Connection) -> dict[str, Any]:
     registry_history = rows_to_dicts(conn.execute("SELECT * FROM registry_history ORDER BY id DESC").fetchall())
     daily_confirmations = rows_to_dicts(conn.execute("SELECT * FROM daily_confirmation ORDER BY confirm_date DESC, id DESC").fetchall())
     line_messages = rows_to_dicts(conn.execute("SELECT id, webhook_event_id, line_message_id, group_id, sender_user_id, sender_display_name, message_kind, raw_text, received_at, is_edited, is_unsent FROM line_message ORDER BY id DESC").fetchall())
+    line_images = [
+        _serialize_line_image(r)
+        for r in conn.execute(
+            """
+            SELECT id, line_message_id, webhook_event_id, line_message_key, inbox_id,
+                   image_set_id, image_set_index, image_set_total, file_path, mime_type, byte_size,
+                   image_category, khaeng_name, report_date, ocr_engine, ocr_status, ocr_json,
+                   triage_status, attached_fault_id, received_at, expires_at, is_unsent, deleted_at
+            FROM line_image
+            ORDER BY received_at DESC, id DESC
+            """
+        ).fetchall()
+    ]
 
     repeat_map = compute_repeat_faults(faults)
     for g in gates:
@@ -302,6 +881,7 @@ def build_bootstrap_payload(conn: sqlite3.Connection) -> dict[str, Any]:
         "registry_history": registry_history,
         "daily_confirmations": daily_confirmations,
         "line_messages": line_messages,
+        "line_images": line_images,
     }
 
 
@@ -377,6 +957,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 return
 
             if path == "/api/bootstrap":
+                ctx.maybe_cleanup_expired_images()
                 with ctx.lock:
                     conn = ctx.connect()
                     try:
@@ -384,6 +965,11 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     finally:
                         conn.close()
                 self.send_json(HTTPStatus.OK, payload)
+                return
+
+            m_img_file = re.fullmatch(r"/api/line-images/(\d+)/file", path)
+            if m_img_file:
+                self._handle_get_line_image_file(int(m_img_file.group(1)))
                 return
 
             if path == "/api/gates":
@@ -527,7 +1113,280 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 self._handle_ingest_line_report(data)
                 return
 
+            if path == "/api/internal/line-images":
+                self._handle_internal_ingest_image(data)
+                return
+
+            if path == "/api/internal/line-images/unsend":
+                self._handle_internal_unsend_image(data)
+                return
+
+            m_mark_rep = re.fullmatch(r"/api/line-images/(\d+)/mark-report", path)
+            if m_mark_rep:
+                self._handle_mark_image_as_report(int(m_mark_rep.group(1)), data)
+                return
+
+            m_manual_prop = re.fullmatch(r"/api/line-images/(\d+)/manual-proposal", path)
+            if m_manual_prop:
+                self._handle_manual_proposal_from_image(int(m_manual_prop.group(1)), data)
+                return
+
+            m_attach_fault = re.fullmatch(r"/api/line-images/(\d+)/attach-fault", path)
+            if m_attach_fault:
+                self._handle_attach_image_to_fault(int(m_attach_fault.group(1)), data)
+                return
+
+            if path == "/api/maintenance/cleanup":
+                self._handle_maintenance_cleanup()
+                return
+
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "ไม่พบเส้นทางที่ร้องขอ"})
+
+        def _handle_get_line_image_file(self, image_id: int) -> None:
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    row = conn.execute(
+                        "SELECT file_path, mime_type, deleted_at FROM line_image WHERE id = ?",
+                        (image_id,),
+                    ).fetchone()
+                finally:
+                    conn.close()
+            if not row or row["deleted_at"] or not row["file_path"]:
+                self.send_json(HTTPStatus.NOT_FOUND, {"error": "ไม่พบรูปภาพที่ร้องขอ"})
+                return
+            root_resolved = ctx.images_dir.resolve()
+            target = (root_resolved / row["file_path"]).resolve()
+            if root_resolved not in target.parents or not target.is_file():
+                self.send_json(HTTPStatus.NOT_FOUND, {"error": "ไม่พบไฟล์รูปภาพในพื้นที่จัดเก็บ"})
+                return
+            data = target.read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", row["mime_type"] or "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "private, max-age=300")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _handle_internal_ingest_image(self, data: dict[str, Any]) -> None:
+            if not verify_bearer_token(self.headers.get("Authorization"), ctx.get_internal_secret()):
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "สิทธิ์ Bearer ไม่ถูกต้อง"})
+                return
+            try:
+                with ctx.lock:
+                    conn = ctx.connect()
+                    try:
+                        res = ingest_line_image_into_db(conn, ctx.images_dir, data)
+                        ctx.commit_and_export(conn)
+                    finally:
+                        conn.close()
+            except ValueError as exc:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+            status = HTTPStatus.OK if (res.get("duplicate") or res.get("ignored_unsent")) else HTTPStatus.CREATED
+            self.send_json(status, res)
+
+        def _handle_internal_unsend_image(self, data: dict[str, Any]) -> None:
+            if not verify_bearer_token(self.headers.get("Authorization"), ctx.get_internal_secret()):
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "สิทธิ์ Bearer ไม่ถูกต้อง"})
+                return
+            msg_key = str(data.get("messageId") or "").strip()
+            if not msg_key:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "กรุณาระบุ messageId"})
+                return
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    res = apply_line_unsend(conn, ctx.images_dir, msg_key, str(data.get("receivedAt") or "").strip() or None)
+                    ctx.commit_and_export(conn)
+                finally:
+                    conn.close()
+            self.send_json(HTTPStatus.OK, res)
+
+        def _handle_mark_image_as_report(self, image_id: int, data: dict[str, Any]) -> None:
+            khaeng_override = str(data.get("khaeng_name") or "").strip() or None
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    img = conn.execute("SELECT * FROM line_image WHERE id = ?", (image_id,)).fetchone()
+                    if not img or img["deleted_at"]:
+                        self.send_json(HTTPStatus.NOT_FOUND, {"error": "ไม่พบรูปภาพที่ระบุ"})
+                        return
+                    conn.execute(
+                        "UPDATE line_image SET image_category = 'daily_report', expires_at = NULL WHERE id = ?",
+                        (image_id,),
+                    )
+                    if img["line_message_id"]:
+                        conn.execute(
+                            "UPDATE line_message SET message_kind = 'daily_report' WHERE id = ?",
+                            (img["line_message_id"],),
+                        )
+                    created_proposals: list[dict[str, Any]] = []
+                    has_registry = False
+                    ocr_obj = _parse_ocr_result(img["ocr_json"])
+                    if ocr_obj is not None:
+                        res_prop = _generate_and_store_ocr_proposals(
+                            conn,
+                            line_message_id=img["line_message_id"],
+                            line_image_id=image_id,
+                            image_set_id=img["image_set_id"],
+                            ocr_obj=ocr_obj,
+                            khaeng_override=khaeng_override,
+                        )
+                        created_proposals = res_prop["created_proposals"]
+                        has_registry = bool(res_prop["generated"]["has_registry"])
+                        eff_khaeng = res_prop["generated"]["khaeng"]
+                        new_triage = "report_ready" if (has_registry or not eff_khaeng) else "other_district"
+                        if eff_khaeng:
+                            conn.execute(
+                                "UPDATE line_image SET khaeng_name = ?, triage_status = ? WHERE id = ?",
+                                (eff_khaeng, new_triage, image_id),
+                            )
+                        else:
+                            conn.execute("UPDATE line_image SET triage_status = ? WHERE id = ?", (new_triage, image_id))
+                    else:
+                        if khaeng_override:
+                            eff_khaeng = plr.normalize_khaeng_name(khaeng_override, _known_khaengs(conn))
+                            conn.execute(
+                                "UPDATE line_image SET khaeng_name = ?, triage_status = 'report_ready' WHERE id = ?",
+                                (eff_khaeng, image_id),
+                            )
+                        else:
+                            conn.execute("UPDATE line_image SET triage_status = 'report_ready' WHERE id = ?", (image_id,))
+                    ctx.commit_and_export(conn)
+                    updated_img = _serialize_line_image(conn.execute("SELECT * FROM line_image WHERE id = ?", (image_id,)).fetchone())
+                finally:
+                    conn.close()
+            self.send_json(HTTPStatus.OK, {"ok": True, "line_image": updated_img, "created_proposals": created_proposals, "has_registry": has_registry})
+
+        def _handle_manual_proposal_from_image(self, image_id: int, data: dict[str, Any]) -> None:
+            gate_id = data.get("gate_id")
+            if gate_id is not None and not isinstance(gate_id, int):
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "gate_id ต้องเป็นตัวเลข"})
+                return
+            ts = now_iso()
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    img = conn.execute("SELECT * FROM line_image WHERE id = ?", (image_id,)).fetchone()
+                    if not img or img["deleted_at"]:
+                        self.send_json(HTTPStatus.NOT_FOUND, {"error": "ไม่พบรูปภาพที่ระบุ"})
+                        return
+                    gate_row = conn.execute("SELECT * FROM gate WHERE id = ?", (gate_id,)).fetchone() if gate_id else None
+                    if gate_id and not gate_row:
+                        self.send_json(HTTPStatus.NOT_FOUND, {"error": "ไม่พบเครื่องกั้นที่ระบุ"})
+                        return
+                    open_fault = (
+                        conn.execute("SELECT * FROM fault WHERE gate_id = ? AND cancel_telegram IS NULL", (gate_id,)).fetchone()
+                        if gate_id
+                        else None
+                    )
+                    khaeng = (
+                        (gate_row["khaeng"] if gate_row else None)
+                        or plr.normalize_khaeng_name(data.get("khaeng_name") or img["khaeng_name"], _known_khaengs(conn))
+                        or "ขอนแก่น"
+                    )
+                    p_kind = "fault_progress" if open_fault else "open_fault"
+                    payload: dict[str, Any] = {
+                        "km": gate_row["km"] if gate_row else None,
+                        "raw_km": str(data.get("raw_km") or (gate_row["km"] if gate_row else "")),
+                        "between": gate_row["between_stations"] if gate_row else "",
+                        "symptom": str(data.get("symptom") or "ยังไม่ระบุ").strip(),
+                        "cause": str(data.get("cause") or "ไม่ทราบสาเหตุ").strip(),
+                        "usability": str(data.get("usability") or "ใช้ไม่ได้").strip(),
+                        "watchkeeper_status": str(data.get("watchkeeper_status") or "ยังไม่ระบุ").strip(),
+                        "repair_status": str(data.get("repair_status") or "รอดำเนินการ").strip(),
+                        "report_telegram": str(data.get("report_telegram") or "—").strip(),
+                        "related_telegram": str(data.get("report_telegram") or "").strip() or None,
+                        "reported_at": str(data.get("reported_at") or img["report_date"] or img["received_at"][:10]).strip(),
+                        "note": str(data.get("note") or "สกัดเพิ่มจากรูปภาพโดยเจ้าหน้าที่").strip(),
+                    }
+                    line_msg_id = img["line_message_id"]
+                    if not line_msg_id:
+                        cur_m = conn.execute(
+                            """
+                            INSERT INTO line_message (
+                                webhook_event_id, line_message_id, group_id, sender_user_id,
+                                sender_display_name, message_kind, raw_text, received_at, is_edited, is_unsent, raw_webhook_json
+                            ) VALUES (NULL, ?, NULL, NULL, 'สร้างข้อเสนอจากรูป', 'daily_report', '[รูปภาพ]', ?, 0, 0, NULL)
+                            """,
+                            (img["line_message_key"], ts),
+                        )
+                        line_msg_id = cur_m.lastrowid
+                    cur_p = conn.execute(
+                        """
+                        INSERT INTO proposal (
+                            line_message_id, line_image_id, image_set_id, khaeng_name,
+                            proposal_kind, registry_change_kind, gate_id, fault_id, raw_km,
+                            km_match_status, km_diff_meters, proposed_payload_json, status
+                        ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 0, ?, 'pending')
+                        """,
+                        (
+                            line_msg_id,
+                            image_id,
+                            img["image_set_id"],
+                            khaeng,
+                            p_kind,
+                            gate_id,
+                            open_fault["id"] if open_fault else None,
+                            payload["raw_km"],
+                            "จับคู่ได้" if gate_id else "กม. ไม่ตรงทะเบียน",
+                            json.dumps(payload, ensure_ascii=False),
+                        ),
+                    )
+                    conn.execute(
+                        "UPDATE line_image SET image_category = 'daily_report', triage_status = 'report_ready', expires_at = NULL, line_message_id = ? WHERE id = ?",
+                        (line_msg_id, image_id),
+                    )
+                    ctx.commit_and_export(conn)
+                    prop_row = dict(conn.execute("SELECT * FROM proposal WHERE id = ?", (cur_p.lastrowid,)).fetchone())
+                finally:
+                    conn.close()
+            self.send_json(HTTPStatus.CREATED, {"ok": True, "proposal": prop_row})
+
+        def _handle_attach_image_to_fault(self, image_id: int, data: dict[str, Any]) -> None:
+            fault_id = data.get("fault_id")
+            if not isinstance(fault_id, int):
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "กรุณาระบุ fault_id ที่ต้องการผูก"})
+                return
+            actor = str(data.get("actor") or "สสญ.ขอ.").strip()
+            ts = now_iso()
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    img = conn.execute("SELECT * FROM line_image WHERE id = ?", (image_id,)).fetchone()
+                    if not img or img["deleted_at"]:
+                        self.send_json(HTTPStatus.NOT_FOUND, {"error": "ไม่พบรูปภาพที่ระบุ"})
+                        return
+                    f_row = conn.execute("SELECT * FROM fault WHERE id = ?", (fault_id,)).fetchone()
+                    if not f_row:
+                        self.send_json(HTTPStatus.NOT_FOUND, {"error": "ไม่พบเหตุขัดข้องที่ระบุ"})
+                        return
+                    file_url = f"/api/line-images/{image_id}/file"
+                    conn.execute(
+                        "UPDATE line_image SET attached_fault_id = ?, triage_status = 'attached_to_fault', expires_at = NULL WHERE id = ?",
+                        (fault_id, image_id),
+                    )
+                    if not f_row["photo_path"]:
+                        conn.execute(
+                            "UPDATE fault SET photo_path = ?, updated_by = ?, updated_at = ? WHERE id = ?",
+                            (file_url, actor, ts, fault_id),
+                        )
+                    ctx.commit_and_export(conn)
+                    updated_img = _serialize_line_image(conn.execute("SELECT * FROM line_image WHERE id = ?", (image_id,)).fetchone())
+                finally:
+                    conn.close()
+            self.send_json(HTTPStatus.OK, {"ok": True, "line_image": updated_img})
+
+        def _handle_maintenance_cleanup(self) -> None:
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    res = run_image_retention_cleanup(conn, ctx.images_dir)
+                    ctx.commit_and_export(conn)
+                finally:
+                    conn.close()
+            self.send_json(HTTPStatus.OK, {"ok": True, **res})
 
         def _handle_create_fault(self, data: dict[str, Any]) -> None:
             gate_id = data.get("gate_id")
@@ -756,9 +1615,20 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                         "SELECT received_at, message_kind, raw_text FROM line_message WHERE id = ?",
                         (prop["line_message_id"],),
                     ).fetchone()
+                    img_row = (
+                        conn.execute(
+                            "SELECT id, report_date, khaeng_name FROM line_image WHERE id = ?",
+                            (prop["line_image_id"],),
+                        ).fetchone()
+                        if prop["line_image_id"]
+                        else None
+                    )
+                    img_photo_url = f"/api/line-images/{prop['line_image_id']}/file" if prop["line_image_id"] else None
                     source_date = msg_row["received_at"][:10] if msg_row else ts[:10]
                     confirm_date = source_date
-                    if msg_row and msg_row["message_kind"] == "daily_report":
+                    if img_row and img_row["report_date"]:
+                        confirm_date = parse_date_to_iso(img_row["report_date"]) or source_date
+                    elif msg_row and msg_row["message_kind"] == "daily_report":
                         m_rd = re.search(r"ประจำวันที่\s*(\d{1,2}\s*[^\d\s]+\s*\d{2,4})", plr.to_arabic(msg_row["raw_text"]))
                         if m_rd:
                             confirm_date = parse_date_to_iso(m_rd.group(1)) or source_date
@@ -777,9 +1647,9 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                                     """
                                     INSERT INTO fault (
                                         gate_id, report_telegram, reported_at, symptom, cause,
-                                        usability, watchkeeper_status, repair_status,
+                                        usability, watchkeeper_status, repair_status, photo_path,
                                         source_channel, source_proposal_id, created_by, created_at, updated_by, updated_at
-                                    ) VALUES (?, ?, ?, ?, ?, 'ใช้ไม่ได้', 'ไม่ต้องจัด', 'รออะไหล่', 'line', ?, ?, ?, ?, ?)
+                                    ) VALUES (?, ?, ?, ?, ?, 'ใช้ไม่ได้', 'ไม่ต้องจัด', 'รออะไหล่', ?, 'line', ?, ?, ?, ?, ?)
                                     """,
                                     (
                                         target_gate_id,
@@ -787,6 +1657,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                                         edits.get("reported_at") or source_date,
                                         edits.get("symptom") or "อื่นๆ",
                                         edits.get("cause") or "โจรกรรม/ทำลายทรัพย์สิน",
+                                        edits.get("photo_path") or img_photo_url,
                                         proposal_id,
                                         actor,
                                         ts,
@@ -856,10 +1727,10 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                                 """
                                 INSERT INTO fault (
                                     gate_id, report_telegram, reported_at, symptom, cause,
-                                    usability, watchkeeper_status, repair_status,
+                                    usability, watchkeeper_status, repair_status, photo_path,
                                     cancel_telegram, cancelled_at, repair_detail, spare_parts,
                                     source_channel, source_proposal_id, created_by, created_at, updated_by, updated_at
-                                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'แก้ไขแล้ว', ?, ?, ?, ?, 'line', ?, ?, ?, ?, ?)
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'แก้ไขแล้ว', ?, ?, ?, ?, ?, 'line', ?, ?, ?, ?, ?)
                                 """,
                                 (
                                     target_gate_id,
@@ -869,6 +1740,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                                     merged.get("cause") or "ไม่ทราบสาเหตุ",
                                     merged.get("usability") or "ใช้ไม่ได้",
                                     merged.get("watchkeeper_status") or "ไม่ต้องจัด",
+                                    merged.get("photo_path") or img_photo_url,
                                     cancel_tel,
                                     rep_iso,
                                     merged.get("repair_detail") or merged.get("note") or "แก้ไขแล้วภายในวัน",
@@ -885,9 +1757,9 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                                 """
                                 INSERT INTO fault (
                                     gate_id, report_telegram, reported_at, symptom, cause,
-                                    usability, watchkeeper_status, repair_status,
+                                    usability, watchkeeper_status, repair_status, photo_path,
                                     source_channel, source_proposal_id, created_by, created_at, updated_by, updated_at
-                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'line', ?, ?, ?, ?, ?)
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'line', ?, ?, ?, ?, ?)
                                 """,
                                 (
                                     target_gate_id,
@@ -898,6 +1770,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                                     merged.get("usability") or "ใช้ไม่ได้",
                                     merged.get("watchkeeper_status") or "ยังไม่ระบุ",
                                     merged.get("repair_status") or "รอดำเนินการ",
+                                    merged.get("photo_path") or img_photo_url,
                                     proposal_id,
                                     actor,
                                     ts,
@@ -958,17 +1831,18 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                         (actor, ts, review_note, proposal_id),
                     )
                     if msg_row and msg_row["message_kind"] == "daily_report":
+                        confirm_khaeng = prop["khaeng_name"] or (img_row["khaeng_name"] if img_row else None) or "ขอนแก่น"
                         conn.execute(
                             """
                             INSERT INTO daily_confirmation (khaeng, confirm_date, method, line_message_id, confirmed_by, confirmed_at)
-                            VALUES ('ขอนแก่น', ?, 'line_import', ?, ?, ?)
+                            VALUES (?, ?, 'line_import', ?, ?, ?)
                             ON CONFLICT(khaeng, confirm_date) DO UPDATE SET
                                 method = excluded.method,
                                 line_message_id = excluded.line_message_id,
                                 confirmed_by = excluded.confirmed_by,
                                 confirmed_at = excluded.confirmed_at
                             """,
-                            (confirm_date, prop["line_message_id"], actor, ts),
+                            (confirm_khaeng, confirm_date, prop["line_message_id"], actor, ts),
                         )
                     ctx.commit_and_export(conn)
                     updated = dict(conn.execute("SELECT * FROM proposal WHERE id = ?", (proposal_id,)).fetchone())
@@ -1121,16 +1995,8 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                             unsend_obj = ev.get("unsend") or {}
                             mid = unsend_obj.get("messageId")
                             if mid:
-                                row = conn.execute("SELECT id FROM line_message WHERE line_message_id = ?", (mid,)).fetchone()
-                                if row:
-                                    conn.execute(
-                                        "UPDATE line_message SET is_unsent = 1, raw_text = '[ยกเลิกข้อความ]', raw_webhook_json = NULL WHERE id = ?",
-                                        (row["id"],),
-                                    )
-                                    conn.execute(
-                                        "UPDATE proposal SET status = 'withdrawn' WHERE line_message_id = ? AND status = 'pending'",
-                                        (row["id"],),
-                                    )
+                                u_res = apply_line_unsend(conn, ctx.images_dir, str(mid), recv_iso)
+                                if u_res["messages_matched"] or u_res["images_matched"]:
                                     unsent += 1
                     ctx.commit_and_export(conn)
                 finally:
@@ -1141,9 +2007,16 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
     return DemoHandler
 
 
-def serve(port: int = 8000, host: str = "127.0.0.1", data_dir: pathlib.Path | None = None) -> None:
+def _load_runtime_env(data_dir: pathlib.Path | None = None) -> None:
+    effective_dir = pathlib.Path(data_dir) if data_dir is not None else default_data_dir()
+    load_dotenv(effective_dir / "secrets" / ".env")
     load_dotenv(ROOT / ".env")
+
+
+def serve(port: int = 8000, host: str = "127.0.0.1", data_dir: pathlib.Path | None = None) -> None:
+    _load_runtime_env(data_dir)
     ctx = AppContext(root=ROOT, data_dir=data_dir)
+    ctx.maybe_cleanup_expired_images()
     server = ThreadingHTTPServer((host, port), make_handler(ctx))
     print(f"[OK] เปิดเซิร์ฟเวอร์เดโมที่ http://{host}:{port}")
     print(f"     ฐานข้อมูล SQLite: {ctx.db_path}")
@@ -1168,7 +2041,7 @@ def main() -> None:
     data_dir = pathlib.Path(args.data_dir) if args.data_dir else None
 
     if args.reset:
-        load_dotenv(ROOT / ".env")
+        _load_runtime_env(data_dir)
         ctx = AppContext(root=ROOT, data_dir=data_dir)
         summary = ctx.reset_db()
         print(f"[OK] เริ่มใหม่เรียบร้อย: {summary['khonkaen_gates']} เครื่อง, {summary['initial_proposals_count']} ข้อเสนอ")

@@ -1,70 +1,63 @@
 # ส่งต่องาน: LINE → n8n → เว็บเครื่องกั้นถนน
 
-อัปเดตล่าสุด: 30 พ.ย. 2569 (เวลาไทย)
+อัปเดตล่าสุด: 3 ธ.ค. 2569 (เวลาไทย) — รองรับระยะที่ 2 (#18 OCR รูปบน n8n + #20 รับรูป/แสดงข้างข้อเสนอ/จัดการรูปอื่น/เก็บรูป 90 วัน/unsend)
 
 ## สถานะสั้น ๆ
 
 | ส่วน | สถานะ |
 |---|---|
-| LINE OA เครื่องกั้น (OA ใหม่ แยกจาก `loco`) | ตั้ง Webhook มาที่ n8n แล้ว บอตอยู่ในกลุ่มแล้ว มีข้อความจริงเข้ามา |
-| n8n Workflow `LINE Gate Relay + Backup` | เปิดใช้งาน รับและเก็บข้อความครบ |
-| ส่งต่อไป `gate.smilesboo.com/webhook/line` | **ผ่านแล้ว**: เปลี่ยน Channel Secret เป็นของ OA ใหม่ และส่งซ้ำ 5 รายการที่ค้าง ได้ `200` ครบ |
-| n8n Workflow `LINE Gate Replay Failed` | กดรันเองได้ ใช้ส่งซ้ำแถว `failed` (ID `rGlr5fsgIxaiFepy`) |
-| เซิร์ฟเวอร์ gate + Cloudflare Tunnel | รันอยู่บนเครื่องของกาน (`127.0.0.1:8000`) |
+| LINE OA เครื่องกั้น | ตั้ง Webhook มาที่ n8n แล้ว มีข้อความและรูปจริงเข้ามา |
+| `LINE Gate Relay + Backup` (`JJrKCWOUipnwcFFj`) | รุ่นที่ใช้อยู่ (`348a8674-...`) รับข้อความ+ดึงรูปลง `line_gate_images` / รุ่นร่าง (`0ec33418-...`) เพิ่ม OCR+ส่งต่อรูปเข้าเว็บและแจ้ง `unsend` (รอยืนยัน publish หลังรีสตาร์ตเซิร์ฟเวอร์) |
+| Sub-workflow `Gate OCR Read Image` (`0KC72p4AAS7zv1Gi`) | **ร่างพร้อมใช้**: รองรับ `ocrProvider` (`gemini` = `models/gemini-3.6-flash`, `maxOutputTokens: 32768`; `typhoon_local` placeholder; `skip`) |
+| Sub-workflow `Gate Process and Forward Image` (`fZ9aryKaBadAWD5p`) | **ร่างพร้อมใช้**: อ่านแถวจาก `line_gate_images`, ใช้ผล OCR เดิมถ้าอ่านแล้ว, ส่งรูป+OCR JSON เข้าเว็บ แล้วอัปเดตสถานะ |
+| `LINE Gate Replay Failed` (`rGlr5fsgIxaiFepy`) | **ร่างพร้อมใช้**: เพิ่มสาขาส่งซ้ำแถวรูปที่ `fetchStatus=fetched` และ `forwardStatus=failed` |
+| เซิร์ฟเวอร์ gate + Cloudflare Tunnel | รันบนเครื่องของกาน (`127.0.0.1:8000` -> `gate.smilesboo.com`) — ต้องรีสตาร์ตหลังอัปเดตโค้ดเพื่อให้ `migrate_db` และ `/api/internal/line-images*` ทำงาน |
 
-**ปัญหาเดิม (แก้แล้ว 30 พ.ย. 09:40):** `LINE_CHANNEL_SECRET` ที่เก็บไว้เป็นของ OA ตัวเก่า ข้อความจริงเลยโดนตอบ `401` ทั้งหมด เปลี่ยนคีย์ใน OpenBot Vault และรีสตาร์ตเซิร์ฟเวอร์แล้ว
-
-**ยังไม่มีข้อเสนอใหม่บนหน้าเว็บ:** ทั้ง 5 รายการได้ `stored: 0` ซึ่งถูกตามที่ออกแบบไว้ เพราะเป็นการกด Verify, event ตอนบอตเข้ากลุ่ม, รูป 2 รูป และข้อความ "รับทราบครับ" ที่ `classify_line_text` จัดเป็น `other` ตามมติ #5 ต้องรอรายงานประจำวันที่เป็นข้อความตัวอักษรจริงก่อน
-
-## ลำดับการทำงาน
+## ลำดับการทำงาน (ระยะที่ 1 + ระยะที่ 2)
 
 ```mermaid
 flowchart LR
   LINE["LINE OA เครื่องกั้น"] -->|"POST + X-Line-Signature"| WH["n8n Webhook /webhook/line-gate"]
   WH -->|"ตอบ 200 ทันที"| LINE
-  WH --> CAP["Capture Raw Body: แปลง binary เป็นข้อความ UTF-8"]
-  CAP --> DT1["Data Table line_gate_inbox: insert สถานะ pending"]
-  DT1 --> FWD["HTTP POST gate.smilesboo.com/webhook/line"]
-  FWD --> DT2["Update สถานะ forwarded หรือ failed + รหัสตอบกลับ"]
-  FWD -.->|"Cloudflare Tunnel"| GATE["tools/server.py บนเครื่องกาน ตรวจ HMAC-SHA256"]
+  WH --> CAP["Capture Raw Body"] --> DT1["line_gate_inbox (insert pending)"]
+  DT1 --> FWD["HTTP POST /webhook/line"] --> DT2["Update forwarded/failed"]
+  DT1 --> EXT["Extract Image & Unsend Events"]
+  EXT -->|"image (line)"| FETCH["Fetch LINE Image (LINE OA Gate Bearer)"] --> STORE["line_gate_images (insert)"]
+  STORE -->|"fetched"| SUB2["Gate Process and Forward Image"]
+  SUB2 -->|"ยังไม่มี OCR"| SUB1["Gate OCR Read Image (Gemini 3.6 Flash)"] --> SAVEOCR["อัปเดต ocrStatus/ocrEngine/ocrText"] --> POSTWEB
+  SUB2 -->|"มี OCR แล้ว"| POSTWEB["HTTP POST /api/internal/line-images (Gate Server Internal Bearer)"] --> UPDIMG["อัปเดต forwardStatus/Code/Response/At"]
+  EXT -->|"unsend"| DEL["ลบแถวใน line_gate_images"] --> UNSEND["HTTP POST /api/internal/line-images/unsend"]
 ```
 
-- URL ที่ตั้งใน LINE Developers Console: `https://n8n.smilesboo.com/webhook/line-gate`
-- n8n Workflow ID `JJrKCWOUipnwcFFj`, Data Table `line_gate_inbox` (ID `sm1BzW4QyZdQabCH`) อยู่ในโปรเจกต์ส่วนตัวของกาน
-- ส่งต่อ Raw Body ทั้งก้อนแบบไม่แตะข้อมูล พร้อม `X-Line-Signature` ตัวเดิม ทำให้ฝั่ง gate ตรวจลายเซ็นเองได้ ไม่ต้องแก้โค้ด
-- ตั้ง `User-Agent: LineBotWebhook/2.0` ไว้ ถ้าใช้ค่าเริ่มต้นของบางไลบรารี Cloudflare จะบล็อกด้วย `403 error 1010`
-- ขั้นส่งต่อลองซ้ำ 3 ครั้ง ห่างกันครั้งละ 3 วินาที ถ้าส่งไม่ผ่านจะบันทึกเป็น `failed` และไปต่อ ไม่หยุด Workflow
+- URL ใน LINE Developers Console: `https://n8n.smilesboo.com/webhook/line-gate`
+- ข้อมูล n8n API / Data Tables อยู่ในโปรเจกต์ส่วนตัวของกาน (`Payak Aonanoy <payak46@gmail.com>`, ID `hZLJoMrIsNLUOM6N`):
+  - `line_gate_inbox` (`sm1BzW4QyZdQabCH`): `received_at`, `signature`, `raw_body`, `event_count`, `forward_status`, `forward_code`, `forward_response`, `forwarded_at`
+  - `line_gate_images` (`Cvrt5t4fGEJXIBUe`): `messageId`, `webhookEventId`, `inboxId`, `receivedAt`, `imageSetId`, `imageSetIndex`, `imageSetTotal`, `contentProviderType`, `fetchStatus`, `fetchHttpCode`, `mimeType`, `byteSize`, `imageBase64`, `ocrStatus`, `ocrText`, `forwardStatus`, **`ocrEngine`**, **`forwardHttpCode`**, **`forwardResponse`**, **`forwardedAt`**
+- Credential ที่อนุญาตใน n8n:
+  - `LINE OA Gate (Bearer)` (`zfTlPVU3oewMykF6`, `httpBearerAuth`) — ดึงรูปจาก LINE Content API
+  - `Google Gemini(PaLM) Api account` (`DRPwhwvtLQV5KO1z`, `googlePalmApi`) — Paid tier สำหรับ `models/gemini-3.6-flash`
+  - `Gate Server Internal (Bearer)` (`7sgBnTXMG1vs3cvF`, `httpBearerAuth`) — ส่งรูป+OCR และ unsend เข้าเว็บ
+  - `Gmail (Gate Alert)` (`Ehulk5zQJ0XSt1wI`, `gmailOAuth2`)
+- **หมายเหตุ Cloudflare / WAF:** ทุก HTTP Request ไป `gate.smilesboo.com` ต้องตั้ง `User-Agent: LineBotWebhook/2.0`
 
-### คอลัมน์ใน `line_gate_inbox`
+## ฝั่งเว็บเซิร์ฟเวอร์ (#20)
 
-`received_at`, `signature`, `raw_body`, `event_count`, `forward_status` (`pending` / `forwarded` / `failed`), `forward_code`, `forward_response`, `forwarded_at`
+- **ความลับแยกต่างหาก:** `tools/server.py` โหลด `GATE_INTERNAL_SECRET` จาก `<data_dir>/secrets/.env` (`C:\gate-data\secrets\.env`) อัตโนมัติ (นอก Git และนอก Google Drive) แยกจาก `LINE_CHANNEL_SECRET` สำหรับตรวจ Bearer token ที่:
+  - `POST /api/internal/line-images` — บันทึกไฟล์รูปลง `C:\gate-data\images\` และแถว `line_image`, กรณีแขวงขอนแก่นสร้าง/รวมข้อเสนอจาก `ocrResult` (รองรับหลายรูปใน `imageSetId` เรียงตาม `imageSetIndex` และกันซ้ำ), กรณีแขวงอื่นที่ยังไม่ลงทะเบียนใน `gate` จะแยกเก็บเป็น `triage_status = 'other_district'` โดยไม่ไปจับคู่กับเครื่องกั้นขอนแก่น
+  - `POST /api/internal/line-images/unsend` — บันทึก `line_unsent_tombstone`, ถอน/ทำเครื่องหมายข้อเสนอที่มาจากรูปนั้น, ลบไฟล์รูป และล้างข้อมูล
+- **อายุการเก็บรูป (`POST /api/maintenance/cleanup`):**
+  - `'รูปอื่น'` (`other_pending`) ที่ยังไม่ถูกเปลี่ยนเป็นรายงาน/ผูกเหตุขัดข้อง: ลบเมื่อพ้น **24 ชม.**
+  - รูปที่ติดรายงาน/ผูกเหตุขัดข้อง: เก็บไว้ตลอดช่วงที่เหตุยังค้าง และลบเมื่อพ้น **90 วัน** หลังปิดเหตุล่าสุดที่ผูกไว้ (หรือ 90 วันจากวันที่รายงาน/รับรูปหากไม่มีเหตุผูก)
+- **หน้ายืนยันข้อเสนอ (`prototype/index.html`):**
+  - แสดงภาพต้นฉบับข้างข้อเสนอ พร้อมสลับหน้ารูปใน `imageSet` และคลิกขยาย (lightbox)
+  - มีส่วนจัดการ **'รูปอื่น' (รอตรวจ 24 ชม.)**: `เป็นรายงาน`, `สร้างข้อเสนอจากรูปนี้`, `ผูกกับเหตุขัดข้อง` (ทำบนเว็บโดยใช้ `ocr_json` ที่เก็บไว้ ไม่ต้องยิงกลับไป n8n) และหมวดแสดงรูปจากแขวงอื่นแยกต่างหาก
 
-## ผลทดสอบ
+## ขั้นตอนเปิดใช้งานจริง (#18 + #20)
 
-| เวลา (ไทย) | แหล่ง | ผล |
-|---|---|---|
-| 29 พ.ย. 14:40 | สคริปต์ทดสอบ เซ็นด้วย Secret ที่เก็บไว้ (มีข้อความภาษาไทย) | `200` forwarded แปลว่าส่งต่อได้ตรงทุกไบต์ |
-| 29 พ.ย. 14:41 | สคริปต์ทดสอบ ลายเซ็นปลอม | `401` failed ตามที่ควรเป็น |
-| 29 พ.ย. 16:29 | LINE กด Verify (`events: []`) | `401` |
-| 30 พ.ย. 08:44 | LINE event `join` (บอตเข้ากลุ่ม) | `401` |
-| 30 พ.ย. 08:45–08:57 | LINE ข้อความจริง 3 รายการ (รูป 2, ข้อความ 1) | `401` |
-
-แถวที่ 1–5 ในตารางเป็นข้อมูลทดสอบ (`destination: Urelaytest`) ลบได้ แถวที่ 1–2 ล้มเพราะตั้งค่าขั้นส่งต่อผิดรอบแรก ซึ่งแก้แล้ว
-แถวที่ 6 เป็นต้นไปเป็นข้อมูลจริงจาก LINE
-
-## ขั้นต่อไป
-
-1. ~~ใส่ Channel Secret ของ OA ใหม่~~ ทำแล้ว 30 พ.ย.
-2. ~~ส่งซ้ำแถวที่ `failed`~~ ทำแล้วผ่าน `LINE Gate Replay Failed` (กดรันเองได้ ยังไม่ได้ตั้งเวลา ถ้าจะให้รันเองอัตโนมัติ เพิ่ม Schedule Trigger ได้)
-3. รอรายงานประจำวันที่เป็นข้อความตัวอักษรจริงในกลุ่ม แล้วเช็กว่ากลายเป็นข้อเสนอรอยืนยันบนหน้าเว็บ (`pending_proposals` ตอนนี้ `4`)
-4. ข้อความรูปภาพยังไม่ได้ใช้ ฝั่ง gate อ่านเฉพาะข้อความตัวอักษร ถ้าจะใช้รูปต้องดึงจาก LINE Content API ด้วย Channel Access Token
+1. กานรีสตาร์ต `tools/server.py` บนเครื่องก่อน เพื่อให้ `migrate_db` สร้างตาราง `line_image` / `line_unsent_tombstone`, โหลด `GATE_INTERNAL_SECRET` จาก `C:\gate-data\secrets\.env`, และเปิด endpoint `/api/internal/line-images*`
+2. ยืนยันในแชตเพื่อให้ AI `publish_workflow` สำหรับ `LINE Gate Relay + Backup` (`JJrKCWOUipnwcFFj`, draft `0ec33418-3ef0-4c28-b5da-3430a321fd43`) — ส่วน sub-workflow ทั้ง 2 ตัวและ `LINE Gate Replay Failed` ไม่มี production trigger จึงพร้อมถูกเรียกใช้งานทันทีที่บันทึกแล้ว
 
 ## ข้อควรรู้
 
-- เซิร์ฟเวอร์ gate กับอุโมงค์รันจากสคริปต์ในพื้นที่ทำงานของเอเจนต์ mind (`runtime-logs/run_gate_server.py`, `run_gate_tunnel.py`) ไม่ได้อยู่ในรีโป และอ่านคีย์จาก OpenBot Vault ตอนเริ่มรัน
-- ถ้าคอมเครื่องนี้ปิด ข้อความยังถูกเก็บใน n8n แต่จะขึ้น `failed`
-- 29 พ.ย. ช่วงเย็นเคยเจอ `n8n.smilesboo.com` ตอบ `530` (Cloudflare ต่อไปหาเครื่องที่รัน n8n ไม่ได้) ตอนนี้กลับมาแล้ว แต่ยังไม่ทราบสาเหตุ ช่วงที่ n8n ล่ม LINE ส่งข้อความไม่ถึง และข้อความช่วงนั้นจะไม่ถูกเก็บ
-- `gate.smilesboo.com/webhook/line` ยังเปิดรับตรงอยู่ แต่มีการตรวจลายเซ็นกันไว้
-- ในตารางมี `groupId` / `userId` ของ LINE เก็บอยู่ใน n8n เท่านั้น อย่าคัดลอกมาลงรีโป
-- ทั้ง `LINE Gate Relay + Backup` (`JJrKCWOUipnwcFFj`) และ `LINE Gate Replay Failed` (`rGlr5fsgIxaiFepy`) ติดแท็ก `gate` แล้ว เก็บ JSON สำรองไว้ใน `n8n/workflows/` และมี Data Table `line_gate_images` (`Cvrt5t4fGEJXIBUe`) สำหรับเก็บรูปจาก LINE และลบเมื่อ unsend
-- กติกาการเข้าถึง n8n สำหรับเอเจนต์ AI อยู่ที่ `docs/adr/0001-n8n-agent-access-rules.md`
+- ห้ามคัดลอก `groupId`, `userId`, `messageId`, ข้อความ/รูปจริง หรือรหัสลับจาก n8n มาลงรีโป (`docs/adr/0001-n8n-agent-access-rules.md`)
+- ไฟล์สำรอง workflow อยู่ใน [n8n/workflows/](../n8n/workflows/) (`gate-ocr-read-image.json`, `gate-process-and-forward-image.json`, `line-gate-relay-backup.json`, `line-gate-replay-failed.json`)
