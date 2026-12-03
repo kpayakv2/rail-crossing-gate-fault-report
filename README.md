@@ -34,6 +34,7 @@ tools/import_khaengs.py     นำทะเบียนร่าง 4 แขว�
 answer-page/                หน้าตอบคำถามรวมทุกแขวง (artifact)
 tools/init_db.py       นำเข้าทะเบียนจาก xlsx ลงฐานข้อมูล SQLite และส่งออก data/khonkaen.sql
 tools/server.py        เว็บเซิร์ฟเวอร์ + API ฐานข้อมูล + LINE webhook (ใช้เฉพาะไลบรารีมาตรฐาน Python)
+tools/run/             สคริปต์เปิด-ปิดและเฝ้าระวัง server + cloudflared และเปิดอัตโนมัติพร้อม Windows
 tools/map/             สคริปต์ทำภาพแผนที่
 ```
 
@@ -44,6 +45,14 @@ tools/map/             สคริปต์ทำภาพแผนที่
 ```powershell
 $env:PYTHONIOENCODING = "utf-8"
 python tools/server.py --port 8000
+```
+
+หรือเปิดทั้งเว็บเซิร์ฟเวอร์และ Cloudflare Tunnel แบบเบื้องหลังพร้อมเปิดอัตโนมัติเมื่อเข้า Windows (รายละเอียดเพิ่มเติมใน `tools/run/README.md`):
+
+```powershell
+$env:PYTHONIOENCODING = "utf-8"
+python tools/run/gate_supervisor.py start     # หรือ status / restart / stop
+python tools/run/install_windows_startup.py   # ติดตั้งให้รันอัตโนมัติพร้อม Windows
 ```
 
 เปิดเบราว์เซอร์ไปที่ `http://localhost:8000` (หรือรันผ่านคอนฟิกใน `.claude/launch.json`)
@@ -80,4 +89,5 @@ python tools/test_build_question_files.py
 python tools/test_build_answer_page.py
 python tools/test_import_khaengs.py
 python tools/test_build_kaengkhoi_registry.py
+python tools/test_gate_supervisor.py
 ```

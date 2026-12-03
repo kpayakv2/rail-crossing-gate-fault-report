@@ -7,11 +7,11 @@
 | ส่วน | สถานะ |
 |---|---|
 | LINE OA เครื่องกั้น | ตั้ง Webhook มาที่ n8n แล้ว มีข้อความและรูปจริงเข้ามา |
-| `LINE Gate Relay + Backup` (`JJrKCWOUipnwcFFj`) | รุ่นที่ใช้อยู่ (`348a8674-...`) รับข้อความ+ดึงรูปลง `line_gate_images` / รุ่นร่าง (`0ec33418-...`) เพิ่ม OCR+ส่งต่อรูปเข้าเว็บและแจ้ง `unsend` (รอยืนยัน publish หลังรีสตาร์ตเซิร์ฟเวอร์) |
-| Sub-workflow `Gate OCR Read Image` (`0KC72p4AAS7zv1Gi`) | **ร่างพร้อมใช้**: รองรับ `ocrProvider` (`gemini` = `models/gemini-3.6-flash`, `maxOutputTokens: 32768`; `typhoon_local` placeholder; `skip`) |
-| Sub-workflow `Gate Process and Forward Image` (`fZ9aryKaBadAWD5p`) | **ร่างพร้อมใช้**: อ่านแถวจาก `line_gate_images`, ใช้ผล OCR เดิมถ้าอ่านแล้ว, ส่งรูป+OCR JSON เข้าเว็บ แล้วอัปเดตสถานะ |
-| `LINE Gate Replay Failed` (`rGlr5fsgIxaiFepy`) | **ร่างพร้อมใช้**: เพิ่มสาขาส่งซ้ำแถวรูปที่ `fetchStatus=fetched` และ `forwardStatus=failed` |
-| เซิร์ฟเวอร์ gate + Cloudflare Tunnel | รันบนเครื่องของกาน (`127.0.0.1:8000` -> `gate.smilesboo.com`) — ต้องรีสตาร์ตหลังอัปเดตโค้ดเพื่อให้ `migrate_db` และ `/api/internal/line-images*` ทำงาน |
+| `LINE Gate Relay + Backup` (`JJrKCWOUipnwcFFj`) | **เผยแพร่และใช้งานจริงแล้ว** (`0ec33418-3ef0-4c28-b5da-3430a321fd43`, `active: true`): รับข้อความ+ดึงรูปลง `line_gate_images` + OCR + ส่งต่อรูปเข้าเว็บ + แจ้ง `unsend` |
+| Sub-workflow `Gate OCR Read Image` (`0KC72p4AAS7zv1Gi`) | **พร้อมใช้**: รองรับ `ocrProvider` (`gemini` = `models/gemini-3.6-flash`, `maxOutputTokens: 32768`; `typhoon_local` placeholder; `skip`) |
+| Sub-workflow `Gate Process and Forward Image` (`fZ9aryKaBadAWD5p`) | **พร้อมใช้**: อ่านแถวจาก `line_gate_images`, ใช้ผล OCR เดิมถ้าอ่านแล้ว, ส่งรูป+OCR JSON เข้าเว็บ แล้วอัปเดตสถานะ |
+| `LINE Gate Replay Failed` (`rGlr5fsgIxaiFepy`) | **พร้อมใช้**: เพิ่มสาขาส่งซ้ำแถวรูปที่ `fetchStatus=fetched` และ `forwardStatus=failed` |
+| เซิร์ฟเวอร์ gate + Cloudflare Tunnel | รันบนเครื่องของกาน (`127.0.0.1:8000` -> `gate.smilesboo.com`) จัดการและเฝ้าระวังผ่าน `tools/run/gate_supervisor.py` (log ที่ `C:\gate-data\logs\`) และตั้งเปิดอัตโนมัติพร้อม Windows แล้ว |
 
 ## ลำดับการทำงาน (ระยะที่ 1 + ระยะที่ 2)
 
@@ -52,10 +52,11 @@ flowchart LR
   - แสดงภาพต้นฉบับข้างข้อเสนอ พร้อมสลับหน้ารูปใน `imageSet` และคลิกขยาย (lightbox)
   - มีส่วนจัดการ **'รูปอื่น' (รอตรวจ 24 ชม.)**: `เป็นรายงาน`, `สร้างข้อเสนอจากรูปนี้`, `ผูกกับเหตุขัดข้อง` (ทำบนเว็บโดยใช้ `ocr_json` ที่เก็บไว้ ไม่ต้องยิงกลับไป n8n) และหมวดแสดงรูปจากแขวงอื่นแยกต่างหาก
 
-## ขั้นตอนเปิดใช้งานจริง (#18 + #20)
+## การเปิดใช้งานจริงและคำสั่งดูแลระบบ (#18 + #20 + #23)
 
-1. กานรีสตาร์ต `tools/server.py` บนเครื่องก่อน เพื่อให้ `migrate_db` สร้างตาราง `line_image` / `line_unsent_tombstone`, โหลด `GATE_INTERNAL_SECRET` จาก `C:\gate-data\secrets\.env`, และเปิด endpoint `/api/internal/line-images*`
-2. ยืนยันในแชตเพื่อให้ AI `publish_workflow` สำหรับ `LINE Gate Relay + Backup` (`JJrKCWOUipnwcFFj`, draft `0ec33418-3ef0-4c28-b5da-3430a321fd43`) — ส่วน sub-workflow ทั้ง 2 ตัวและ `LINE Gate Replay Failed` ไม่มี production trigger จึงพร้อมถูกเรียกใช้งานทันทีที่บันทึกแล้ว
+1. ฝั่ง n8n (`LINE Gate Relay + Backup`, version `0ec33418-3ef0-4c28-b5da-3430a321fd43`) เผยแพร่และเปิดใช้งานจริงแล้ว
+2. ฝั่งเครื่องของกานจัดการผ่าน `tools/run/gate_supervisor.py` (`start` / `stop` / `restart` / `status`) และตั้งเปิดอัตโนมัติเมื่อเข้า Windows ไว้ผ่าน `tools/run/install_windows_startup.py` (`Startup\start-gate-services.cmd` -> `C:\gate-data\run-gate-startup.py` รอ Google Drive `G:` แล้วค่อยเปิดบริการ)
+3. หลังอัปเดตโค้ด `tools/server.py` ให้รัน `python tools/run/gate_supervisor.py restart` เพื่อให้ `migrate_db` และ endpoint ใหม่ทำงานทันที
 
 ## ข้อควรรู้
 
