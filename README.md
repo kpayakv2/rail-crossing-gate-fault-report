@@ -14,6 +14,7 @@ CLAUDE.md              บริบทสำหรับ Claude Code
 CONTEXT.md             คำศัพท์มาตรฐาน
 docs/requirements.md   ความต้องการหน้าเว็บ 5 หน้า + ค่าในช่องเลือก
 docs/plan.md           สถานะ การตัดสินใจ งานค้าง
+docs/README.md         บอกว่าไฟล์ใน docs อยู่ตรงไหน
 design/claude-design/  ไฟล์ภาพร่าง .dc.html 5 หน้า + canvas.json
 design/assets/         ภาพแผนที่ที่ใช้ในภาพร่าง
 data/source/           ข้อมูลต้นทาง: Excel เครื่องกั้น, เขตรับผิดชอบ, แบบรายงาน 151, แผนที่ รฟท., รายงาน LINE, ถอดความประชุม

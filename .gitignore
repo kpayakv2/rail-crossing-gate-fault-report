@@ -17,3 +17,7 @@ data/runtime/
 *.db
 *.db-wal
 *.db-shm
+# ไฟล์ต้นฉบับที่ได้รับมา บางไฟล์ใหญ่เกิน 100 MB (ดู docs/README.md)
+data/source/บัญชีทางผ่าน/
+data/source/สถานีรถไฟ/
+data/source/ไฟล์ซ้ำ/
