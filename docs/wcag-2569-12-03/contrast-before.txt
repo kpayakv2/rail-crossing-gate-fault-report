@@ -1,0 +1,66 @@
+ตัวอักษรที่วัด 4142 ไม่ผ่าน []
+ช่องกรอก/ปุ่มเลือก 239 ขอบไม่ถึง 3:1 39 [
+  'selRole 2.49',
+  'fCenter 2.58',
+  'fKhaeng 2.58',
+  'fType 2.58',
+  'fTrack 2.58',
+  'fOwner 2.58',
+  'fTon 2.58',
+  'selActiveKhaeng 2.38',
+  'lineTextarea 2.58',
+  'sel-prop-choice 2.58',
+  'sel-prop-gate 2.58',
+  'sel-attach-fault 2.58',
+  'inp-prop-edit 2.46',
+  'inp-manual-prop 2.40'
+]
+data-flow light 1280 {"v":["color-contrast×6","nested-interactive×1"],"hs":0,"bodyW":1280}
+data-flow light 768 {"v":["color-contrast×6","nested-interactive×1","scrollable-region-focusable×2"],"hs":0,"bodyW":768}
+data-flow light 375 {"v":["color-contrast×6","nested-interactive×1","scrollable-region-focusable×2"],"hs":0,"bodyW":375}
+data-flow light 320 {"v":["color-contrast×6","nested-interactive×1","scrollable-region-focusable×2"],"hs":0,"bodyW":320}
+data-flow dark 1280 {"v":["nested-interactive×1"],"hs":0,"bodyW":1280}
+data-flow dark 768 {"v":["nested-interactive×1","scrollable-region-focusable×2"],"hs":0,"bodyW":768}
+data-flow dark 375 {"v":["nested-interactive×1","scrollable-region-focusable×2"],"hs":0,"bodyW":375}
+data-flow dark 320 {"v":["nested-interactive×1","scrollable-region-focusable×2"],"hs":0,"bodyW":320}
+ซูม main 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม main-map-kk 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม khaeng 640:{"hs":0,"dlg":null} 320:{"hs":3,"dlg":null}
+ซูม khaeng-edit 640:{"hs":0,"dlg":null} 320:{"hs":3,"dlg":null}
+ซูม khaeng-manual 640:{"hs":0,"dlg":null} 320:{"hs":3,"dlg":null}
+ซูม gate 640:{"hs":0,"dlg":null} 320:{"hs":33,"dlg":null}
+ซูม report 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม report-other-err 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม close 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม close-err 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม arch 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม flow 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม khaeng-zoom 640:{"hs":0,"dlg":-16} 320:{"hs":3,"dlg":-16}
+วง main #mainNav [data-page="main"] เปลี่ยน 1230 px, ต่าง ≥3:1 418 px (34%) ต้องการ ~812
+วง main #mainNav [data-page="gate"] เปลี่ยน 806 px, ต่าง ≥3:1 282 px (35%) ต้องการ ~539
+วง main #btnResetDemo เปลี่ยน 620 px, ต่าง ≥3:1 376 px (61%) ต้องการ ~415
+วง main #selRole เปลี่ยน 854 px, ต่าง ≥3:1 790 px (93%) ต้องการ ~840
+วง main .seg-tab.active เปลี่ยน 1534 px, ต่าง ≥3:1 988 px (64%) ต้องการ ~1006
+วง main .seg-tab:not(.active) เปลี่ยน 2542 px, ต่าง ≥3:1 1660 px (65%) ต้องการ ~1680
+วง main #chkMeeting เปลี่ยน 216 px, ต่าง ≥3:1 132 px (61%) ต้องการ ~104
+วง main #fCenter เปลี่ยน 936 px, ต่าง ≥3:1 876 px (94%) ต้องการ ~920
+วง main #btnResetFilters เปลี่ยน 516 px, ต่าง ≥3:1 262 px (51%) ต้องการ ~517
+วง main #btnGoKhaengFromUrgent เปลี่ยน 1068 px, ต่าง ≥3:1 0 px (0%) ต้องการ ~736
+วง main #btnZoomIn เปลี่ยน 284 px, ต่าง ≥3:1 146 px (51%) ต้องการ ~283
+วง main .cluster-btn[data-unit="ขอนแก่น"] เปลี่ยน 367 px, ต่าง ≥3:1 198 px (54%) ต้องการ ~256
+วง main .cluster-btn[data-unit="ลำปาง"] เปลี่ยน 361 px, ต่าง ≥3:1 204 px (57%) ต้องการ ~256
+วง main .cluster-btn[data-unit="หัวหิน"] เปลี่ยน 375 px, ต่าง ≥3:1 195 px (52%) ต้องการ ~256
+วง main .cluster-btn[data-unit="ธนบุรี"] เปลี่ยน 374 px, ต่าง ≥3:1 210 px (56%) ต้องการ ~256
+วง main .btn-link-unit เปลี่ยน 332 px, ต่าง ≥3:1 314 px (95%) ต้องการ ~326
+วง main-map-kk .pin-btn เปลี่ยน 444 px, ต่าง ≥3:1 284 px (64%) ต้องการ ~288
+วง khaeng .btn-open-gate เปลี่ยน 440 px, ต่าง ≥3:1 422 px (96%) ต้องการ ~433
+วง khaeng #lineTextarea เปลี่ยน 3486 px, ต่าง ≥3:1 3424 px (98%) ต้องการ ~3459
+วง khaeng .btn-prop-confirm เปลี่ยน 380 px, ต่าง ≥3:1 304 px (80%) ต้องการ ~380
+วง khaeng .btn-zoom-img เปลี่ยน 1984 px, ต่าง ≥3:1 1932 px (97%) ต้องการ ~1968
+วง khaeng .btn-set-page เปลี่ยน 240 px, ต่าง ≥3:1 4 px (2%) ต้องการ ~269
+วง report .chip.on เปลี่ยน 496 px, ต่าง ≥3:1 0 px (0%) ต้องการ ~532
+วง report .chip:not(.on) เปลี่ยน 688 px, ต่าง ≥3:1 564 px (82%) ต้องการ ~664
+วง report #inpRepDate เปลี่ยน 1736 px, ต่าง ≥3:1 1676 px (97%) ต้องการ ~1704
+วง report #btnSaveNewIncident เปลี่ยน 848 px, ต่าง ≥3:1 0 px (0%) ต้องการ ~875
+วง close .btn-pick-close เปลี่ยน 1920 px, ต่าง ≥3:1 20 px (1%) ต้องการ ~1917
+วง close #btnCloseJob เปลี่ยน 920 px, ต่าง ≥3:1 0 px (0%) ต้องการ ~942

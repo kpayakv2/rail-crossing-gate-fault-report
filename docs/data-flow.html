@@ -14,7 +14,7 @@
    COLOUR white / night slate, ink, barrier red for checks, signal amber for human confirm, signal green for what is saved
    TYPE Bai Jamjuree for headings + IBM Plex Sans Thai for text
    LAYOUT title and the three-point summary across the top, the wide diagram beneath; then steps beside the dedupe flow, real examples, roles, status */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10151c);--ink:light-dark(#14202e,#e8edf3);--mute:light-dark(#55606e,#9aa6b4);--line:light-dark(#c5ccd6,#3a4553);--card:light-dark(#f5f7fa,#18202a);--red:light-dark(#c8102e,#ff5a6e);--amber:light-dark(#b25e00,#ffb547);--amberbg:light-dark(#fff4e0,#2b2112);--green:light-dark(#1f7a4d,#4cc98a);--greenbg:light-dark(#e8f6ee,#13261c);--redbg:light-dark(#fdecee,#2a1519)}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10151c);--ink:light-dark(#14202e,#e8edf3);--mute:light-dark(#55606e,#9aa6b4);--line:light-dark(#c5ccd6,#3a4553);--card:light-dark(#f5f7fa,#18202a);--red:light-dark(#c8102e,#ff5a6e);--amber:light-dark(#9a5000,#ffb547);--amberbg:light-dark(#fff4e0,#2b2112);--green:light-dark(#1f7a4d,#4cc98a);--greenbg:light-dark(#e8f6ee,#13261c);--redbg:light-dark(#fdecee,#2a1519)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -56,11 +56,12 @@ svg .yes{fill:var(--green)}
 ol.steps{margin:0;padding-left:1.4em}
 ol.steps li{margin-bottom:12px}
 ol.steps b{font-weight:600}
-.flow svg{display:block;width:100%;max-width:560px;height:auto}
+.flow svg{display:block;width:100%;min-width:440px;max-width:560px;height:auto}
+:focus-visible{outline:3px solid light-dark(#175cd3,#84b6ff);outline-offset:2px}
 table{border-collapse:collapse;width:100%;font-size:15px}
 th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
 th{font-weight:600;font-size:14px;color:var(--mute)}
-td q{font-family:"IBM Plex Sans Thai",sans-serif;quotes:none;display:block;background:var(--card);border-left:3px solid var(--line);padding:6px 10px;font-size:14px}
+td q,th q{font-family:"IBM Plex Sans Thai",sans-serif;quotes:none;display:block;background:var(--card);border-left:3px solid var(--line);padding:6px 10px;font-size:14px}
 .tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap}
 .tag.g{background:var(--greenbg);color:var(--green)}
 .tag.a{background:var(--amberbg);color:var(--amber)}
@@ -80,17 +81,18 @@ footer{border-top:1px solid var(--line)}
 .card b{display:block;font-family:"Bai Jamjuree",sans-serif;font-size:18px;margin-bottom:4px}
 .card span{font-size:15px}
 .matrix th,.matrix td{text-align:center;white-space:nowrap}
+.stack tbody th{color:var(--ink);font-size:inherit;font-weight:400}
 .matrix tbody th{text-align:left;color:var(--ink);font-size:15px}
 .matrix td.hot{background:var(--redbg);color:var(--red);font-weight:600}
 svg a{cursor:pointer}
 svg a:focus-visible rect.box{stroke-width:3}
 @media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){table{font-size:14px}th,td{padding:8px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-size:13px;color:var(--mute)}}
+@media(max-width:600px){table{font-size:14px}th,td{padding:8px 4px}.stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}.stack tbody th{border:0;padding:3px 0}.stack td::before,.stack tbody th::before{content:attr(data-l);font-weight:400;display:block;font-size:13px;color:var(--mute)}}
 </style>
 </head>
 <body>
 
-<header class="band"><div class="wrap">
+<header class="band" aria-label="หัวเอกสารแผนภาพ"><div class="wrap">
   <h1>ข้อมูลเหตุขัดข้องไหลผ่านระบบอย่างไร</h1>
   <p class="lead">เหตุขัดข้องเข้าระบบได้สองทาง คือคนแขวงกรอกในเว็บ และบอทอ่านข้อความในกลุ่ม LINE ทุกรายการต้องผ่านจุดตรวจก่อนบันทึกลงฐานข้อมูล แล้วจึงขึ้นบนหน้าจอของแขวงและหน้าภาพรวมประเทศของฝ่าย</p>
   <div class="facts">
@@ -100,10 +102,11 @@ svg a:focus-visible rect.box{stroke-width:3}
   </div>
 </div></header>
 
+<main>
 <section class="band" style="padding-top:0"><div class="wrap">
   <figure>
-    <div class="scroll big">
-    <svg viewBox="0 0 1200 600" role="img" aria-label="แผนภาพการไหลของข้อมูล: นายสถานี กลุ่ม LINE และไฟล์ทะเบียน ส่งข้อมูลเข้าเว็บและบอท ผ่านการตรวจเหตุค้างและการยืนยันของคนแขวง ลงฐานข้อมูล SQL แล้วแสดงบนหน้าแขวง หน้าเครื่องกั้น และหน้าภาพรวมประเทศ" id="flowsvg"></svg>
+    <div class="scroll big" data-label="แผนภาพการไหลของข้อมูล">
+    <svg viewBox="0 0 1200 600" role="group" aria-label="แผนภาพการไหลของข้อมูล: นายสถานี กลุ่ม LINE และไฟล์ทะเบียน ส่งข้อมูลเข้าเว็บและบอท ผ่านการตรวจเหตุค้างและการยืนยันของคนแขวง ลงฐานข้อมูล SQL แล้วแสดงบนหน้าแขวง หน้าเครื่องกั้น และหน้าภาพรวมประเทศ" id="flowsvg"></svg>
     </div>
     <figcaption>เส้นทึบคือข้อมูลที่ไหลไปบันทึก เส้นประคือข้อมูลที่ระบบเก็บหรือใช้อ้างอิง แถบลายแดงขาวคือจุดตรวจก่อนบันทึก แบบเดียวกับคานเครื่องกั้น บนจอแคบเลื่อนภาพไปทางขวาได้</figcaption>
   </figure>
@@ -123,7 +126,7 @@ svg a:focus-visible rect.box{stroke-width:3}
   </div>
   <figure class="flow">
     <h2>กติกากันบันทึกซ้ำ</h2>
-    <svg viewBox="0 0 560 430" role="img" aria-label="ข้อมูลที่เข้ามาต้องจับคู่เครื่องกั้นได้ก่อน ถ้าจับคู่ไม่ได้ คนเลือกเครื่องเอง ถ้าเครื่องมีเหตุค้าง ข้อมูลเป็นความคืบหน้าของเหตุเดิม ถ้าไม่มี เป็นเหตุขัดข้องใหม่" id="dedupe"></svg>
+    <div class="scroll" data-label="แผนภาพกติกากันบันทึกซ้ำ"><svg viewBox="0 0 560 430" role="img" aria-label="ข้อมูลที่เข้ามาต้องจับคู่เครื่องกั้นได้ก่อน ถ้าจับคู่ไม่ได้ คนเลือกเครื่องเอง ถ้าเครื่องมีเหตุค้าง ข้อมูลเป็นความคืบหน้าของเหตุเดิม ถ้าไม่มี เป็นเหตุขัดข้องใหม่" id="dedupe"></svg></div>
     <figcaption>ใช้กติกาเดียวกันทั้งข้อมูลจากฟอร์มในเว็บและจาก LINE ข้อมูลจาก LINE ต้องรอคนแขวงยืนยันทุกกรณี</figcaption>
   </figure>
 </div></section>
@@ -132,14 +135,14 @@ svg a:focus-visible rect.box{stroke-width:3}
   <h2>ตัวอย่างจากรายงานประจำวันจริง วันที่ 9 พ.ย. 2569</h2>
   <p>ข้อความในคอลัมน์ซ้ายคัดมาจาก <code>data/source/รายงานประจำวัน-LINE-2569-11-09.txt</code> ส่วนคอลัมน์ขวาคือสิ่งที่ระบบจะทำ</p>
   <div class="scroll">
-  <table class="stack">
-    <thead><tr><th style="width:46%">ข้อความใน LINE</th><th>ระบบทำอะไร</th><th>ผล</th></tr></thead>
+  <table class="stack" aria-label="ตัวอย่างจากรายงานประจำวันและสิ่งที่ระบบทำ">
+    <thead><tr><th scope="col" style="width:46%">ข้อความใน LINE</th><th scope="col">ระบบทำอะไร</th><th scope="col">ผล</th></tr></thead>
     <tbody>
-      <tr><td><q>1) กม.241+515 ระบบไฮดรอลิค คานต้น เอ.ขัดข้อง แก้ไขแล้ว เวลา 20.00 น.</q></td><td>เขียน กม. ไม่ครบ ระบบจับคู่กับ กม.241+515.15 ในทะเบียน (ห่าง 0.15 ม. ไม่เกิน 50 ม.)</td><td><span class="tag a">รอคนยืนยัน</span></td></tr>
-      <tr><td><q>2) กม.486+254.50 คานลงแล้วไม่ขึ้น ถูกลักขโมยหม้อแปลงไฟฟ้า ขนาด 30 kva ชำรุดวันที่ 4 ส.ค.69 รอดำเนินการแก้ไข</q></td><td>ถ้าในเว็บเครื่องนี้มีเหตุค้างอยู่แล้ว ข้อความนี้เป็นความคืบหน้าของเหตุเดิม ไม่เปิดเหตุใหม่ และไม่นับเป็นเสียซ้ำ</td><td><span class="tag g">ความคืบหน้า</span></td></tr>
-      <tr><td><q>5) กม.539+715.50 คานลงช้า โทรเลข หพ.01 ลว.7 พ.ย.69 กำลังตรวจสอบแก้ไข</q></td><td>ถ้าเว็บยังไม่มีเหตุค้างของเครื่องนี้ ระบบเสนอเปิดเหตุขัดข้องใหม่ โดยใช้ หพ.01 เป็นโทรเลขแจ้งขัดข้อง</td><td><span class="tag a">เสนอเหตุใหม่</span></td></tr>
-      <tr><td><q>ข.1 = 65 แห่ง ปกติ 58 เสีย 7</q></td><td>ถ้าจำนวนเครื่องกั้นชนิด ข.1 ไม่เท่ากับที่ทะเบียนมี ระบบขึ้นข้อเสนอปรับทะเบียน แต่ไม่แก้ทะเบียนเอง</td><td><span class="tag a">เสนอปรับทะเบียน</span></td></tr>
-      <tr><td><q>ก.3 = 2 แห่ง ชำรุด 2 ถูกขโมย กม. 448+517.30 และ กม.449+130.48 ไม่ได้ใช้งานใต้ทางยกระดับขอนแก่น</q></td><td>ขึ้นเป็นข้อเสนอ ให้คนแขวงเลือกว่าเป็นเหตุค้างรอจัดซื้อจัดจ้างทดแทน หรือเลิกใช้ถาวรแล้วปรับทะเบียนเป็น "ไม่ได้ใช้งาน" พร้อมจดว่ามาจากข้อความนี้</td><td><span class="tag a">คนแขวงเลือก</span></td></tr>
+      <tr><th scope="row"><q>1) กม.241+515 ระบบไฮดรอลิค คานต้น เอ.ขัดข้อง แก้ไขแล้ว เวลา 20.00 น.</q></th><td>เขียน กม. ไม่ครบ ระบบจับคู่กับ กม.241+515.15 ในทะเบียน (ห่าง 0.15 ม. ไม่เกิน 50 ม.)</td><td><span class="tag a">รอคนยืนยัน</span></td></tr>
+      <tr><th scope="row"><q>2) กม.486+254.50 คานลงแล้วไม่ขึ้น ถูกลักขโมยหม้อแปลงไฟฟ้า ขนาด 30 kva ชำรุดวันที่ 4 ส.ค.69 รอดำเนินการแก้ไข</q></th><td>ถ้าในเว็บเครื่องนี้มีเหตุค้างอยู่แล้ว ข้อความนี้เป็นความคืบหน้าของเหตุเดิม ไม่เปิดเหตุใหม่ และไม่นับเป็นเสียซ้ำ</td><td><span class="tag g">ความคืบหน้า</span></td></tr>
+      <tr><th scope="row"><q>5) กม.539+715.50 คานลงช้า โทรเลข หพ.01 ลว.7 พ.ย.69 กำลังตรวจสอบแก้ไข</q></th><td>ถ้าเว็บยังไม่มีเหตุค้างของเครื่องนี้ ระบบเสนอเปิดเหตุขัดข้องใหม่ โดยใช้ หพ.01 เป็นโทรเลขแจ้งขัดข้อง</td><td><span class="tag a">เสนอเหตุใหม่</span></td></tr>
+      <tr><th scope="row"><q>ข.1 = 65 แห่ง ปกติ 58 เสีย 7</q></th><td>ถ้าจำนวนเครื่องกั้นชนิด ข.1 ไม่เท่ากับที่ทะเบียนมี ระบบขึ้นข้อเสนอปรับทะเบียน แต่ไม่แก้ทะเบียนเอง</td><td><span class="tag a">เสนอปรับทะเบียน</span></td></tr>
+      <tr><th scope="row"><q>ก.3 = 2 แห่ง ชำรุด 2 ถูกขโมย กม. 448+517.30 และ กม.449+130.48 ไม่ได้ใช้งานใต้ทางยกระดับขอนแก่น</q></th><td>ขึ้นเป็นข้อเสนอ ให้คนแขวงเลือกว่าเป็นเหตุค้างรอจัดซื้อจัดจ้างทดแทน หรือเลิกใช้ถาวรแล้วปรับทะเบียนเป็น "ไม่ได้ใช้งาน" พร้อมจดว่ามาจากข้อความนี้</td><td><span class="tag a">คนแขวงเลือก</span></td></tr>
     </tbody>
   </table>
   </div>
@@ -150,7 +153,7 @@ svg a:focus-visible rect.box{stroke-width:3}
   <h2>เจาะลึกเหตุค้าง: เปิดอยู่ตั้งแต่โทรเลขแจ้งจนถึงโทรเลขยกเลิก</h2>
   <p>เหตุค้างคือเหตุขัดข้องที่ยังไม่มีโทรเลขยกเลิกขัดข้อง เครื่องกั้นหนึ่งเครื่องมีเหตุค้างได้ทีละหนึ่งเหตุ ระหว่างที่ค้างอยู่ ทุกอย่างที่เข้ามาเกี่ยวกับเครื่องนั้นเป็นความคืบหน้าของเหตุเดิม</p>
   <figure>
-    <div class="scroll big">
+    <div class="scroll big" data-label="แผนภาพวงจรของเหตุขัดข้อง">
     <svg viewBox="0 0 1200 230" role="img" aria-label="วงจรของเหตุขัดข้อง: เปิดงานด้วยโทรเลขแจ้งขัดข้อง เป็นเหตุค้างซึ่งมีสถานะงานซ่อมสี่แบบ แล้วปิดงานด้วยโทรเลขยกเลิกขัดข้อง และย้ายไปประวัติเครื่องกั้น" id="lifesvg"></svg>
     </div>
     <figcaption>สถานะงานซ่อมทั้งสี่แบบอยู่ภายในเหตุค้าง แม้สถานะเป็น "แก้ไขแล้ว" เหตุก็ยังค้างจนกว่าจะบันทึกโทรเลขยกเลิกขัดข้องตอนปิดงาน</figcaption>
@@ -161,12 +164,12 @@ svg a:focus-visible rect.box{stroke-width:3}
       <h3>เหตุค้างแบบไหนเป็นเหตุเร่งด่วน</h3>
       <p>ระหว่างที่ค้างอยู่ คนแขวงอัปเดตสภาพการใช้งานและการจัดคนเฝ้าได้ตลอด สองค่านี้รวมกันตัดสินว่าเป็นเหตุเร่งด่วนหรือไม่</p>
       <div class="scroll">
-      <table class="matrix">
-        <thead><tr><th>สภาพการใช้งาน</th><th>จัดแล้ว</th><th>ยังไม่จัด</th><th>จัดไม่ได้</th><th>ไม่ต้องจัด</th></tr></thead>
+      <table class="matrix" aria-label="เหตุเร่งด่วนตามสภาพการใช้งานและจัดคนเฝ้า">
+        <thead><tr><th scope="col">สภาพการใช้งาน</th><th scope="col">จัดแล้ว</th><th scope="col">ยังไม่จัด</th><th scope="col">จัดไม่ได้</th><th scope="col">ไม่ต้องจัด</th></tr></thead>
         <tbody>
-          <tr><th>ใช้งานได้ปกติ</th><td>—</td><td>—</td><td>—</td><td>—</td></tr>
-          <tr><th>ใช้ได้บางส่วน</th><td>—</td><td>—</td><td>—</td><td>—</td></tr>
-          <tr><th>ใช้ไม่ได้</th><td>—</td><td class="hot">เร่งด่วน</td><td class="hot">เร่งด่วน</td><td>—</td></tr>
+          <tr><th scope="row">ใช้งานได้ปกติ</th><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+          <tr><th scope="row">ใช้ได้บางส่วน</th><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+          <tr><th scope="row">ใช้ไม่ได้</th><td>—</td><td class="hot">เร่งด่วน</td><td class="hot">เร่งด่วน</td><td>—</td></tr>
         </tbody>
       </table>
       </div>
@@ -176,14 +179,14 @@ svg a:focus-visible rect.box{stroke-width:3}
     </div>
     <div>
       <h3>ระหว่างที่ค้าง ถ้ามีสิ่งนี้เข้ามา</h3>
-      <table class="stack">
-        <thead><tr><th>สิ่งที่เข้ามา</th><th>ระบบทำอะไร</th></tr></thead>
+      <table class="stack" aria-label="สิ่งที่เข้ามาระหว่างเหตุค้าง">
+        <thead><tr><th scope="col">สิ่งที่เข้ามา</th><th scope="col">ระบบทำอะไร</th></tr></thead>
         <tbody>
-          <tr><td>โทรเลขแจ้งขัดข้องใบใหม่ของเครื่องเดิม</td><td>บันทึกเป็นความคืบหน้า ไม่เปิดเหตุใหม่ และไม่นับเป็นเสียซ้ำ</td></tr>
-          <tr><td>ฟอร์มเปิดงานที่เลือกเครื่องนี้</td><td>เตือนว่ามีเหตุค้าง แล้วพาไปหน้าบันทึกความคืบหน้าของเหตุเดิม</td></tr>
-          <tr><td>ข้อความ LINE ที่พูดถึงเครื่องนี้</td><td>ขึ้นเป็นข้อเสนอความคืบหน้า รอคนแขวงยืนยัน</td></tr>
-          <tr><td>อัปเดตจากคนแขวง</td><td>เปลี่ยนสถานะงานซ่อม สภาพการใช้งาน จัดคนเฝ้า หรือเพิ่มหมายเหตุ ทุกครั้งขึ้นไทม์ไลน์</td></tr>
-          <tr><td>โทรเลขยกเลิกขัดข้อง</td><td>ปิดงานได้เมื่อกรอกครบ ได้แก่วันที่และเวลาใช้การได้ปกติ เลขโทรเลขยกเลิก และรายละเอียดการซ่อม วันยกเลิกต้องไม่ก่อนวันแจ้ง</td></tr>
+          <tr><th scope="row">โทรเลขแจ้งขัดข้องใบใหม่ของเครื่องเดิม</th><td>บันทึกเป็นความคืบหน้า ไม่เปิดเหตุใหม่ และไม่นับเป็นเสียซ้ำ</td></tr>
+          <tr><th scope="row">ฟอร์มเปิดงานที่เลือกเครื่องนี้</th><td>เตือนว่ามีเหตุค้าง แล้วพาไปหน้าบันทึกความคืบหน้าของเหตุเดิม</td></tr>
+          <tr><th scope="row">ข้อความ LINE ที่พูดถึงเครื่องนี้</th><td>ขึ้นเป็นข้อเสนอความคืบหน้า รอคนแขวงยืนยัน</td></tr>
+          <tr><th scope="row">อัปเดตจากคนแขวง</th><td>เปลี่ยนสถานะงานซ่อม สภาพการใช้งาน จัดคนเฝ้า หรือเพิ่มหมายเหตุ ทุกครั้งขึ้นไทม์ไลน์</td></tr>
+          <tr><th scope="row">โทรเลขยกเลิกขัดข้อง</th><td>ปิดงานได้เมื่อกรอกครบ ได้แก่วันที่และเวลาใช้การได้ปกติ เลขโทรเลขยกเลิก และรายละเอียดการซ่อม วันยกเลิกต้องไม่ก่อนวันแจ้ง</td></tr>
         </tbody>
       </table>
       <h3 style="margin-top:22px">หลังปิดงาน</h3>
@@ -205,14 +208,14 @@ svg a:focus-visible rect.box{stroke-width:3}
 <section class="band"><div class="wrap">
   <h2>ใครทำอะไร</h2>
   <div class="scroll">
-  <table class="stack">
-    <thead><tr><th>ผู้เกี่ยวข้อง</th><th>ทำอะไร</th><th>ไม่ทำอะไร</th></tr></thead>
+  <table class="stack" aria-label="ใครทำอะไร">
+    <thead><tr><th scope="col">ผู้เกี่ยวข้อง</th><th scope="col">ทำอะไร</th><th scope="col">ไม่ทำอะไร</th></tr></thead>
     <tbody>
-      <tr><td>นายสถานี</td><td>ออกโทรเลขแจ้งขัดข้องและโทรเลขยกเลิกขัดข้อง</td><td>ไม่ใช้เว็บ เลขโทรเลขเข้าระบบผ่านคนแขวงหรือข้อความใน LINE</td></tr>
-      <tr><td>สมาชิกกลุ่ม LINE ของแขวง</td><td>ส่งรายงานประจำวันและข้อความแจ้งเหตุเหมือนทุกวันนี้</td><td>ไม่ต้องเปลี่ยนวิธีเขียน และไม่ต้องเปิดเว็บ</td></tr>
-      <tr><td>บอท</td><td>อ่านทุกข้อความในกลุ่ม เก็บข้อความดิบ แล้วทำเป็นข้อเสนอ</td><td>ไม่สร้างเหตุขัดข้องและไม่แก้ทะเบียนเอง</td></tr>
-      <tr><td>คนแขวง สสญ.ขอ.</td><td>กรอก อัปเดต ปิดงาน ยืนยันข้อเสนอ และยืนยันข้อมูลประจำวัน</td><td>ไม่พิมพ์ กม. เอง แต่เลือกจากทะเบียน</td></tr>
-      <tr><td>ฝ่าย สส.</td><td>ดูหน้าภาพรวมประเทศ ดูเหตุเร่งด่วน และดูว่าหน่วยไหนยังไม่ส่ง</td><td>ไม่แก้ไขข้อมูล เพราะเป็นบัญชีดูอย่างเดียว</td></tr>
+      <tr><th scope="row">นายสถานี</th><td>ออกโทรเลขแจ้งขัดข้องและโทรเลขยกเลิกขัดข้อง</td><td>ไม่ใช้เว็บ เลขโทรเลขเข้าระบบผ่านคนแขวงหรือข้อความใน LINE</td></tr>
+      <tr><th scope="row">สมาชิกกลุ่ม LINE ของแขวง</th><td>ส่งรายงานประจำวันและข้อความแจ้งเหตุเหมือนทุกวันนี้</td><td>ไม่ต้องเปลี่ยนวิธีเขียน และไม่ต้องเปิดเว็บ</td></tr>
+      <tr><th scope="row">บอท</th><td>อ่านทุกข้อความในกลุ่ม เก็บข้อความดิบ แล้วทำเป็นข้อเสนอ</td><td>ไม่สร้างเหตุขัดข้องและไม่แก้ทะเบียนเอง</td></tr>
+      <tr><th scope="row">คนแขวง สสญ.ขอ.</th><td>กรอก อัปเดต ปิดงาน ยืนยันข้อเสนอ และยืนยันข้อมูลประจำวัน</td><td>ไม่พิมพ์ กม. เอง แต่เลือกจากทะเบียน</td></tr>
+      <tr><th scope="row">ฝ่าย สส.</th><td>ดูหน้าภาพรวมประเทศ ดูเหตุเร่งด่วน และดูว่าหน่วยไหนยังไม่ส่ง</td><td>ไม่แก้ไขข้อมูล เพราะเป็นบัญชีดูอย่างเดียว</td></tr>
     </tbody>
   </table>
   </div>
@@ -238,7 +241,9 @@ svg a:focus-visible rect.box{stroke-width:3}
   </div>
 </div></section>
 
-<footer class="band"><div class="wrap">
+</main>
+
+<footer class="band" aria-label="ท้ายเอกสารแผนภาพ"><div class="wrap">
   <p class="note">แผนภาพนี้อธิบายแนวคิดของเดโมแขวงขอนแก่น ยังไม่ใช่ระบบจริง คำศัพท์ใช้ตาม <code>CONTEXT.md</code> ที่มาของข้อมูลคือ <code>data/source/</code> ในรีโป rail-crossing-gate-fault-report</p>
 </div></footer>
 
@@ -348,6 +353,30 @@ const LE = [
 const lnote = `<text class="s" x="550" y="166" text-anchor="middle">สถานะงานซ่อม เลือกตามงานจริง</text><text class="s" x="550" y="188" text-anchor="middle">สภาพการใช้งาน · จัดคนเฝ้า · ความคืบหน้า อัปเดตได้ตลอด</text>`;
 const lf = document.getElementById('lifesvg');
 if (lf) lf.innerHTML = defs.replace(/id="ah"/,'id="ah3"').replace(/id="ahd"/,'id="ahd3"').replace(/id="stripe"/,'id="stripe3"') + L.map(box).join('').replace(/url\(#stripe\)/g,'url(#stripe3)') + LE.join('').replace(/url\(#ah\)/g,'url(#ah3)') + lnote;
+
+/* ตารางบนจอแคบ: ใส่ชื่อคอลัมน์ให้แต่ละช่อง และคงความเป็นตารางไว้ให้โปรแกรมอ่านจอ */
+document.querySelectorAll('table.stack').forEach(t => {
+  const heads = [...t.tHead.rows[0].cells].map(c => c.textContent.trim());
+  t.setAttribute('role', 'table');
+  t.querySelectorAll('thead,tbody').forEach(x => x.setAttribute('role', 'rowgroup'));
+  [...t.rows].forEach(row => {
+    row.setAttribute('role', 'row');
+    [...row.cells].forEach((c, n) => {
+      c.setAttribute('role', c.tagName === 'TD' ? 'cell' : (c.scope === 'row' ? 'rowheader' : 'columnheader'));
+      if (row.parentElement.tagName === 'TBODY') c.dataset.l = heads[n] || '';
+    });
+  });
+});
+
+/* กรอบที่เลื่อนด้านข้างได้ ต้องเลื่อนด้วยคีย์บอร์ดได้ */
+const markScroll = () => document.querySelectorAll('.scroll').forEach(e => {
+  const t = e.querySelector('table[aria-label]');
+  const label = e.dataset.label || (t ? t.getAttribute('aria-label') : 'ส่วนที่เลื่อนได้');
+  if (e.scrollWidth > e.clientWidth + 1) { e.tabIndex = 0; e.setAttribute('role', 'region'); e.setAttribute('aria-label', label + ' (เลื่อนดูได้)'); }
+  else if (document.activeElement !== e) { e.removeAttribute('tabindex'); e.removeAttribute('role'); e.removeAttribute('aria-label'); }
+});
+window.addEventListener('resize', markScroll);
+window.addEventListener('load', markScroll);
 
 /* ticket status */
 const R = 'https://github.com/kpayakv2/rail-crossing-gate-fault-report/issues/';

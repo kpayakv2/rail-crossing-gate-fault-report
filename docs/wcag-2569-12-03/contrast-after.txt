@@ -1,0 +1,51 @@
+ตัวอักษรที่วัด 4366 ไม่ผ่าน []
+ช่องกรอก/ปุ่มเลือก 239 ขอบไม่ถึง 3:1 0 []
+data-flow light 1280 {"v":[],"hs":0,"bodyW":1280}
+data-flow light 768 {"v":[],"hs":0,"bodyW":768}
+data-flow light 375 {"v":[],"hs":0,"bodyW":375}
+data-flow light 320 {"v":[],"hs":0,"bodyW":320}
+data-flow dark 1280 {"v":[],"hs":0,"bodyW":1280}
+data-flow dark 768 {"v":[],"hs":0,"bodyW":768}
+data-flow dark 375 {"v":[],"hs":0,"bodyW":375}
+data-flow dark 320 {"v":[],"hs":0,"bodyW":320}
+ซูม main 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม main-map-kk 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม khaeng 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม khaeng-edit 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม khaeng-manual 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม gate 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม report 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม report-other-err 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม close 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม close-err 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม arch 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม flow 640:{"hs":0,"dlg":null} 320:{"hs":0,"dlg":null}
+ซูม khaeng-zoom 640:{"hs":0,"dlg":-12} 320:{"hs":0,"dlg":-12}
+วง main #mainNav [data-page="main"] เปลี่ยน 1298 px, ต่าง ≥3:1 1258 px (97%) ต้องการ ~812
+วง main #mainNav [data-page="gate"] เปลี่ยน 890 px, ต่าง ≥3:1 850 px (96%) ต้องการ ~539
+วง main #btnResetDemo เปลี่ยน 704 px, ต่าง ≥3:1 664 px (94%) ต้องการ ~415
+วง main #selRole เปลี่ยน 1344 px, ต่าง ≥3:1 1292 px (96%) ต้องการ ~840
+วง main .seg-tab.active เปลี่ยน 1590 px, ต่าง ≥3:1 1510 px (95%) ต้องการ ~1006
+วง main .seg-tab:not(.active) เปลี่ยน 2597 px, ต่าง ≥3:1 2514 px (97%) ต้องการ ~1680
+วง main #chkMeeting เปลี่ยน 240 px, ต่าง ≥3:1 240 px (100%) ต้องการ ~104
+วง main #fCenter เปลี่ยน 1464 px, ต่าง ≥3:1 1380 px (94%) ต้องการ ~920
+วง main #btnResetFilters เปลี่ยน 858 px, ต่าง ≥3:1 774 px (90%) ต้องการ ~517
+วง main #btnGoKhaengFromUrgent เปลี่ยน 1188 px, ต่าง ≥3:1 1104 px (93%) ต้องการ ~736
+วง main #btnZoomIn เปลี่ยน 490 px, ต่าง ≥3:1 402 px (82%) ต้องการ ~283
+วง main .cluster-btn[data-unit="ขอนแก่น"] เปลี่ยน 1011 px, ต่าง ≥3:1 495 px (49%) ต้องการ ~256
+วง main .cluster-btn[data-unit="ลำปาง"] เปลี่ยน 945 px, ต่าง ≥3:1 421 px (45%) ต้องการ ~256
+วง main .cluster-btn[data-unit="หัวหิน"] เปลี่ยน 1091 px, ต่าง ≥3:1 373 px (34%) ต้องการ ~256
+วง main .cluster-btn[data-unit="ธนบุรี"] เปลี่ยน 1036 px, ต่าง ≥3:1 491 px (47%) ต้องการ ~256
+วง main .btn-link-unit เปลี่ยน 570 px, ต่าง ≥3:1 570 px (100%) ต้องการ ~326
+วง main-map-kk .pin-btn เปลี่ยน 1276 px, ต่าง ≥3:1 469 px (37%) ต้องการ ~288
+วง khaeng .btn-open-gate เปลี่ยน 732 px, ต่าง ≥3:1 732 px (100%) ต้องการ ~433
+วง khaeng #lineTextarea เปลี่ยน 5290 px, ต่าง ≥3:1 5206 px (98%) ต้องการ ~3459
+วง khaeng .btn-prop-confirm เปลี่ยน 654 px, ต่าง ≥3:1 570 px (87%) ต้องการ ~380
+วง khaeng .btn-zoom-img เปลี่ยน 3036 px, ต่าง ≥3:1 2952 px (97%) ต้องการ ~1968
+วง khaeng .btn-set-page เปลี่ยน 488 px, ต่าง ≥3:1 400 px (82%) ต้องการ ~277
+วง report .chip.on เปลี่ยน 890 px, ต่าง ≥3:1 718 px (81%) ต้องการ ~532
+วง report .chip:not(.on) เปลี่ยน 1088 px, ต่าง ≥3:1 916 px (84%) ต้องการ ~664
+วง report #inpRepDate เปลี่ยน 2688 px, ต่าง ≥3:1 2572 px (96%) ต้องการ ~1704
+วง report #btnSaveNewIncident เปลี่ยน 1392 px, ต่าง ≥3:1 1308 px (94%) ต้องการ ~875
+วง close .btn-pick-close เปลี่ยน 2950 px, ต่าง ≥3:1 2858 px (97%) ต้องการ ~1917
+วง close #btnCloseJob เปลี่ยน 1494 px, ต่าง ≥3:1 1410 px (94%) ต้องการ ~942
