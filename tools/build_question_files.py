@@ -27,9 +27,10 @@ KHAENG = [
     ("ลช", "ลำชี", "registry_lamchi.json"),
     ("นว", "นครสวรรค์", "registry_nakhonsawan.json"),
     ("ลป", "ลำปาง", "registry_lampang.json"),
+    ("กค", "แก่งคอย", "registry_kaengkhoi.json"),
 ]
 FONT = "Tahoma"
-TYPES = ("ก.0", "ก.1", "ก.2", "ก.3", "ข.1")
+TYPES = ("ก.0", "ก.1", "ก.2", "ก.3", "ก.4", "ข.1", "ข.2")
 YES_NO = ["ใช่", "ไม่ใช่"]
 YELLOW = PatternFill("solid", fgColor="FFF2B3")
 GREY = PatternFill("solid", fgColor="EEF1F4")
@@ -158,7 +159,39 @@ def questions_lampang(reg: dict) -> list[Row]:
     return rows
 
 
-QUESTIONS = {"ลำชี": questions_lamchi, "นครสวรรค์": questions_nakhonsawan, "ลำปาง": questions_lampang}
+def questions_kaengkhoi(reg: dict) -> list[Row]:
+    gates = reg["gates"]
+    rows = [general("ชื่อกอง", "ยังไม่มีข้อมูล", "แขวงอยู่กองใด")] + total_rows(reg)
+    others = reg["not_gates"]
+    for kind in sorted({g["type"] for g in others}):
+        kms = [g["km"] for g in others if g["type"] == kind]
+        rows.append(general(kind, f"{len(kms)} แห่ง: {', '.join(kms)}", "ยืนยันว่าไม่นับเป็นเครื่องกั้น ใช่หรือไม่", YES_NO))
+    rows.append(general("วันที่ปรับปรุง", f"มีข้อมูล {sum(g['improved_date'] != ND for g in gates)} เครื่อง",
+                        "คือวันซ่อมล่าสุดใช่หรือไม่", YES_NO))
+    rows += per_gate(reg, "สาย", "สาย", lambda g: f"ลำดับ {g['seq']} กม. น้อยกว่าลำดับก่อนหน้า",
+                     "ลำดับไหนถึงลำดับไหน อยู่สายอะไร")
+    rows += per_gate(reg, "ชนิด", "ชนิด", warning_text("ชนิด"), "ชนิดที่ถูกคืออะไร", ["ก.4", "ข.1"])
+    rows += per_gate(reg, "ยกเลิก", "ยกเลิก", lambda g: g["note"], "หมายความว่าอย่างไร",
+                     ["เครื่องนี้ยกเลิกแล้ว", "เปลี่ยนจาก ก.3 เป็น ก.4", "อื่นๆ (เขียนในช่องหมายเหตุ)"])
+    rows += per_gate(reg, "ทดลองใช้งาน", "ทดลองใช้งาน", lambda g: g["note"], "นับเป็นเครื่องของแขวงแล้วหรือยัง",
+                     ["นับแล้ว", "ยังไม่นับ"])
+    rows += per_gate(reg, "กำลังดำเนินการ", "กำลังดำเนินการ", lambda g: g["note"], "ใช้งานแล้วหรือยัง",
+                     ["ใช้งานแล้ว", "ยังไม่ใช้งาน"])
+    rows += per_gate(reg, "ปรับปรุงไม่เสร็จ", "ปรับปรุงไม่เสร็จ", lambda g: g["note"], "ตอนนี้ใช้งานได้หรือไม่",
+                     ["ใช้งานได้", "ใช้งานไม่ได้"])
+    rows += per_gate(reg, "ระบบ", "ระบบ", lambda g: g["system"], "ใช้ระบบไหน", ["นับล้อ", "วงจรไฟตอน", "ทั้งสองระบบ"])
+    rows += per_gate(reg, "วันขัดกัน", "วันขัดกัน", lambda g: f"เปิดใช้ {g['open_date']} / ปรับปรุง {g['improved_date']}",
+                     "วันไหนผิด และวันที่ถูกคืออะไร")
+    rows += per_gate(reg, "วันที่ปรับปรุง", "วันที่ปรับปรุง", lambda g: g["improved_date"], "ขอวัน เดือน ปี ให้ครบ")
+    rows += per_gate(reg, "ประกัน", "ประกัน", lambda g: f"{g['warranty']} / ปรับปรุง {g['improved_date']}",
+                     "ยังอยู่ในประกันหรือไม่ ถ้าอยู่ หมดวันไหน")
+    rows += [{"topic": "ยี่ห้อ", "gate": g, "now": g["note"], "ask": "ยี่ห้อคือ THALES ใช่หรือไม่", "choices": YES_NO}
+             for g in gates if g["brand"] == ND and "THALES" in g["note"]]
+    return rows
+
+
+QUESTIONS = {"ลำชี": questions_lamchi, "นครสวรรค์": questions_nakhonsawan, "ลำปาง": questions_lampang,
+             "แก่งคอย": questions_kaengkhoi}
 
 # (หัวคอลัมน์, ช่องในทะเบียน, เฉพาะชนิด ข.1, ตัวเลือก)
 FILL = [
@@ -180,8 +213,8 @@ def fill_state(reg: dict, g: dict, field: str, only_k1: bool) -> tuple[str, str]
         return "-", "ไม่ใช้"
     if g[field] in EMPTY:
         return "", "ต้องเติม"
-    if field == "open_date" and g["date_warning"] and reg["khaeng"] == "นครสวรรค์":
-        return g[field], "ต้องเติม"  # มีแค่ปี
+    if field == "open_date" and g["date_warning"] and reg["khaeng"] in ("นครสวรรค์", "แก่งคอย"):
+        return g[field], "ต้องเติม"  # วันที่ไม่ครบ
     return (f"{g['lat']}, {g['lon']}" if field == "lat" else str(g[field])), "มีแล้ว"
 
 
@@ -255,7 +288,7 @@ def sheet_how(wb: Workbook, code: str, reg: dict, n_questions: int, n_fill: int)
     put(ws, 4, 1, "สรุป", bold=True, size=12, border=False)
     facts = [("เครื่องกั้นในทะเบียนร่าง", f"{reg['total']} เครื่อง"),
              ("ชีต 'คำถาม'", f"{n_questions} ข้อ"), ("ชีต 'เติมข้อมูล'", f"{n_fill} ช่องที่ยังว่างหรือไม่ครบ"),
-             ("ที่มาของข้อมูล", reg["_source"].split("/")[-1] + f" (ชีต {reg['_sheet']})")]
+             ("ที่มาของข้อมูล", reg["_source"].split("/")[-1] + (f" (ชีต {reg['_sheet']})" if "_sheet" in reg else ""))]
     for i, (a, b) in enumerate(facts, 5):
         put(ws, i, 1, a, fill=BAND, bold=True)
         put(ws, i, 2, b)
