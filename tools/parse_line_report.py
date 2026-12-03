@@ -363,6 +363,288 @@ def parse_line_type_counts(text: str) -> dict[tuple[str, str], int]:
     return counts
 
 
+KHAENG_ALIAS_MAP: dict[str, str] = {
+    "ภาคกลาง": "ภาคกลาง",
+    "ภก": "ภาคกลาง",
+    "กท": "ภาคกลาง",
+    "กรุงเทพ": "ภาคกลาง",
+    "ย่านพิเศษ": "ย่านพิเศษ",
+    "ยพ": "ย่านพิเศษ",
+    "อยุธยา": "อยุธยา",
+    "อย": "อยุธยา",
+    "ธนบุรี": "ธนบุรี",
+    "ธบ": "ธนบุรี",
+    "แก่งคอย": "แก่งคอย",
+    "กก": "แก่งคอย",
+    "ลำชี": "ลำชี",
+    "ลช": "ลำชี",
+    "ขอนแก่น": "ขอนแก่น",
+    "ขอ": "ขอนแก่น",
+    "นครสวรรค์": "นครสวรรค์",
+    "นว": "นครสวรรค์",
+    "ลำปาง": "ลำปาง",
+    "ลป": "ลำปาง",
+    "หัวหิน": "หัวหิน",
+    "หห": "หัวหิน",
+    "ทุ่งสง": "ทุ่งสง",
+    "ทส": "ทุ่งสง",
+    "หาดใหญ่": "หาดใหญ่",
+    "หด": "หาดใหญ่",
+    "ฉะเชิงเทรา": "ฉะเชิงเทรา",
+    "ฉช": "ฉะเชิงเทรา",
+    "ศรีราชา": "ศรีราชา",
+    "ศช": "ศรีราชา",
+}
+
+CANONICAL_SYMPTOMS = {
+    "คานลงแล้วไม่ขึ้น",
+    "คานลงช้า",
+    "คานไม่ลง",
+    "ไฟวาบไม่ติด",
+    "ไม่ทำงานด้านขบวนขึ้นหรือลง",
+}
+
+CANONICAL_CAUSES = {
+    "โจรกรรม/ทำลายทรัพย์สิน",
+    "ระบบไฟฟ้า",
+    "ระบบควบคุม",
+    "กลไกคาน",
+    "อุทกภัย",
+    "อุบัติเหตุ",
+    "งานก่อสร้างภายนอก",
+    "ไม่ทราบสาเหตุ",
+}
+
+
+def normalize_khaeng_name(raw_name: str | None, known_khaengs: list[str] | None = None) -> str:
+    """แปลงชื่อแขวงหรือตัวย่อ (เช่น 'สสญ.ขอ.', 'แขวงบำรุงรักษาอาณัติสัญญาณขอนแก่น') เป็นชื่อแขวงมาตรฐาน"""
+    text = to_arabic(raw_name or "")
+    if not text:
+        return ""
+    candidates = list(known_khaengs or []) + [k for k in KHAENG_ALIAS_MAP if len(k) > 2]
+    for k in candidates:
+        if k and k in text:
+            return KHAENG_ALIAS_MAP.get(k, k)
+    cleaned = re.sub(r"(?:แขวงบำรุงรักษาอาณัติสัญญาณ|แขวงฯ?|สสญ\.?)", "", text)
+    cleaned = re.sub(r"[\s().]+", "", cleaned)
+    if cleaned in KHAENG_ALIAS_MAP:
+        return KHAENG_ALIAS_MAP[cleaned]
+    for abbr, full in KHAENG_ALIAS_MAP.items():
+        if len(abbr) == 2 and re.search(rf"(?:^|[.\s(]){re.escape(abbr)}\.?(?:$|[.\s)])", text):
+            return full
+    return text.strip()
+
+
+def _normalize_symptom(raw_sym: str | None) -> str:
+    txt = to_arabic(raw_sym or "")
+    if not txt:
+        return "ยังไม่ระบุ"
+    if txt in CANONICAL_SYMPTOMS or txt.startswith("อื่นๆ"):
+        return txt
+    extracted = extract_symptom(txt)
+    return extracted or txt
+
+
+def _normalize_cause(raw_cause: str | None, fallback_text: str = "") -> str:
+    txt = to_arabic(raw_cause or "")
+    if txt in CANONICAL_CAUSES:
+        return txt
+    if any(k in txt for k in ("งานก่อสร้าง", "ผู้รับเหมา")):
+        return "งานก่อสร้างภายนอก"
+    if txt:
+        inferred = extract_cause(txt)
+        if inferred != "ไม่ทราบสาเหตุ":
+            return inferred
+    if fallback_text:
+        return extract_cause(fallback_text)
+    return "ไม่ทราบสาเหตุ"
+
+
+def _build_item_proposal(
+    raw_km: str,
+    gates: list[dict[str, Any]],
+    open_by_km: dict[str, dict[str, Any]],
+    gate_id_by_km: dict[str, int | None],
+    *,
+    symptom: str,
+    cause: str,
+    work_status: str,
+    usability: str,
+    watchkeeper_status: str,
+    telegram: str,
+    fault_date: str,
+    is_closed_today: bool,
+    raw_text: str,
+    note_prefix: str = "อ่านจากรายงานประจำวัน",
+    extra_payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """สร้างข้อเสนอ open_fault หรือ fault_progress จากหนึ่งรายการเหตุขัดข้องโดยใช้ match_km"""
+    extra = dict(extra_payload or {})
+    if not raw_km.strip():
+        km_res: dict[str, Any] = {
+            "status": "กม. ไม่ตรงทะเบียน",
+            "matched": False,
+            "reason": "ไม่พบเลข กม. ในภาพ (ระบุแบบรวมจำนวน)",
+            "candidates": [],
+            "diff_m": None,
+        }
+    else:
+        km_res = match_km(raw_km, gates)
+
+    use_val = usability or ("ใช้ได้บางส่วน" if symptom == "คานลงช้า" else "ใช้ไม่ได้")
+    guard_val = watchkeeper_status or "ยังไม่ระบุ"
+    work_val = "แก้ไขแล้ว" if is_closed_today else (work_status if work_status not in ("—", "") else "รอดำเนินการ")
+
+    if not km_res.get("matched"):
+        payload: dict[str, Any] = {
+            "raw_km": raw_km,
+            "km": None,
+            "reason": km_res.get("reason", "กม. ไม่ตรงทะเบียน"),
+            "candidates": km_res.get("candidates", []),
+            "symptom": symptom or "ยังไม่ระบุ",
+            "cause": cause,
+            "usability": use_val,
+            "watchkeeper_status": guard_val,
+            "repair_status": work_val,
+            "report_telegram": telegram or "—",
+            "reported_at": fault_date,
+            "is_closed_today": is_closed_today,
+            "note": extra.get("note") or (f"{note_prefix} ({raw_text})" if raw_text else note_prefix),
+            "raw_text": raw_text,
+        }
+        for k, v in extra.items():
+            if k not in payload and v:
+                payload[k] = v
+        return {
+            "proposal_kind": "open_fault",
+            "registry_change_kind": None,
+            "gate_id": None,
+            "fault_id": None,
+            "raw_km": raw_km,
+            "km_match_status": km_res.get("status", "กม. ไม่ตรงทะเบียน"),
+            "km_diff_meters": km_res.get("diff_m"),
+            "proposed_payload": payload,
+        }
+
+    mg = km_res["matched_gate"]
+    km = mg["km"]
+    gate_id = mg.get("id") or gate_id_by_km.get(km)
+    existing = open_by_km.get(km)
+
+    if existing is None:
+        payload = {
+            "km": km,
+            "between": mg.get("between", ""),
+            "type": mg.get("type", ""),
+            "symptom": symptom or "ยังไม่ระบุ",
+            "cause": cause,
+            "usability": use_val,
+            "watchkeeper_status": guard_val,
+            "repair_status": work_val,
+            "report_telegram": telegram or "—",
+            "reported_at": fault_date,
+            "is_closed_today": is_closed_today,
+            "note": extra.get("note") or (f"{note_prefix} ({raw_text})" if raw_text else note_prefix),
+            "raw_text": raw_text,
+        }
+        for k, v in extra.items():
+            if k not in payload and v:
+                payload[k] = v
+        return {
+            "proposal_kind": "open_fault",
+            "registry_change_kind": None,
+            "gate_id": gate_id,
+            "fault_id": None,
+            "raw_km": raw_km,
+            "km_match_status": km_res.get("status", "จับคู่ได้"),
+            "km_diff_meters": km_res.get("diff_m"),
+            "proposed_payload": payload,
+        }
+
+    diffs: list[str] = []
+    web_iso = date_to_iso(existing.get("reported_at") or existing.get("date"))
+    line_iso = date_to_iso(fault_date)
+    if web_iso and line_iso and web_iso != line_iso:
+        diffs.append(f"วันที่ไม่ตรง (เว็บ {iso_to_thai_short(web_iso)} / LINE {fault_date})")
+    web_work = existing.get("repair_status") or existing.get("work") or ""
+    if work_status not in ("—", "") and web_work and work_status != web_work:
+        diffs.append(f"สถานะใหม่ ({web_work} → {work_status})")
+    if is_closed_today and "แก้ไขแล้ว" not in (web_work, work_status):
+        diffs.append("แก้ไขแล้ววันนี้")
+    web_tel = existing.get("report_telegram") or existing.get("tel") or "—"
+    if telegram not in ("—", "") and web_tel in ("—", "", None):
+        diffs.append(f"พบเลขโทรเลข {telegram}")
+    if not diffs:
+        diffs.append("ข้อมูลตรงกับเหตุขัดข้องที่เปิดค้างอยู่")
+
+    payload = {
+        "km": km,
+        "between": mg.get("between", ""),
+        "repair_status": work_val if work_status not in ("—", "") or is_closed_today else web_work,
+        "related_telegram": None if telegram in ("—", "") else telegram,
+        "reported_at_line": fault_date,
+        "is_closed_today": is_closed_today,
+        "diff_summary": " · ".join(diffs),
+        "has_change": not (len(diffs) == 1 and diffs[0].startswith("ข้อมูลตรง")),
+        "note": f"เทียบรายงาน LINE: {' · '.join(diffs)}",
+        "raw_text": raw_text,
+    }
+    for k, v in extra.items():
+        if k not in payload and v:
+            payload[k] = v
+    return {
+        "proposal_kind": "fault_progress",
+        "registry_change_kind": None,
+        "gate_id": gate_id,
+        "fault_id": existing.get("id"),
+        "raw_km": raw_km,
+        "km_match_status": km_res.get("status", "จับคู่ได้"),
+        "km_diff_meters": km_res.get("diff_m"),
+        "proposed_payload": payload,
+    }
+
+
+def _build_type_mismatch_proposals(
+    line_counts: dict[tuple[str, str], int],
+    gates: list[dict[str, Any]],
+    source_label: str = "รายงาน LINE",
+) -> list[dict[str, Any]]:
+    """เทียบยอดจำนวนเครื่องกั้นแยก (ในทางคู่/นอกทางคู่, ชนิด) กับทะเบียน"""
+    if not line_counts:
+        return []
+    reg_counts = Counter((g["double_track"], _gate_type(g)) for g in gates)
+    reported_types = sorted({t for _, t in line_counts})
+    out: list[dict[str, Any]] = []
+    for gate_type in reported_types:
+        reg_out = reg_counts.get(("นอกทางคู่", gate_type), 0)
+        reg_in = reg_counts.get(("ในทางคู่", gate_type), 0)
+        line_out = line_counts.get(("นอกทางคู่", gate_type), 0)
+        line_in = line_counts.get(("ในทางคู่", gate_type), 0)
+        if (reg_out, reg_in) != (line_out, line_in):
+            out.append({
+                "proposal_kind": "registry_change",
+                "registry_change_kind": "type_count_mismatch",
+                "gate_id": None,
+                "fault_id": None,
+                "raw_km": None,
+                "km_match_status": None,
+                "km_diff_meters": None,
+                "proposed_payload": {
+                    "gate_type": gate_type,
+                    "registry_total": reg_out + reg_in,
+                    "registry_by_double_track": {"นอกทางคู่": reg_out, "ในทางคู่": reg_in},
+                    "line_total": line_out + line_in,
+                    "line_by_double_track": {"นอกทางคู่": line_out, "ในทางคู่": line_in},
+                    "reason": (
+                        f"ชนิด {gate_type} ยอดรวมทะเบียน ({reg_out + reg_in} แห่ง) "
+                        f"แยกในทางคู่/นอกทางคู่: ทะเบียน Excel ({reg_out}/{reg_in}) "
+                        f"ต่างจาก{source_label} ({line_out}/{line_in})"
+                    ),
+                },
+            })
+    return out
+
+
 def generate_proposals_from_daily_report(
     text: str,
     gates: list[dict[str, Any]],
@@ -389,101 +671,23 @@ def generate_proposals_from_daily_report(
     proposals: list[dict[str, Any]] = []
 
     for it in parsed["items"]:
-        km_res = it["km_match"]
-        if not km_res.get("matched"):
-            proposals.append({
-                "proposal_kind": "open_fault",
-                "registry_change_kind": None,
-                "gate_id": None,
-                "fault_id": None,
-                "raw_km": it["raw_km"],
-                "km_match_status": km_res.get("status", "กม. ไม่ตรงทะเบียน"),
-                "km_diff_meters": km_res.get("diff_m"),
-                "proposed_payload": {
-                    "raw_km": it["raw_km"],
-                    "km": None,
-                    "reason": km_res.get("reason", "กม. ไม่ตรงทะเบียน"),
-                    "candidates": km_res.get("candidates", []),
-                    "symptom": it["sym"] if "sym" in it else it["symptom"],
-                    "cause": it["cause"],
-                    "usability": "ใช้ได้บางส่วน" if it["symptom"] == "คานลงช้า" else "ใช้ไม่ได้",
-                    "watchkeeper_status": "ยังไม่ระบุ",
-                    "repair_status": "รอดำเนินการ" if it["work_status"] == "—" else it["work_status"],
-                    "report_telegram": it["telegram"],
-                    "reported_at": it["date"],
-                    "is_closed_today": it["is_closed_today"],
-                    "raw_text": it["raw_text"],
-                },
-            })
-            continue
-
-        mg = km_res["matched_gate"]
-        km = mg["km"]
-        gate_id = mg.get("id") or gate_id_by_km.get(km)
-        existing = open_by_km.get(km)
-
-        if existing is None:
-            work_val = it["work_status"] if it["work_status"] != "—" else "รอดำเนินการ"
-            proposals.append({
-                "proposal_kind": "open_fault",
-                "registry_change_kind": None,
-                "gate_id": gate_id,
-                "fault_id": None,
-                "raw_km": it["raw_km"],
-                "km_match_status": km_res.get("status", "จับคู่ได้"),
-                "km_diff_meters": km_res.get("diff_m"),
-                "proposed_payload": {
-                    "km": km,
-                    "between": mg.get("between", ""),
-                    "type": mg.get("type", ""),
-                    "symptom": it["symptom"],
-                    "cause": it["cause"],
-                    "usability": "ใช้ได้บางส่วน" if it["symptom"] == "คานลงช้า" else "ใช้ไม่ได้",
-                    "watchkeeper_status": "ยังไม่ระบุ",
-                    "repair_status": work_val,
-                    "report_telegram": it["telegram"],
-                    "reported_at": it["date"],
-                    "is_closed_today": it["is_closed_today"],
-                    "note": f"อ่านจากรายงานประจำวัน ({it['raw_text']})",
-                    "raw_text": it["raw_text"],
-                },
-            })
-        else:
-            diffs: list[str] = []
-            web_iso = date_to_iso(existing.get("reported_at") or existing.get("date"))
-            line_iso = date_to_iso(it["date"])
-            if web_iso and line_iso and web_iso != line_iso:
-                diffs.append(f"วันที่ไม่ตรง (เว็บ {iso_to_thai_short(web_iso)} / LINE {it['date']})")
-            web_work = existing.get("repair_status") or existing.get("work") or ""
-            if it["work_status"] != "—" and web_work and it["work_status"] != web_work:
-                diffs.append(f"สถานะใหม่ ({web_work} → {it['work_status']})")
-            web_tel = existing.get("report_telegram") or existing.get("tel") or "—"
-            if it["telegram"] != "—" and web_tel in ("—", "", None):
-                diffs.append(f"พบเลขโทรเลข {it['telegram']}")
-            if not diffs:
-                diffs.append("ข้อมูลตรงกับเหตุขัดข้องที่เปิดค้างอยู่")
-
-            proposals.append({
-                "proposal_kind": "fault_progress",
-                "registry_change_kind": None,
-                "gate_id": gate_id,
-                "fault_id": existing.get("id"),
-                "raw_km": it["raw_km"],
-                "km_match_status": km_res.get("status", "จับคู่ได้"),
-                "km_diff_meters": km_res.get("diff_m"),
-                "proposed_payload": {
-                    "km": km,
-                    "between": mg.get("between", ""),
-                    "repair_status": it["work_status"] if it["work_status"] != "—" else web_work,
-                    "related_telegram": None if it["telegram"] == "—" else it["telegram"],
-                    "reported_at_line": it["date"],
-                    "is_closed_today": it["is_closed_today"],
-                    "diff_summary": " · ".join(diffs),
-                    "has_change": not (len(diffs) == 1 and diffs[0].startswith("ข้อมูลตรง")),
-                    "note": f"เทียบรายงาน LINE: {' · '.join(diffs)}",
-                    "raw_text": it["raw_text"],
-                },
-            })
+        proposals.append(
+            _build_item_proposal(
+                it["raw_km"],
+                gates,
+                open_by_km,
+                gate_id_by_km,
+                symptom=it["sym"] if "sym" in it else it["symptom"],
+                cause=it["cause"],
+                work_status=it["work_status"],
+                usability="ใช้ได้บางส่วน" if it["symptom"] == "คานลงช้า" else "ใช้ไม่ได้",
+                watchkeeper_status="ยังไม่ระบุ",
+                telegram=it["telegram"],
+                fault_date=it["date"],
+                is_closed_today=it["is_closed_today"],
+                raw_text=it["raw_text"],
+            )
+        )
 
     # ข้อเสนอปรับทะเบียน (1): รายการ "ไม่ได้ใช้งาน"
     for oos in parsed["out_of_service"]:
@@ -511,41 +715,189 @@ def generate_proposals_from_daily_report(
 
     # ข้อเสนอปรับทะเบียน (2): เทียบยอดจำนวนเครื่องกั้นแยก (ในทางคู่/นอกทางคู่, ชนิด) เมื่อรายงานระบุยอดแยกชนิด
     line_counts = parse_line_type_counts(text)
-    if line_counts:
-        reg_counts = Counter((g["double_track"], _gate_type(g)) for g in gates)
-        reported_types = sorted({t for _, t in line_counts})
-        for gate_type in reported_types:
-            reg_out = reg_counts.get(("นอกทางคู่", gate_type), 0)
-            reg_in = reg_counts.get(("ในทางคู่", gate_type), 0)
-            line_out = line_counts.get(("นอกทางคู่", gate_type), 0)
-            line_in = line_counts.get(("ในทางคู่", gate_type), 0)
-            if (reg_out, reg_in) != (line_out, line_in):
-                proposals.append({
-                    "proposal_kind": "registry_change",
-                    "registry_change_kind": "type_count_mismatch",
-                    "gate_id": None,
-                    "fault_id": None,
-                    "raw_km": None,
-                    "km_match_status": None,
-                    "km_diff_meters": None,
-                    "proposed_payload": {
-                        "gate_type": gate_type,
-                        "registry_total": reg_out + reg_in,
-                        "registry_by_double_track": {"นอกทางคู่": reg_out, "ในทางคู่": reg_in},
-                        "line_total": line_out + line_in,
-                        "line_by_double_track": {"นอกทางคู่": line_out, "ในทางคู่": line_in},
-                        "reason": (
-                            f"ชนิด {gate_type} ยอดรวมตรงกัน ({reg_out + reg_in} แห่ง) "
-                            f"แต่แยกในทางคู่/นอกทางคู่ไม่ตรง: ทะเบียน Excel ({reg_out}/{reg_in}) "
-                            f"ต่างจากรายงาน LINE ({line_out}/{line_in})"
-                        ),
-                    },
-                })
+    proposals.extend(_build_type_mismatch_proposals(line_counts, gates))
 
     return {
         "report_date": parsed["report_date"],
         "items_count": parsed["items_count"],
         "proposals": proposals,
+    }
+
+
+def generate_proposals_from_ocr_payload(
+    ocr_data: dict[str, Any],
+    gates: list[dict[str, Any]],
+    open_faults: list[dict[str, Any]],
+    known_khaengs: list[str] | None = None,
+    khaeng_override: str | None = None,
+) -> dict[str, Any]:
+    """
+    แปลงผลอ่าน JSON จากรูปรายงาน LINE เป็นชุดข้อเสนอ (แยกตามแขวงและเทียบทะเบียนด้วย match_km)
+    - กรองทะเบียนและเหตุค้างเฉพาะแขวงที่ตรงกับ khaeng_name เพื่อไม่ให้ยอดต่างแขวงปนกัน
+    - แขวงที่ยังไม่มีทะเบียนในตาราง gate จะคืน has_registry=False และ proposals=[]
+    """
+    raw_khaeng = khaeng_override if khaeng_override is not None else ocr_data.get("khaeng_name")
+    khaeng = normalize_khaeng_name(raw_khaeng, known_khaengs)
+    report_date = normalize_thai_date(str(ocr_data.get("report_date") or ""))
+    image_category = str(ocr_data.get("image_category") or ("daily_report" if ocr_data.get("is_daily_report") else "other")).strip()
+    notes_or_anomalies = ocr_data.get("notes_or_anomalies") if isinstance(ocr_data.get("notes_or_anomalies"), list) else []
+    summary = ocr_data.get("summary") if isinstance(ocr_data.get("summary"), dict) else {}
+
+    khaeng_gates = [g for g in gates if khaeng and g.get("khaeng") == khaeng] if khaeng else []
+    if not khaeng_gates:
+        return {
+            "khaeng": khaeng,
+            "has_registry": False,
+            "image_category": image_category,
+            "report_date": report_date,
+            "items_count": len(ocr_data.get("open_fault_items") or []) + len(ocr_data.get("resolved_items") or []),
+            "proposals": [],
+            "notes_or_anomalies": notes_or_anomalies,
+            "summary": summary,
+        }
+
+    gate_id_by_km = {g["km"]: g.get("id") for g in khaeng_gates}
+    gate_by_id = {g.get("id"): g for g in khaeng_gates if "id" in g}
+    open_by_km: dict[str, dict[str, Any]] = {}
+    for f in open_faults:
+        gid = f.get("gate_id")
+        if gid not in gate_by_id:
+            continue
+        km = gate_by_id[gid]["km"]
+        open_by_km[km] = f
+
+    proposals: list[dict[str, Any]] = []
+    open_items = ocr_data.get("open_fault_items") if isinstance(ocr_data.get("open_fault_items"), list) else []
+    resolved_items = ocr_data.get("resolved_items") if isinstance(ocr_data.get("resolved_items"), list) else []
+    oos_items = ocr_data.get("out_of_service_items") if isinstance(ocr_data.get("out_of_service_items"), list) else []
+
+    for it in open_items:
+        if not isinstance(it, dict):
+            continue
+        raw_km = to_arabic(str(it.get("km") or ""))
+        note = to_arabic(str(it.get("note") or ""))
+        raw_sym = to_arabic(str(it.get("symptom") or ""))
+        raw_cause = to_arabic(str(it.get("cause") or ""))
+        raw_work = to_arabic(str(it.get("repair_status") or ""))
+        raw_use = to_arabic(str(it.get("usage_status") or ""))
+        raw_guard = to_arabic(str(it.get("guard_status") or ""))
+        tel = to_arabic(str(it.get("telegram") or "")) or "—"
+        f_date = normalize_thai_date(str(it.get("fault_date") or "")) or report_date
+        work_norm = extract_work_status(raw_work) or raw_work
+        raw_line = " · ".join(x for x in (raw_km, raw_sym, raw_cause, tel if tel != "—" else "", note) if x)
+        proposals.append(
+            _build_item_proposal(
+                raw_km,
+                khaeng_gates,
+                open_by_km,
+                gate_id_by_km,
+                symptom=_normalize_symptom(raw_sym),
+                cause=_normalize_cause(raw_cause, fallback_text=f"{raw_sym} {note}"),
+                work_status=work_norm,
+                usability=raw_use,
+                watchkeeper_status=raw_guard,
+                telegram=tel,
+                fault_date=f_date,
+                is_closed_today=(work_norm == "แก้ไขแล้ว"),
+                raw_text=raw_line,
+                note_prefix="อ่านจากรูปรายงาน LINE",
+                extra_payload={"note": note} if note else None,
+            )
+        )
+
+    for it in resolved_items:
+        if not isinstance(it, dict):
+            continue
+        raw_km = to_arabic(str(it.get("km") or ""))
+        sym_cause = to_arabic(str(it.get("symptom_or_cause") or ""))
+        open_tel = to_arabic(str(it.get("open_telegram") or ""))
+        close_tel = to_arabic(str(it.get("close_telegram") or ""))
+        open_date = normalize_thai_date(str(it.get("open_date") or "")) or report_date
+        close_date = normalize_thai_date(str(it.get("close_date") or "")) or report_date
+        close_time = to_arabic(str(it.get("close_time") or ""))
+        tel = open_tel or close_tel or "—"
+        raw_line = " · ".join(x for x in (raw_km, sym_cause, f"เปิด {open_tel}" if open_tel else "", f"ปิด {close_tel}" if close_tel else "") if x)
+        proposals.append(
+            _build_item_proposal(
+                raw_km,
+                khaeng_gates,
+                open_by_km,
+                gate_id_by_km,
+                symptom=_normalize_symptom(sym_cause),
+                cause=_normalize_cause("", fallback_text=sym_cause),
+                work_status="แก้ไขแล้ว",
+                usability="ใช้งานได้ปกติ",
+                watchkeeper_status="ไม่ต้องจัด",
+                telegram=tel,
+                fault_date=open_date,
+                is_closed_today=True,
+                raw_text=raw_line,
+                note_prefix="อ่านจากรูปรายงาน LINE (แก้ไขแล้ว)",
+                extra_payload={
+                    "cancel_telegram": close_tel or None,
+                    "close_telegram": close_tel or None,
+                    "close_date": close_date or None,
+                    "close_time": close_time or None,
+                    "repair_detail": f"แก้ไขแล้วตามรายงาน LINE ({close_tel or '—'} {close_date} {close_time})".strip(),
+                },
+            )
+        )
+
+    for oos in oos_items:
+        if not isinstance(oos, dict):
+            continue
+        raw_km = to_arabic(str(oos.get("km") or ""))
+        km_res = match_km(raw_km, khaeng_gates) if raw_km else {"status": "กม. ไม่ตรงทะเบียน", "matched": False, "diff_m": None}
+        mg = km_res.get("matched_gate")
+        gate_km = mg["km"] if mg else raw_km
+        gate_id = (mg.get("id") or gate_id_by_km.get(gate_km)) if mg else None
+        note_txt = " · ".join(x for x in (to_arabic(str(oos.get("cause") or "")), to_arabic(str(oos.get("note") or ""))) if x)
+        proposals.append({
+            "proposal_kind": "registry_change",
+            "registry_change_kind": "status_change",
+            "gate_id": gate_id,
+            "fault_id": None,
+            "raw_km": raw_km,
+            "km_match_status": km_res.get("status", "กม. ไม่ตรงทะเบียน"),
+            "km_diff_meters": km_res.get("diff_m"),
+            "proposed_payload": {
+                "field": "gate_status",
+                "old_value": "ปกติ",
+                "new_value": "ไม่ได้ใช้งาน",
+                "km": gate_km,
+                "reason": f"รูปรายงาน {report_date or ''} ระบุว่าไม่ได้ใช้งาน".strip(),
+                "source_line": note_txt,
+            },
+        })
+
+    # เทียบยอดแยกชนิด/ทางคู่ เฉพาะเมื่อภาพมีหมวด 'นอกทางคู่' หรือ 'ในทางคู่' ชัดเจน
+    by_scope = ocr_data.get("by_scope") if isinstance(ocr_data.get("by_scope"), list) else []
+    line_counts: dict[tuple[str, str], int] = {}
+    for sc in by_scope:
+        if not isinstance(sc, dict):
+            continue
+        scope_name = to_arabic(str(sc.get("scope") or ""))
+        if scope_name not in ("นอกทางคู่", "ในทางคู่"):
+            continue
+        for bt in (sc.get("by_type") or []):
+            if not isinstance(bt, dict):
+                continue
+            gt = to_arabic(str(bt.get("gate_type") or ""))
+            tot = bt.get("total")
+            if gt and isinstance(tot, (int, float)):
+                line_counts[(scope_name, gt)] = int(tot)
+    if line_counts:
+        proposals.extend(_build_type_mismatch_proposals(line_counts, khaeng_gates, source_label="รูปรายงาน LINE"))
+
+    return {
+        "khaeng": khaeng,
+        "has_registry": True,
+        "image_category": image_category,
+        "report_date": report_date,
+        "items_count": len(open_items) + len(resolved_items),
+        "proposals": proposals,
+        "notes_or_anomalies": notes_or_anomalies,
+        "summary": summary,
     }
 
 

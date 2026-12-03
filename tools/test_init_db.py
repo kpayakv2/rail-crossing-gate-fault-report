@@ -50,6 +50,8 @@ class TestInitDb(unittest.TestCase):
             "fault",
             "fault_progress",
             "line_message",
+            "line_image",
+            "line_unsent_tombstone",
             "proposal",
             "registry_history",
             "daily_confirmation",
@@ -63,6 +65,8 @@ class TestInitDb(unittest.TestCase):
             ).fetchall()
         }
         self.assertIn("idx_fault_one_open_per_gate", indexes)
+        self.assertIn("idx_line_image_msg_key", indexes)
+        self.assertIn("idx_line_image_set_id", indexes)
 
     def test_02_unit_ton_totals(self) -> None:
         row = self.conn.execute(

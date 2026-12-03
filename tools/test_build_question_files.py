@@ -15,8 +15,11 @@ class QuestionFiles(unittest.TestCase):
         """ทุก กม. ในคำถามของทะเบียน ต้องมีในชีตคำถาม หรือเป็นช่องเหลืองในชีตเติมข้อมูล"""
         for khaeng, (reg, wb, _, _) in self.data.items():
             asked = {r[2] for r in wb["คำถาม"].iter_rows(min_row=2, values_only=True)}
-            for row in wb["เติมข้อมูล"].iter_rows(min_row=2):
-                if any(c.fill == q.YELLOW for c in row):
+            # รวมเฉพาะช่องวันเปิดใช้ที่เหลือง เพราะช่องอื่น (เช่น ผู้ดูแล) เหลืองทุกเครื่อง
+            ws = wb["เติมข้อมูล"]
+            date_cols = [c.column for c in ws[1] if c.value == "วันเปิดใช้"]
+            for row in ws.iter_rows(min_row=2):
+                if any(c.fill == q.YELLOW for c in row if c.column in date_cols):
                     asked.add(row[1].value)
             for item in reg["questions_for_khaeng"]:
                 self.assertLessEqual(set(item.get("km", [])), asked, (khaeng, item["topic"]))
@@ -49,6 +52,13 @@ class QuestionFiles(unittest.TestCase):
             for row in rows:
                 self.assertIsNone(row[8].value)
                 self.assertEqual(row[8].fill, q.YELLOW)
+
+    def test_gate_rows_show_type(self):
+        for reg, wb, _, _ in self.data.values():
+            kinds = {g["km"]: g["type"] for g in reg["gates"]}
+            for r in wb["คำถาม"].iter_rows(min_row=2, values_only=True):
+                if r[2] in kinds:
+                    self.assertEqual(r[5], kinds[r[2]])
 
     def test_codes_are_unique(self):
         for _, wb, _, _ in self.data.values():

@@ -112,6 +112,176 @@ class TestParseLineReport(unittest.TestCase):
             self.assertEqual(p["km_match_status"], "กม. ไม่ตรงทะเบียน")
             self.assertGreaterEqual(len(p["proposed_payload"]["candidates"]), 3)
 
+    def test_04_generate_proposals_from_ocr_payload_khonkaen_and_other_district(self) -> None:
+        ocr_kk = {
+            "is_daily_report": True,
+            "image_category": "daily_report",
+            "khaeng_name": "แขวงบำรุงรักษาอาณัติสัญญาณขอนแก่น (สสญ.ขอ.)",
+            "report_date": "10 พ.ย. 69",
+            "summary": {"total": 180, "normal": 172, "faulty": 8, "normal_rate_pct": 95.56},
+            "by_scope": [
+                {
+                    "scope": "นอกทางคู่",
+                    "total": 98,
+                    "normal": 97,
+                    "faulty": 1,
+                    "by_type": [{"gate_type": "ก.1", "total": 8, "normal": 8, "faulty": 0}],
+                },
+                {
+                    "scope": "ในทางคู่",
+                    "total": 82,
+                    "normal": 75,
+                    "faulty": 7,
+                    "by_type": [{"gate_type": "ก.1", "total": 2, "normal": 2, "faulty": 0}],
+                },
+            ],
+            "resolved_items": [
+                {
+                    "scope": "นอกทางคู่",
+                    "gate_type": "ก.1",
+                    "km": "241+515",
+                    "symptom_or_cause": "คานลงช้า",
+                    "open_telegram": "กภ.11",
+                    "open_date": "10 พ.ย. 69",
+                    "close_telegram": "กภ.12",
+                    "close_date": "10 พ.ย. 69",
+                    "close_time": "14:20",
+                }
+            ],
+            "out_of_service_items": [
+                {
+                    "scope": "ในทางคู่",
+                    "gate_type": "ก.3",
+                    "km": "448+517.30",
+                    "cause": "ถูกโจรกรรม",
+                    "note": "ไม่ได้ใช้งานใต้ทางยกระดับ",
+                }
+            ],
+            "open_fault_items": [
+                {
+                    "order": 1,
+                    "scope": "ในทางคู่",
+                    "gate_type": "ข.1",
+                    "km": "539+715.50",
+                    "symptom": "คานลงช้า",
+                    "cause": "ระบบไฟฟ้า",
+                    "repair_status": "รออะไหล่",
+                    "usage_status": "ใช้ได้บางส่วน",
+                    "guard_status": "ไม่ต้องจัด",
+                    "telegram": "หพ.01",
+                    "fault_date": "7 พ.ย. 69",
+                    "note": "ตัวต้านทานชำรุด",
+                },
+                {
+                    "order": 2,
+                    "scope": "ในทางคู่",
+                    "gate_type": "ข.1",
+                    "km": "481+724.00",
+                    "symptom": "คานลงแล้วไม่ขึ้น",
+                    "cause": "โจรกรรม/ทำลายทรัพย์สิน",
+                    "repair_status": "กำลังดำเนินการ",
+                    "usage_status": "ใช้ไม่ได้",
+                    "guard_status": "ยังไม่จัด",
+                    "telegram": "อง.20",
+                    "fault_date": "21 ก.ย. 69",
+                    "note": "สายวงจร",
+                },
+                {
+                    "order": 3,
+                    "scope": "ในทางคู่",
+                    "gate_type": "ข.1",
+                    "km": "479+029.00",
+                    "symptom": "คานลงแล้วไม่ขึ้น",
+                    "cause": "โจรกรรม/ทำลายทรัพย์สิน",
+                    "repair_status": "รอดำเนินการ",
+                    "usage_status": "ใช้ไม่ได้",
+                    "guard_status": "ยังไม่จัด",
+                    "telegram": "สง.13",
+                    "fault_date": "17 ส.ค. 69",
+                    "note": "หม้อแปลงไฟฟ้า",
+                },
+                {
+                    "order": 4,
+                    "scope": "นอกทางคู่",
+                    "gate_type": "ข.1",
+                    "km": "",
+                    "symptom": "ถูกโจรกรรม",
+                    "cause": "โจรกรรม/ทำลายทรัพย์สิน",
+                    "repair_status": "รอดำเนินการ",
+                    "usage_status": "ใช้ไม่ได้",
+                    "guard_status": "ยังไม่จัด",
+                    "telegram": "",
+                    "fault_date": "",
+                    "note": "ข.1 ขัดข้องรวม 2 แห่ง (ไม่ระบุ กม. ในภาพ)",
+                },
+            ],
+            "notes_or_anomalies": ["ตัวอย่างหมายเหตุตรวจพบจากภาพ"],
+        }
+
+        res = plr.generate_proposals_from_ocr_payload(ocr_kk, self.gates, self.open_faults)
+        self.assertEqual(res["khaeng"], "ขอนแก่น")
+        self.assertTrue(res["has_registry"])
+        self.assertEqual(res["report_date"], "10 พ.ย. 69")
+
+        props = res["proposals"]
+        open_props = [p for p in props if p["proposal_kind"] == "open_fault"]
+        prog_props = [p for p in props if p["proposal_kind"] == "fault_progress"]
+        reg_props = [p for p in props if p["proposal_kind"] == "registry_change"]
+
+        # 539+715.50 (new), 241+515 -> 241+515.15 (resolved today), 479+029.00 (unmatched), "" (aggregate)
+        self.assertEqual(len(open_props), 4)
+        p_539 = next(p for p in open_props if p["proposed_payload"].get("km") == "539+715.50")
+        self.assertEqual(p_539["gate_id"], self.gate_id_by_km["539+715.50"])
+        self.assertEqual(p_539["proposed_payload"]["report_telegram"], "หพ.01")
+
+        p_241 = next(p for p in open_props if p["proposed_payload"].get("km") == "241+515.15")
+        self.assertTrue(p_241["proposed_payload"]["is_closed_today"])
+        self.assertEqual(p_241["proposed_payload"]["close_telegram"], "กภ.12")
+
+        p_479 = next(p for p in open_props if p["raw_km"] == "479+029.00")
+        self.assertIsNone(p_479["gate_id"])
+        self.assertEqual(p_479["km_match_status"], "กม. ไม่ตรงทะเบียน")
+        self.assertTrue(any(c["km"] == "497+029.00" and c.get("transposed_hint") for c in p_479["proposed_payload"]["candidates"]))
+
+        p_agg = next(p for p in open_props if p["raw_km"] == "")
+        self.assertIsNone(p_agg["gate_id"])
+        self.assertEqual(p_agg["km_match_status"], "กม. ไม่ตรงทะเบียน")
+        self.assertIn("ไม่พบเลข กม.", p_agg["proposed_payload"]["reason"])
+
+        # 481+724.00 -> fault_progress with new status
+        self.assertEqual(len(prog_props), 1)
+        self.assertEqual(prog_props[0]["fault_id"], 5)
+        self.assertEqual(prog_props[0]["proposed_payload"]["repair_status"], "กำลังดำเนินการ")
+
+        # out_of_service 448+517.30 + ก.1 type_count_mismatch (registry 0/10 vs image 8/2)
+        self.assertTrue(any(p["registry_change_kind"] == "status_change" and p["proposed_payload"]["km"] == "448+517.30" for p in reg_props))
+        self.assertTrue(any(p["registry_change_kind"] == "type_count_mismatch" and p["proposed_payload"]["gate_type"] == "ก.1" for p in reg_props))
+
+        # แขวงอื่นที่ยังไม่มีทะเบียนในระบบ (เช่น ลำปาง) ห้ามจับคู่เข้าทะเบียนขอนแก่นเด็ดขาด
+        ocr_lampang = {
+            "is_daily_report": True,
+            "image_category": "daily_report",
+            "khaeng_name": "สสญ.ลป.",
+            "report_date": "10 พ.ย. 69",
+            "open_fault_items": [
+                {
+                    "order": 1,
+                    "scope": "นอกทางคู่",
+                    "gate_type": "ข.1",
+                    "km": "539+715.50",
+                    "symptom": "คานลงช้า",
+                    "cause": "ระบบไฟฟ้า",
+                    "repair_status": "รอดำเนินการ",
+                    "telegram": "ลป.01",
+                    "fault_date": "10 พ.ย. 69",
+                }
+            ],
+        }
+        res_lp = plr.generate_proposals_from_ocr_payload(ocr_lampang, self.gates, self.open_faults)
+        self.assertEqual(res_lp["khaeng"], "ลำปาง")
+        self.assertFalse(res_lp["has_registry"])
+        self.assertEqual(res_lp["proposals"], [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

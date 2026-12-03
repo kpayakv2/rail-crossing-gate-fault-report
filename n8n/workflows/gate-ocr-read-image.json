@@ -1,0 +1,414 @@
+{
+  "id": "0KC72p4AAS7zv1Gi",
+  "name": "Gate OCR Read Image",
+  "description": "Pluggable OCR sub-workflow for gate images (#18): routes gemini (gemini-3.6-flash), typhoon_local placeholder, or skip and returns normalized OCR JSON contract.",
+  "active": false,
+  "versionId": "842f07dc-1697-42d6-acc4-1b865a3e3107",
+  "activeVersionId": null,
+  "tags": [
+    "gate",
+    "subworkflow"
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "nodes": [
+    {
+      "id": "531c4361-21bc-498e-a058-64c0cc6f1e72",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        288
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "messageId",
+              "type": "string"
+            },
+            {
+              "name": "imageBase64",
+              "type": "string"
+            },
+            {
+              "name": "mimeType",
+              "type": "string"
+            },
+            {
+              "name": "ocrProvider",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "134d6f27-855e-4534-bc60-34f70632b5bb",
+      "name": "Route OCR Provider",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        272
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "renameOutput": true,
+              "outputKey": "gemini",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "cond-gemini",
+                    "leftValue": "={{ $('When Executed by Another Workflow').item.json.ocrProvider || 'gemini' }}",
+                    "rightValue": "gemini",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "typhoon_local",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "cond-typhoon",
+                    "leftValue": "={{ $('When Executed by Another Workflow').item.json.ocrProvider || 'gemini' }}",
+                    "rightValue": "typhoon_local",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "skip"
+        }
+      }
+    },
+    {
+      "id": "503e9375-4646-4c2e-a886-905ea14dffd3",
+      "name": "Prepare Image Binary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const items = $input.all();\nconst triggerItems = $('When Executed by Another Workflow').all();\nconst out = [];\nfor (let i = 0; i < items.length; i++) {\n  const j = triggerItems[i]?.json || items[i].json || {};\n  const b64 = String(j.imageBase64 || '');\n  const mime = String(j.mimeType || 'image/jpeg').split(';')[0].trim() || 'image/jpeg';\n  const ext = mime.includes('png') ? 'png' : 'jpg';\n  if (!b64) {\n    out.push({\n      json: {\n        messageId: String(j.messageId || ''),\n        mimeType: mime,\n        _missingImage: true,\n      },\n    });\n    continue;\n  }\n  const buf = Buffer.from(b64, 'base64');\n  const bin = await this.helpers.prepareBinaryData(buf, 'report.' + ext, mime);\n  out.push({\n    json: {\n      messageId: String(j.messageId || ''),\n      mimeType: mime,\n      _missingImage: false,\n    },\n    binary: {\n      data: bin,\n    },\n  });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "355e60f6-153b-4c01-b783-5f565d1ff4c6",
+      "name": "Analyze Image with Gemini",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3.6-flash",
+          "cachedResultName": "models/gemini-3.6-flash"
+        },
+        "text": "คุณเป็นระบบอ่านข้อมูลจากรูปรายงานสถานะเครื่องกั้นถนนของการรถไฟแห่งประเทศไทย (รฟท.)\nจงอ่านข้อมูลทั้งหมดในภาพนี้อย่างละเอียดและตอบกลับเป็น **JSON ล้วนเท่านั้น** (ห้ามใส่ markdown code fence ```json และห้ามมีข้อความอธิบายใด ๆ นอกเหนือจาก JSON)\n\nกฎการอ่านที่ต้องปฏิบัติอย่างเคร่งครัด:\n1. อ่านเลข กม. และเลขโทรเลขตรงตามภาพทุกตัวอักษรและทุกหลัก ห้ามเดา ห้ามปรับแก้หรือปัดเศษตัวเลข\n2. ระวังตัวอักษรย่อหน้าเลขโทรเลขเป็นพิเศษ (เช่น อง., ทญ., พอ., นสน.) ให้อ่านตรงตามตัวอักษรในภาพ อย่าเดาเปลี่ยนเป็น อง. เอง\n3. แปลงตัวเลขทั้งหมดเป็นเลขอารบิก (0-9)\n4. แยกเฉพาะข้อมูล **เครื่องกั้นถนน** เท่านั้น ไม่นำเหตุขัดข้องของระบบอาณัติสัญญาณสถานีหรือข่าวน้ำท่วมมาปนใน open_fault_items (ถ้ามีให้จดสั้น ๆ ใน notes_or_anomalies แทนได้)\n5. แยกรายการเครื่องกั้นตามหัวข้อในภาพให้ถูกต้อง:\n   - resolved_items: รายการที่ระบุว่าแก้ไขแล้วเสร็จ\n   - out_of_service_items: รายการเครื่องกั้นที่ไม่ได้ใช้งาน (เช่น ชำรุดจากโจรกรรม / ไม่ได้ใช้งาน)\n   - open_fault_items: รายการเหตุขัดข้องที่ยังค้างแก้ไข\n6. ถ้าภาพระบุเหตุขัดข้องเครื่องกั้นแบบรวมจำนวนโดยไม่มี กม. (เช่น \"ข.1 ขัดข้อง 3 แห่ง ถูกโจรกรรม\" หรือ \"7 แห่ง ระหว่าง สเ.-อษ.\") ให้ใส่เป็นรายการใน open_fault_items โดยใส่ km: \"\" และระบุจำนวนไว้ใน note\n7. หากพบตัวเลขสรุปในภาพไม่ตรงกับผลรวมย่อยในตาราง ให้บันทึกข้อสังเกตไว้ใน notes_or_anomalies\n8. ใช้ค่าสตริงว่าง \"\" หากช่องนั้นไม่มีข้อมูลในภาพ (หรือ null สำหรับตัวเลขที่ไม่มีในภาพ)\n\nโครงสร้าง JSON ที่ต้องตอบกลับ:\n{\n  \"is_daily_report\": true,\n  \"image_category\": \"daily_report | fault_notice | field_photo | other\",\n  \"khaeng_name\": \"ชื่อแขวงตามภาพ\",\n  \"report_date\": \"วันที่รายงานตามภาพ\",\n  \"summary\": { \"total\": 0, \"normal\": 0, \"faulty\": 0, \"normal_rate_pct\": null },\n  \"by_scope\": [\n    {\n      \"scope\": \"นอกทางคู่ | ในทางคู่ | ทั้งหมด\",\n      \"total\": 0,\n      \"normal\": 0,\n      \"faulty\": 0,\n      \"by_type\": [\n        { \"gate_type\": \"ก.0|ก.1|ก.2|ก.3|ก.4|ข.1|ข.2\", \"total\": 0, \"normal\": 0, \"faulty\": 0 }\n      ]\n    }\n  ],\n  \"resolved_items\": [\n    {\n      \"scope\": \"\",\n      \"gate_type\": \"\",\n      \"km\": \"\",\n      \"symptom_or_cause\": \"\",\n      \"open_telegram\": \"\",\n      \"open_date\": \"\",\n      \"close_telegram\": \"\",\n      \"close_date\": \"\",\n      \"close_time\": \"\"\n    }\n  ],\n  \"out_of_service_items\": [\n    {\n      \"scope\": \"\",\n      \"gate_type\": \"\",\n      \"km\": \"\",\n      \"cause\": \"\",\n      \"note\": \"\"\n    }\n  ],\n  \"open_fault_items\": [\n    {\n      \"order\": 1,\n      \"scope\": \"\",\n      \"gate_type\": \"\",\n      \"km\": \"\",\n      \"symptom\": \"\",\n      \"cause\": \"\",\n      \"repair_status\": \"\",\n      \"usage_status\": \"\",\n      \"guard_status\": \"\",\n      \"telegram\": \"\",\n      \"fault_date\": \"\",\n      \"note\": \"\"\n    }\n  ],\n  \"notes_or_anomalies\": []\n}",
+        "inputType": "binary",
+        "binaryPropertyName": "data",
+        "simplify": false,
+        "options": {
+          "maxOutputTokens": 32768
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "80ebfa37-1e03-486e-a36d-7a7574ece9bf",
+      "name": "Format Typhoon Placeholder",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        448,
+        288
+      ],
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ty-msg-id",
+              "name": "messageId",
+              "value": "={{ $('When Executed by Another Workflow').item.json.messageId || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "ty-status",
+              "name": "ocrStatus",
+              "value": "skipped",
+              "type": "string"
+            },
+            {
+              "id": "ty-engine",
+              "name": "ocrEngine",
+              "value": "typhoon_local:unconfigured",
+              "type": "string"
+            },
+            {
+              "id": "ty-text",
+              "name": "ocrText",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "ty-result",
+              "name": "ocrResult",
+              "value": "={{ null }}",
+              "type": "object"
+            },
+            {
+              "id": "ty-detail",
+              "name": "ocrError",
+              "value": "typhoon_local_not_configured",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b0225532-522a-464a-a32f-93656138205b",
+      "name": "Format Skipped OCR",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        448,
+        480
+      ],
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sk-msg-id",
+              "name": "messageId",
+              "value": "={{ $('When Executed by Another Workflow').item.json.messageId || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sk-status",
+              "name": "ocrStatus",
+              "value": "skipped",
+              "type": "string"
+            },
+            {
+              "id": "sk-engine",
+              "name": "ocrEngine",
+              "value": "skip",
+              "type": "string"
+            },
+            {
+              "id": "sk-text",
+              "name": "ocrText",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "sk-result",
+              "name": "ocrResult",
+              "value": "={{ null }}",
+              "type": "object"
+            },
+            {
+              "id": "sk-detail",
+              "name": "ocrError",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "61fc8f0b-26fd-4c20-ab67-34896fd4470d",
+      "name": "Parse Gemini OCR",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const items = $input.all();\nconst triggerItems = $('When Executed by Another Workflow').all();\nconst out = [];\n\nfunction stripFences(raw) {\n  let s = String(raw || '').trim();\n  if (s.startsWith('```')) {\n    s = s.replace(/^```[a-zA-Z0-9_-]*\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  }\n  return s;\n}\n\nfor (let i = 0; i < items.length; i++) {\n  const j = items[i].json || {};\n  const trig = triggerItems[i]?.json || {};\n  const messageId = String(trig.messageId || j.messageId || '');\n  const parts =\n    j.candidates?.[0]?.content?.parts ||\n    j.response?.candidates?.[0]?.content?.parts ||\n    j.content?.parts ||\n    [];\n  let rawText = '';\n  if (Array.isArray(parts) && parts.length > 0) {\n    rawText = parts\n      .filter((p) => p && !p.thought && typeof p.text === 'string')\n      .map((p) => p.text)\n      .join('\\n')\n      .trim();\n  } else {\n    rawText = String(j.text || j.result || j.output || '').trim();\n  }\n\n  const cleaned = stripFences(rawText);\n  let parsed = null;\n  let ocrStatus = 'failed';\n  let ocrError = '';\n  let ocrText = cleaned;\n\n  if (!cleaned) {\n    ocrError = 'empty_gemini_response';\n  } else {\n    try {\n      parsed = JSON.parse(cleaned);\n      ocrStatus = 'done';\n      ocrText = JSON.stringify(parsed);\n    } catch (e1) {\n      const firstBrace = cleaned.indexOf('{');\n      const lastBrace = cleaned.lastIndexOf('}');\n      if (firstBrace >= 0 && lastBrace > firstBrace) {\n        try {\n          parsed = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));\n          ocrStatus = 'done';\n          ocrText = JSON.stringify(parsed);\n        } catch (e2) {\n          ocrError = 'invalid_json: ' + String(e2.message || e2);\n          ocrText = cleaned.slice(0, 8000);\n        }\n      } else {\n        ocrError = 'invalid_json: ' + String(e1.message || e1);\n        ocrText = cleaned.slice(0, 8000);\n      }\n    }\n  }\n\n  out.push({\n    json: {\n      messageId,\n      ocrStatus,\n      ocrEngine: 'gemini:models/gemini-3.6-flash',\n      ocrText,\n      ocrResult: parsed,\n      ocrError,\n    },\n  });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "57357bd5-ca98-4ec3-b48d-f7c73cf63452",
+      "name": "Format Gemini Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        896,
+        192
+      ],
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "err-msg-id",
+              "name": "messageId",
+              "value": "={{ $('When Executed by Another Workflow').item.json.messageId || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "err-status",
+              "name": "ocrStatus",
+              "value": "failed",
+              "type": "string"
+            },
+            {
+              "id": "err-engine",
+              "name": "ocrEngine",
+              "value": "gemini:models/gemini-3.6-flash",
+              "type": "string"
+            },
+            {
+              "id": "err-text",
+              "name": "ocrText",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "err-result",
+              "name": "ocrResult",
+              "value": "={{ null }}",
+              "type": "object"
+            },
+            {
+              "id": "err-detail",
+              "name": "ocrError",
+              "value": "={{ String($json.error?.message || $json.error || $json.message || 'gemini_error').slice(0, 500) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Route OCR Provider",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route OCR Provider": {
+      "main": [
+        [
+          {
+            "node": "Prepare Image Binary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Typhoon Placeholder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Skipped OCR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Image Binary": {
+      "main": [
+        [
+          {
+            "node": "Analyze Image with Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Image with Gemini": {
+      "main": [
+        [
+          {
+            "node": "Parse Gemini OCR",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Gemini Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

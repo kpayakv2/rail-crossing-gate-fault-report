@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แบบตอบทะเบียนเครื่องกั้น</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap">
+<style>
+/* VOICE งานราชการ เรียบ อ่านครั้งเดียวเข้าใจ
+   IDEA แขนเครื่องกั้นขาวแดงเป็นแถบความคืบหน้าของแต่ละแขวง
+   PICTURE แถบสี่แขวงด้านบน กดเลือกแขวงได้
+   COLOUR น้ำเงิน #1D3557 ตามภาพร่าง แดงขาวของแขนกั้น เหลือง = ช่องให้ตอบ
+   TYPE IBM Plex Sans Thai ตามภาพร่าง
+   LAYOUT เลือกแขวง > ผู้ตอบ > คำถาม > เติมข้อมูล > ส่งคำตอบ */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10161f);--soft:light-dark(#F1F4F8,#18212d);--ink:light-dark(#14202E,#E9EEF5);--dim:light-dark(#4A5563,#A9B5C4);--line:light-dark(#C9D1DB,#36424f);--navy:light-dark(#1D3557,#9DC1EE);--head:light-dark(#1D3557,#16263d);--fill:light-dark(#FFF7D6,#332e17);--fill2:light-dark(#B98900,#c9a53a);--red:light-dark(#C8102E,#e0455c);--ok:light-dark(#1B6B3A,#7fd1a0);--btn:light-dark(#1D3557,#2f5f9c)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'IBM Plex Sans Thai','Leelawadee UI',Tahoma,sans-serif;overflow-x:clip}
+html{scroll-padding-top:80px}
+.in{max-width:1080px;margin:auto;padding-inline:16px}
+header{background:var(--head);color:#fff;padding:24px 0 26px}
+h1{font-size:clamp(25px,4vw,36px);line-height:1.25;margin:0 0 4px;text-wrap:balance}
+header p{margin:0;color:#DCE5F1;max-width:65ch}
+h2{font-size:23px;line-height:1.3;margin:0 0 6px}
+h3{font-size:16px;margin:0}
+.sec{padding:30px 0 6px}
+.dim{color:var(--dim)}
+.small{font-size:14px}
+#tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px}
+#tabs button{display:block;text-align:left;background:#ffffff14;border:2px solid #ffffff40;color:#fff;border-radius:10px;padding:10px 14px;width:100%}
+#tabs button[aria-pressed=true]{background:#fff;color:#14202E;border-color:#fff}
+#tabs b{font-size:18px}
+#tabs .n{float:right;font-size:14px;font-variant-numeric:tabular-nums;padding-top:3px}
+.arm{display:block;height:13px;border-radius:7px;margin-top:7px;background:#8fa0b555;overflow:hidden}
+.arm i{display:block;height:100%;border-radius:7px;background:repeating-linear-gradient(115deg,#C8102E 0 14px,#fff 14px 28px);box-shadow:inset 0 0 0 1px #C8102E}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;border-radius:8px;cursor:pointer;border:1px solid var(--line);background:var(--bg);padding:8px 16px}
+button.main{background:var(--btn);border-color:var(--btn);color:#fff;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input[type=text],select,textarea{width:100%;min-height:44px;border:1px solid var(--fill2);background:var(--fill);border-radius:8px;padding:8px 12px}
+select{background:var(--bg);border-color:var(--line)}
+label>span{display:block;font-size:14px;color:var(--dim);margin-bottom:3px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
+.box{background:var(--soft);border-radius:12px;padding:16px;margin:12px 0}
+.steps{margin:8px 0 0;padding-left:1.4em}
+.bar{position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar .in{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;padding-block:8px}
+.bar a{color:var(--navy);padding:8px 0;font-weight:600}
+#saved{margin-left:auto;font-size:14px;color:var(--dim)}
+.q{border-top:1px solid var(--line);padding:18px 0}
+.q .id{font-weight:700;color:var(--navy);margin-right:8px;white-space:nowrap}
+.q .where{color:var(--dim);font-size:15px;overflow-wrap:anywhere}
+.q .now{margin:5px 0;overflow-wrap:anywhere}
+.q .ask{font-size:18px;font-weight:600;margin:4px 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.chips button[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:#fff}
+.done .id::after{content:" ✓ ตอบแล้ว";color:var(--ok);font-weight:600}
+.gate{border-top:1px solid var(--line);padding:14px 0}
+.gate h3 span{font-weight:400;color:var(--dim)}
+.gate .grid{margin-top:8px;grid-template-columns:repeat(auto-fill,minmax(min(215px,100%),1fr))}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.row label{flex:1 1 190px}
+.check{display:flex;gap:8px;align-items:center;min-height:44px}
+.check input{width:20px;height:20px}
+textarea{min-height:130px;font-size:14px}
+.msg{font-weight:600;margin:10px 0 0;min-height:1.6em}
+.owner{border:2px solid var(--btn);border-radius:12px;padding:16px;margin:30px 0}
+footer{padding:24px 0 48px;color:var(--dim);font-size:14px}
+@media(min-width:820px){#tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:480px){#tabs button{padding:8px 10px}#tabs .n{float:none;display:block;padding:0}#saved{margin-left:0}}
+</style>
+</head>
+<body>
+<header><div class="in">
+  <h1>แบบตอบทะเบียนเครื่องกั้นถนน</h1>
+  <p>เลือกแขวงของท่าน แล้วตอบเท่าที่รู้ ข้อมูลนี้ใช้เป็นข้อมูลตั้งต้นของหน้าเว็บรายงานเครื่องกั้นถนนชำรุด</p>
+  <div id="tabs" role="group" aria-label="เลือกแขวง"><p id="load">กำลังโหลดคำถาม…</p></div>
+</div></header>
+<nav class="bar" aria-label="ส่วนของหน้า" id="nav" hidden><div class="in"><a href="#questions">คำถาม</a><a href="#blanks">เติมข้อมูล</a><a href="#send">ส่งคำตอบ</a><span id="saved" role="status"></span></div></nav>
+<main class="in" id="main" hidden>
+  <section class="sec">
+    <h2 id="title"></h2>
+    <p class="dim small" id="source"></p>
+    <div class="box">
+      <ol class="steps" style="margin-top:0">
+        <li>ตอบในช่องสีเหลือง ถ้าไม่รู้ ให้กด “ไม่ทราบ”</li>
+        <li>วันที่ให้เขียนแบบ 22/05/2563 (พ.ศ. สี่หลัก)</li>
+        <li id="how"></li>
+      </ol>
+    </div>
+    <div class="grid">
+      <label><span>ชื่อ - นามสกุลผู้ตอบ</span><input type="text" id="who-name" autocomplete="off"></label>
+      <label><span>ตำแหน่ง</span><input type="text" id="who-pos" autocomplete="off"></label>
+    </div>
+  </section>
+  <section class="sec" id="questions">
+    <h2>คำถาม</h2>
+    <label class="check"><input type="checkbox" id="q-left"> แสดงเฉพาะข้อที่ยังไม่ตอบ</label>
+    <div id="qlist"></div>
+  </section>
+  <section class="sec" id="blanks">
+    <h2>เติมข้อมูล</h2>
+    <p class="dim">แสดงเฉพาะช่องที่ยังขาดหรือไม่ครบของเครื่องกั้นแต่ละเครื่อง</p>
+    <div class="row">
+      <label><span>ตอน</span><select id="f-ton"></select></label>
+      <label class="check"><input type="checkbox" id="f-left"> เฉพาะเครื่องที่ยังเติมไม่ครบ</label>
+    </div>
+    <div class="box">
+      <h3>เติมคำตอบเดียวกันหลายเครื่อง</h3>
+      <p class="small dim" style="margin:2px 0 10px">เติมเฉพาะช่องว่างของตอนที่เลือกไว้ ไม่ทับช่องที่ตอบแล้ว</p>
+      <div class="row">
+        <label><span>ช่องที่จะเติม</span><select id="b-field"></select></label>
+        <label><span>คำตอบ</span><input type="text" id="b-value" list="b-list" autocomplete="off"><datalist id="b-list"></datalist></label>
+        <button id="b-go">เติม</button><button id="b-undo" hidden>ยกเลิกการเติม</button>
+      </div>
+      <p class="msg" id="b-msg" role="status"></p>
+    </div>
+    <div id="glist"></div>
+  </section>
+  <section class="sec" id="send">
+    <h2>ส่งคำตอบ</h2>
+    <p id="send-how" class="dim"></p>
+    <div id="parts" class="row"></div>
+    <p class="msg" id="send-msg" role="status"></p>
+    <details id="raw-box"><summary>ดูข้อความที่จะส่ง</summary><textarea id="raw" readonly aria-label="ข้อความคำตอบ" style="margin-top:8px"></textarea></details>
+  </section>
+  <section class="owner" id="owner" hidden>
+    <h2>นำคำตอบที่ได้รับเข้าระบบ</h2>
+    <p class="dim">เห็นเฉพาะผู้ดูแลหน้านี้ วางข้อความที่แขวงส่งมา วางหลายข้อความพร้อมกันได้</p>
+    <textarea id="im-text" aria-label="ข้อความที่แขวงส่งมา"></textarea>
+    <div class="row" style="margin-top:10px"><button id="im-check">ตรวจก่อน</button><button id="im-go" class="main" disabled>บันทึกเข้าระบบ</button></div>
+    <p class="msg" id="im-msg" role="status"></p>
+  </section>
+</main>
+<footer><div class="in" id="foot">เลขข้อตรงกับไฟล์ Excel คำถามที่จัดทำไว้</div></footer>
+<script>
+{
+const $=id=>document.getElementById(id);
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+const TAG='แบบตอบทะเบียนเครื่องกั้น',LIMIT=4500,UNKNOWN='ไม่ทราบ';
+let data=[],cur=null,central=false,db=null,undo=[],plan=null;
+const S={};                 // S[รหัส]={who:{name,pos},items:{รหัสช่อง:{v,n}}}
+const pend={},timers={},busy={};  // ส่วนที่ยังไม่ได้บันทึกเข้าที่เก็บกลาง
+const key=k=>'gate-answers-'+k;
+const clean=(s,max=500)=>String(s??'').replace(/\s+/g,' ').trim().slice(0,max);
+const fid=(f,seq)=>f+'@'+seq;
+const val=(k,id)=>S[k.id].items[id]?.v||'';
+const ids=k=>k._ids??=new Set([...k.questions.map(q=>q.id),...k.gates.flatMap(g=>Object.keys(g.blanks).map(f=>fid(f,g.seq)))]);
+const count=k=>{let n=0;for(const id of ids(k))if(val(k,id))n++;return n};
+const empty=()=>({who:{name:'',pos:''},items:{}});
+const toState=d=>{const s=empty();if(d&&typeof d==='object'){s.who.name=clean(d.who?.name,120);s.who.pos=clean(d.who?.pos,120);for(const [i,a] of Object.entries(d.items||{}))if(a&&typeof a==='object')s.items[i]={v:clean(a.v),n:clean(a.n)}}return s};
+
+// ---- บันทึก ----
+const status=t=>{$('saved').textContent=t};
+function save(k,patch){
+  if(!central){
+    try{localStorage.setItem(key(k.id),JSON.stringify(S[k.id]));status('บันทึกในเครื่องนี้แล้ว')}
+    catch{status('เครื่องนี้บันทึกไม่ได้ ให้ส่งคำตอบก่อนปิดหน้า')}
+    return;
+  }
+  const p=pend[k.id]??={who:{},items:{}};
+  Object.assign(p.who,patch.who||{});Object.assign(p.items,patch.items||{});
+  status('กำลังบันทึก…');clearTimeout(timers[k.id]);timers[k.id]=setTimeout(()=>flush(k),700);
+}
+async function flush(k){
+  if(busy[k.id]||!pend[k.id])return;
+  busy[k.id]=true;const p=pend[k.id];delete pend[k.id];
+  const ref=db.doc('answers/'+k.id);
+  try{
+    const now=await ref.get();
+    if(now.exists)await ref.update(p);else await ref.set(p);
+    status('บันทึกแล้ว');
+  }catch(e){
+    const later=pend[k.id]||{who:{},items:{}};
+    pend[k.id]={who:{...p.who,...later.who},items:{...p.items,...later.items}};
+    status('บันทึกไม่สำเร็จ กำลังลองใหม่');
+    busy[k.id]=false;clearTimeout(timers[k.id]);
+    if(['revoked','quota_exceeded','invalid_argument'].includes(e?.code))status('บันทึกเข้าที่เก็บกลางไม่ได้ ให้คัดลอกคำตอบเก็บไว้');
+    else timers[k.id]=setTimeout(()=>flush(k),5000);
+    return;
+  }
+  busy[k.id]=false;
+  if(pend[k.id]){clearTimeout(timers[k.id]);timers[k.id]=setTimeout(()=>flush(k),1000)}
+}
+function set(k,id,v,n){
+  const a=S[k.id].items[id]||{v:'',n:''};
+  const next={v:v===undefined?a.v:clean(v),n:n===undefined?a.n:clean(n)};
+  S[k.id].items[id]=next;save(k,{items:{[id]:next}});tabs();
+}
+
+// ---- วาดหน้า ----
+function tabs(){
+  for(const k of data){
+    const n=count(k),t=ids(k).size;
+    k._n.textContent=n.toLocaleString()+' / '+t.toLocaleString();
+    k._bar.style.width=(n?Math.max(3,n/t*100):0)+'%';
+    k._btn.setAttribute('aria-pressed',k===cur);
+  }
+  parts();
+}
+function makeTabs(){
+  $('tabs').replaceChildren(...data.map(k=>{
+    k._n=el('span',{className:'n'});k._bar=el('i');
+    k._btn=el('button',{type:'button',id:'tab-'+k.id,onclick:()=>{location.hash=k.id}},k._n,el('b',{textContent:k.name}),el('span',{className:'arm'},k._bar));
+    return k._btn;
+  }));
+}
+function choiceRow(k,id,list,input){
+  const bs=[...new Set([...list,UNKNOWN])].map(c=>el('button',{type:'button',textContent:c,onclick:()=>{input.value=input.value===c?'':c;input.dispatchEvent(new Event('input'))}}));
+  const mark=()=>bs.forEach(b=>b.setAttribute('aria-pressed',b.textContent===input.value));
+  input.addEventListener('input',mark);mark();
+  return el('div',{className:'chips'},...bs);
+}
+function drawQuestions(){
+  const k=cur,left=$('q-left').checked;
+  const rows=k.questions.filter(q=>!left||!val(k,q.id)).map(q=>{
+    const a=S[k.id].items[q.id]||{v:'',n:''};
+    const input=el('input',{type:'text',id:'q-'+q.id,value:a.v,autocomplete:'off'});
+    const note=el('input',{type:'text',id:'n-'+q.id,value:a.n,autocomplete:'off'});
+    const box=el('div',{className:'q'});
+    const mark=()=>box.classList.toggle('done',!!clean(input.value));
+    const chips=choiceRow(k,q.id,q.choices,input);
+    input.addEventListener('input',()=>{set(k,q.id,input.value);mark()});
+    note.addEventListener('input',()=>set(k,q.id,undefined,note.value));
+    const where=q.km?`กม. ${q.km} · ${q.between} · ตอน${q.ton}`+(q.type!=='-'?` · ชนิด ${q.type}`:''):'ทั้งแขวง';
+    box.append(el('div',{className:'where'},el('span',{className:'id',textContent:q.id}),where),
+      el('div',{className:'now'},el('span',{className:'dim',textContent:'ข้อมูลที่มี: '}),q.now),
+      el('div',{className:'ask',textContent:q.ask}),chips,
+      el('div',{className:'grid'},el('label',{},el('span',{textContent:'คำตอบ'}),input),el('label',{},el('span',{textContent:'หมายเหตุ (ถ้ามี)'}),note)));
+    mark();return box;
+  });
+  $('qlist').replaceChildren(...(rows.length?rows:[el('p',{textContent:'ตอบครบทุกข้อแล้ว'})]));
+}
+const inTon=()=>cur.gates.filter(g=>!$('f-ton').value||g.ton===$('f-ton').value);
+function drawGates(){
+  const k=cur,left=$('f-left').checked;
+  const rows=inTon().filter(g=>!left||Object.keys(g.blanks).some(f=>!val(k,fid(f,g.seq)))).map(g=>{
+    const grid=el('div',{className:'grid'});
+    for(const f of k.fields){
+      if(!(f.key in g.blanks))continue;
+      const id=fid(f.key,g.seq),old=g.blanks[f.key];
+      const input=el('input',{type:'text',id:'f-'+id,value:val(k,id),autocomplete:'off'});
+      if(f.key==='open_date')input.placeholder='วัน/เดือน/ปี พ.ศ.';
+      if(f.key==='owner')input.placeholder='การรถไฟฯ หรือเลขที่สัญญา';
+      input.setAttribute('list','dl-'+f.key);
+      input.addEventListener('input',()=>set(k,id,input.value));
+      grid.append(el('label',{},el('span',{textContent:f.label+(old?` (ตอนนี้: ${old} ยังไม่ครบ)`:'')}),input));
+    }
+    return el('div',{className:'gate'},el('h3',{},'กม. '+g.km+' ',el('span',{textContent:`· ${g.between} · ตอน${g.ton} · ชนิด ${g.type}`})),grid);
+  });
+  const lists=k.fields.map(f=>el('datalist',{id:'dl-'+f.key},...[...f.choices,UNKNOWN].map(c=>el('option',{value:c}))));
+  $('glist').replaceChildren(...lists,...(rows.length?rows:[el('p',{textContent:'เติมครบแล้ว'})]));
+}
+function bulkList(){const f=cur.fields.find(x=>x.key===$('b-field').value);$('b-list').replaceChildren(...[...(f?.choices||[]),UNKNOWN].map(c=>el('option',{value:c})))}
+function draw(){
+  const k=cur;undo=[];$('b-undo').hidden=true;$('b-msg').textContent='';$('b-value').value='';
+  $('title').textContent='แขวงบำรุงรักษาอาณัติสัญญาณ'+k.name;
+  const n=k.gates.reduce((s,g)=>s+Object.keys(g.blanks).length,0);
+  $('source').textContent=`ทะเบียนร่าง ${k.total} เครื่อง · คำถาม ${k.questions.length} ข้อ · ช่องให้เติม ${n} ช่อง · ที่มา: ${k.source}`;
+  $('who-name').value=S[k.id].who.name;$('who-pos').value=S[k.id].who.pos;
+  $('f-ton').replaceChildren(el('option',{value:'',textContent:'ทุกตอน'}),...[...new Set(k.gates.map(g=>g.ton))].map(t=>el('option',{value:t,textContent:t})));
+  $('b-field').replaceChildren(...k.fields.map(f=>el('option',{value:f.key,textContent:f.label})));
+  bulkList();drawQuestions();drawGates();tabs();
+}
+function route(){
+  const h=location.hash.slice(1),k=data.find(d=>d.id===h);
+  if(k&&k!==cur){cur=k;draw();status('')}
+}
+
+// ---- ข้อความส่งกลับ: หนึ่งบรรทัดต่อหนึ่งคำตอบ ----
+const ranges=a=>{const out=[];for(const n of [...a].sort((x,y)=>x-y)){const l=out[out.length-1];if(l&&n===l[1]+1)l[1]=n;else out.push([n,n])}return out.map(([x,y])=>x===y?''+x:x+'-'+y).join(',')};
+function unrange(t){
+  const out=[];
+  for(const p of String(t).split(',')){const m=/^(\d{1,4})(?:-(\d{1,4}))?$/.exec(p);if(!m)return null;const b=+(m[2]||m[1]);if(b<+m[1])return null;for(let n=+m[1];n<=b;n++)out.push(n)}
+  return out;
+}
+function encode(k){
+  const lines=[],w=S[k.id].who;
+  for(const q of k.questions){const a=S[k.id].items[q.id];if(a&&(a.v||a.n))lines.push(JSON.stringify(a.n?[q.id,a.v,a.n]:[q.id,a.v]))}
+  for(const f of k.fields){
+    const by=new Map();
+    for(const g of k.gates){if(!(f.key in g.blanks))continue;const v=val(k,fid(f.key,g.seq));if(v)by.set(v,[...(by.get(v)||[]),g.seq])}
+    for(const [v,s] of by)lines.push(JSON.stringify([f.key,v,ranges(s)]));
+  }
+  if(!lines.length)return [];
+  const d=new Date(),day=[d.getDate(),d.getMonth()+1].map(x=>String(x).padStart(2,'0')).join('/')+'/'+(d.getFullYear()+543);
+  const top=JSON.stringify(['ผู้ตอบ',w.name,w.pos,day]),groups=[[]];let size=0;
+  for(const l of lines){if(size+l.length>LIMIT&&size){groups.push([]);size=0}groups[groups.length-1].push(l);size+=l.length+1}
+  return groups.map((g,i)=>[`${TAG} ${k.code} ${i+1}/${groups.length}`,top,...g].join('\n'));
+}
+function decode(text){
+  const out={},bad=[];let k=null;
+  for(const raw of text.split(/\r?\n/)){
+    const line=raw.trim();if(!line)continue;
+    const at=line.indexOf(TAG);
+    if(at>=0){const code=line.slice(at+TAG.length).trim().split(/\s+/)[0];k=data.find(d=>d.code===code)||null;if(!k)bad.push(line);continue}
+    if(line[0]!=='[')continue;
+    let a=null;try{a=JSON.parse(line)}catch{}
+    if(!k||!Array.isArray(a)||a.some(x=>typeof x!=='string')){bad.push(line);continue}
+    const p=out[k.id]??={who:{},items:{}};
+    if(a[0]==='ผู้ตอบ'){p.who={name:clean(a[1],120),pos:clean(a[2],120)};continue}
+    if(k.questions.some(q=>q.id===a[0])){p.items[a[0]]={v:clean(a[1]),n:clean(a[2])};continue}
+    const seqs=unrange(a[2]);
+    if(!seqs||!k.fields.some(f=>f.key===a[0])){bad.push(line);continue}
+    for(const s of seqs)if(ids(k).has(fid(a[0],s)))p.items[fid(a[0],s)]={v:clean(a[1]),n:''};
+  }
+  return {out,bad};
+}
+function parts(){
+  if(!cur)return;
+  const ps=encode(cur);
+  $('raw').value=ps.join('\n\n');
+  $('send-how').textContent=!ps.length?'ยังไม่มีคำตอบให้ส่ง':central?'คำตอบในหน้านี้เก็บเข้าที่เก็บกลางแล้ว ปุ่มนี้ใช้คัดลอกเก็บสำรอง':'กดคัดลอก แล้ววางส่งให้ สสญ.ขอ. ทาง LINE'+(ps.length>1?` (มี ${ps.length} ส่วน ส่งให้ครบทุกส่วน)`:'')+' ส่งแค่บางข้อก่อนก็ได้';
+  $('parts').replaceChildren(...ps.map((t,i)=>el('button',{type:'button',className:'main',id:'copy-'+i,textContent:ps.length>1?`คัดลอกส่วนที่ ${i+1}`:'คัดลอกคำตอบ',onclick:async()=>{
+    if(!central&&!S[cur.id].who.name){$('send-msg').textContent='กรอกชื่อผู้ตอบด้านบนก่อน';$('who-name').focus();return}
+    try{await navigator.clipboard.writeText(t);$('send-msg').textContent=ps.length>1?`คัดลอกส่วนที่ ${i+1} แล้ว วางส่งใน LINE ได้เลย`:'คัดลอกแล้ว วางส่งใน LINE ได้เลย'}
+    catch{$('raw-box').open=true;$('raw').value=t;$('raw').select();$('send-msg').textContent='คัดลอกอัตโนมัติไม่ได้ ให้เลือกข้อความด้านล่างแล้วคัดลอกเอง'}
+  }})));
+}
+
+// ---- ปุ่มต่าง ๆ ----
+$('q-left').onchange=drawQuestions;
+$('f-left').onchange=drawGates;
+$('f-ton').onchange=drawGates;
+$('b-field').onchange=bulkList;
+for(const [id,f] of [['who-name','name'],['who-pos','pos']])$(id).oninput=e=>{S[cur.id].who[f]=clean(e.target.value,120);save(cur,{who:{[f]:S[cur.id].who[f]}});parts()};
+function putMany(list,v){
+  const items={};
+  for(const id of list)items[id]=S[cur.id].items[id]={v,n:''};
+  save(cur,{items});drawGates();tabs();
+}
+$('b-go').onclick=()=>{
+  const f=$('b-field').value,v=clean($('b-value').value);
+  if(!v){$('b-msg').textContent='พิมพ์คำตอบก่อน';return}
+  const list=inTon().filter(g=>f in g.blanks).map(g=>fid(f,g.seq)).filter(id=>!val(cur,id));
+  if(!list.length){$('b-msg').textContent='ไม่มีช่องว่างเหลือในตอนที่เลือก';return}
+  undo=list;putMany(list,v);$('b-undo').hidden=false;$('b-msg').textContent=`เติมแล้ว ${list.length} ช่อง`;
+};
+$('b-undo').onclick=()=>{putMany(undo,'');$('b-msg').textContent=`ยกเลิกแล้ว ${undo.length} ช่อง`;undo=[];$('b-undo').hidden=true};
+$('im-text').oninput=()=>{plan=null;$('im-go').disabled=true};
+$('im-check').onclick=()=>{
+  const {out,bad}=decode($('im-text').value),say=[];plan=null;
+  for(const [kid,p] of Object.entries(out)){
+    const k=data.find(d=>d.id===kid);let add=0,chg=0;
+    for(const [id,a] of Object.entries(p.items)){const o=val(k,id);if(!o)add++;else if(o!==a.v)chg++}
+    say.push(`${k.name}: ใหม่ ${add} ช่อง, เปลี่ยนจากเดิม ${chg} ช่อง`);
+  }
+  if(say.length)plan=out;
+  if(bad.length)say.push(`อ่านไม่ได้ ${bad.length} บรรทัด`);
+  $('im-go').disabled=!plan;$('im-msg').textContent=say.join(' · ')||'ไม่พบคำตอบในข้อความนี้';
+};
+$('im-go').onclick=()=>{
+  if(!plan)return;
+  for(const [kid,p] of Object.entries(plan)){
+    const k=data.find(d=>d.id===kid);
+    Object.assign(S[kid].items,p.items);
+    if(p.who.name)Object.assign(S[kid].who,p.who);
+    save(k,p.who.name?p:{items:p.items});
+  }
+  plan=null;$('im-go').disabled=true;$('im-text').value='';$('im-msg').textContent='นำเข้าแล้ว ดูสถานะบันทึกที่แถบด้านบน';draw();
+};
+addEventListener('hashchange',route);
+for(const a of document.querySelectorAll('.bar a'))a.onclick=e=>{e.preventDefault();document.querySelector(a.hash).scrollIntoView()}; // ไม่แตะ hash ที่จำแขวง
+
+// ---- เริ่ม ----
+function how(){$('how').textContent=central?'คำตอบบันทึกเข้าที่เก็บกลางเอง':'คำตอบเก็บในเครื่องที่ใช้ตอบ ตอบเสร็จให้ไปที่ “ส่งคำตอบ” ด้านล่าง'}
+async function connect(){
+  const use=window.claude?.use;if(!use)return;
+  const [d,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);
+  if(!d||!user)return;
+  const can=await user.can('data.write');
+  if(!(can===true||await user.isOwner()))return;
+  const late=setTimeout(()=>status('ยังต่อที่เก็บกลางไม่ได้ ตอนนี้บันทึกในเครื่องนี้'),10000);
+  d.collection('answers').onSnapshot(snap=>{
+    if(snap.metadata.fromCache)return;
+    clearTimeout(late);
+    const first=!central;db=d;central=true;
+    const got=Object.fromEntries(snap.docs.map(x=>[x.id,x.data()]));
+    let changed=false;
+    for(const k of data){
+      const s=toState(got[k.id]),old=JSON.stringify(S[k.id]);
+      if(first){ // คำตอบที่พิมพ์ก่อนต่อได้ ให้เติมเฉพาะช่องที่ที่เก็บกลางยังว่าง
+        const add={};for(const [i,a] of Object.entries(S[k.id].items))if(!s.items[i]?.v&&(a.v||a.n))add[i]=a;
+        S[k.id]=s;Object.assign(s.items,add);
+        if(Object.keys(add).length)save(k,{items:add});
+      }else{const p=pend[k.id];if(p){Object.assign(s.items,p.items);Object.assign(s.who,p.who)}S[k.id]=s}
+      if(JSON.stringify(s)!==old)changed=true;
+    }
+    if(first){how();$('owner').hidden=false;status('ต่อที่เก็บกลางแล้ว')}
+    if((first||changed)&&!$('main').contains(document.activeElement))draw();else tabs();
+  },e=>{clearTimeout(late);central=false;how();status('ต่อที่เก็บกลางไม่ได้ ตอนนี้บันทึกในเครื่องนี้');console.warn(e?.code)});
+}
+(async()=>{
+  try{const r=await fetch('questions.json');if(!r.ok)throw 0;data=await r.json()}
+  catch{$('load').textContent='โหลดคำถามไม่ได้ ให้เปิดหน้านี้ใหม่';return}
+  for(const k of data){let d=null;try{d=JSON.parse(localStorage.getItem(key(k.id)))}catch{}S[k.id]=toState(d)}
+  makeTabs();cur=data.find(d=>d.id===location.hash.slice(1))||data[0];
+  $('main').hidden=$('nav').hidden=false;how();draw();
+  connect().catch(e=>console.warn(e));
+})();
+}
+</script>
+</body>
+</html>

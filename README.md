@@ -24,9 +24,14 @@ prototype/             หน้าเว็บเดโม (index.html + data.j
 data/registry_lamchi.json  ทะเบียนเครื่องกั้นแขวงลำชี (ร่าง รอแขวงยืนยัน)
 data/registry_nakhonsawan.json  ทะเบียนเครื่องกั้นแขวงนครสวรรค์ (ร่าง รอแขวงยืนยัน)
 data/registry_lampang.json  ทะเบียนเครื่องกั้นแขวงลำปาง (ร่าง รอแขวงยืนยัน)
+data/registry_kaengkhoi.json  ทะเบียนเครื่องกั้นแขวงแก่งคอย (ร่าง รอแขวงยืนยัน)
 tools/build_lamchi_registry.py  สร้างทะเบียนลำชีจาก Excel ใน data/source/
 tools/build_nakhonsawan_registry.py, tools/build_lampang_registry.py  สร้างทะเบียนนครสวรรค์และลำปาง
+tools/build_kaengkhoi_registry.py  สร้างทะเบียนแก่งคอยจากตารางที่จัดจาก PDF
 tools/build_question_files.py  สร้างไฟล์คำถามถึงแขวง (docs/คำถามถึงแขวง/)
+tools/build_answer_page.py  สร้างข้อมูลของหน้าตอบคำถามรวมทุกแขวง (answer-page/questions.json)
+tools/import_khaengs.py     นำทะเบียนร่าง 4 แขวงเข้าฐานข้อมูลเดโมแยก (data/runtime/all-khaeng.db)
+answer-page/                หน้าตอบคำถามรวมทุกแขวง (artifact)
 tools/init_db.py       นำเข้าทะเบียนจาก xlsx ลงฐานข้อมูล SQLite และส่งออก data/khonkaen.sql
 tools/server.py        เว็บเซิร์ฟเวอร์ + API ฐานข้อมูล + LINE webhook (ใช้เฉพาะไลบรารีมาตรฐาน Python)
 tools/map/             สคริปต์ทำภาพแผนที่
@@ -72,4 +77,7 @@ python tools/test_server.py
 python tools/test_build_lamchi_registry.py
 python tools/test_build_north_registries.py
 python tools/test_build_question_files.py
+python tools/test_build_answer_page.py
+python tools/test_import_khaengs.py
+python tools/test_build_kaengkhoi_registry.py
 ```
