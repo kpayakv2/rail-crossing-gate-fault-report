@@ -1,0 +1,33 @@
+# LINE proposals on the khaeng page
+
+Tab `2. หน้าแขวง` lets a khaeng user paste a LINE daily report, have the system read it, match each line to a เครื่องกั้น, and queue proposals. A person then confirms or dismisses each proposal. LINE is input only: nothing is sent to LINE. The page also carries the daily confirmation banner and the first-batch confirmation (`ยืนยันเหตุค้างชุดแรก`) for a newly live khaeng.
+
+## Sub-features
+
+- `line-parse` turns pasted text in `#lineTextarea` into proposals with `#btnParseLine`.
+- `line-sample` loads the 9 Nov 69 sample with `#btnResetLineSample`.
+- `prop-confirm` confirms one proposal (`.btn-prop-confirm`), or a batch (`#btnPropConfirmBatch`, `#btnPropConfirmAllMatched`).
+- `prop-dismiss` dismisses one proposal (`.btn-prop-dismiss`).
+- `prop-edit` edits a proposal before confirming (`.btn-prop-edit`, then `#propEdit<id>`).
+- `daily-confirm` confirms no new reports today with `#btnConfirmNoNew`. `initial-confirm` confirms the first batch with `#btnInitialConfirm`.
+
+## How to get to it (user POV)
+
+- Nav button `2. หน้าแขวง (<khaeng>)`. Switch khaeng with `#selActiveKhaeng` when the account may view others.
+
+## Driving it with the browser pane + verify_gate.py
+
+Preconditions:
+
+- Signed in as `khonkaen`. Save the proposal counts first: `verify_gate.py db "SELECT status, COUNT(*) n FROM proposal GROUP BY status" --save prop-before`.
+
+- **Load sample.** Click `#btnResetLineSample`, then `#btnParseLine`. Proposal cards `#propCard<id>` appear, each with an accessible name `ข้อเสนอ #<id> กม.<กม.>`.
+- **Confirm one.** In a card, click its `ยืนยัน...` button (`.btn-prop-confirm`). The card leaves the pending queue. Prove it with `verify_gate.py db "SELECT id, status, reviewed_by, account_username FROM proposal WHERE id=<id>" --save prop-confirmed` (status `confirmed`), plus the fault or progress row the proposal made.
+- **Dismiss one.** Click `ปัดตก...` (`.btn-prop-dismiss`) on another card. Its status becomes `dismissed`.
+- **Proof.** Save after-counts with `--save prop-after`, and take a screenshot of the queue.
+
+## Gotchas
+
+- Not yet driven end to end in a verification run. The first run that does should fix any step above that differs and remove this line.
+- The LINE webhook (`POST /webhook/line`) and the n8n image endpoints (`/api/internal/line-images*`) are out of scope here. The verification server runs with empty secrets, so they refuse every call. Verifying them needs a separate plan under `docs/adr/0001-n8n-agent-access-rules.md`.
+- Never paste real LINE text from `C:\gate-data` or n8n tables into a run. Use the repo sample (`data/source/รายงานประจำวัน-LINE-2569-11-09.txt`) or text you write.
