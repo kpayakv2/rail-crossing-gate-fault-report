@@ -1,0 +1,23 @@
+{
+  "image_category": "fault_notice",
+  "is_daily_report": false,
+  "open_fault_items": [
+    {
+      "gate_type": "ข.1",
+      "km": "537+297.35",
+      "symptom": "คานลงแล้วไม่ขึ้น",
+      "cause": "ระบบไฟฟ้า",
+      "repair_status": "กำลังดำเนินการ",
+      "usage_status": "ใช้ไม่ได้",
+      "guard_status": "จัดแล้ว",
+      "telegram": "อง.91",
+      "fault_date": "14 ธ.ค. 69",
+      "fault_time": "06:40",
+      "note": "ไฟจากการไฟฟ้าดับ",
+      "source_text": "แจ้งเหตุเครื่องกั้น ข.1 กม.537+297.35 คานลงแล้วไม่ขึ้น ไฟจากการไฟฟ้าดับตั้งแต่ 06.40 น. ยังใช้ไม่ได้ จัดคนเฝ้าแล้ว โทรเลข อง.91 ลว.14 ธ.ค.69 กำลังเข้าตรวจ"
+    }
+  ],
+  "resolved_items": [],
+  "out_of_service_items": [],
+  "notes_or_anomalies": []
+}

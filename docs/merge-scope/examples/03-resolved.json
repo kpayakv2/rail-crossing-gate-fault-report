@@ -1,0 +1,22 @@
+{
+  "image_category": "fault_notice",
+  "is_daily_report": false,
+  "open_fault_items": [],
+  "resolved_items": [
+    {
+      "km": "241+515",
+      "symptom_or_cause": "คานลงช้า",
+      "close_telegram": "กภ.92",
+      "close_date": "14 ธ.ค. 69",
+      "close_time": "15:20",
+      "repair_detail": "เปลี่ยนรีเลย์ ฟิวส์ ทดสอบคานขึ้นลงปกติ",
+      "spare_parts": [
+        { "name": "รีเลย์", "qty": 1, "unit": "ตัว" },
+        { "name": "ฟิวส์", "qty": 2, "unit": "ตัว" }
+      ],
+      "source_text": "กม.241+515 คานลงช้า แก้ไขแล้ว เวลา 15.20 น. เปลี่ยนรีเลย์ 1 ตัว ฟิวส์ 2 ตัว ทดสอบคานขึ้นลงปกติ โทรเลขยกเลิก กภ.92 ลว.14 ธ.ค.69"
+    }
+  ],
+  "out_of_service_items": [],
+  "notes_or_anomalies": []
+}

@@ -1,0 +1,18 @@
+{
+  "image_category": "fault_notice",
+  "is_daily_report": false,
+  "open_fault_items": [
+    {
+      "km": "481+724.00",
+      "cause": "โจรกรรม/ทำลายทรัพย์สิน",
+      "repair_status": "รออะไหล่",
+      "usage_status": "ใช้ไม่ได้",
+      "guard_status": "จัดไม่ได้",
+      "note": "สายวงจรถูกตัดเพิ่ม 2 ช่วง รอสายเคเบิล จัดคนเฝ้าไม่ได้ช่วงกลางคืน",
+      "source_text": "อัปเดต กม.481+724.00 ตรวจแล้วสายวงจรถูกตัดเพิ่ม 2 ช่วง รออะไหล่สายเคเบิล ยังใช้ไม่ได้ จัดคนเฝ้าไม่ได้ช่วงกลางคืน"
+    }
+  ],
+  "resolved_items": [],
+  "out_of_service_items": [],
+  "notes_or_anomalies": []
+}
