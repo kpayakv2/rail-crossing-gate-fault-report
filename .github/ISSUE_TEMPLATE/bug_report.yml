@@ -1,0 +1,43 @@
+name: รายงานบั๊ก (Bug Report)
+description: แจ้งข้อผิดพลาดของเว็บเดโม เซิร์ฟเวอร์ API หรือสคริปต์ในรีโป
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **คำเตือนเรื่องข้อมูลจริง:** ห้ามแนบ `groupId`, `userId`, ข้อความจริง หรือรูปจริงจากกลุ่ม LINE รวมถึงรหัสผ่านและโทเค็นต่างๆ ให้ใช้ข้อมูลจำลองแทน
+  - type: input
+    id: area
+    attributes:
+      label: หน้าจอหรือไฟล์ที่พบปัญหา
+      placeholder: เช่น prototype/index.html, tools/server.py, แท็บ 4. แจ้งเหตุขัดข้อง
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: อาการที่พบและผลที่คาดหวัง
+      description: ใช้คำศัพท์ตาม CONTEXT.md (เช่น เหตุขัดข้อง, สาเหตุ)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: ขั้นตอนการทำซ้ำ
+      placeholder: |
+        1. ล็อกอินด้วยบัญชี ...
+        2. เปิดแท็บ ...
+        3. กด ... แล้วพบอาการ ...
+    validations:
+      required: true
+  - type: dropdown
+    id: account
+    attributes:
+      label: บัญชี / สิทธิ์ที่ใช้ตอนพบปัญหา
+      options:
+        - khonkaen / แขวงอื่น (khaeng)
+        - hq (ดูอย่างเดียว)
+        - superuser (admin)
+        - ยังไม่ล็อกอิน / อื่นๆ
+    validations:
+      required: false

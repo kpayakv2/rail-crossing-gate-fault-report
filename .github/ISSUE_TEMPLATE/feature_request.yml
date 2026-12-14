@@ -1,0 +1,30 @@
+name: เสนอฟีเจอร์ / ปรับปรุงระบบ
+description: เสนอความสามารถใหม่ ปรับปรุงหน้าจอ หรือปรับปรุงข้อมูลและสคริปต์
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: ปัญหาหรือความต้องการจากหน้างาน
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: แนวทางที่เสนอ
+    validations:
+      required: true
+  - type: input
+    id: scope
+    attributes:
+      label: แขวง / กลุ่มผู้ใช้ที่เกี่ยวข้อง
+      placeholder: เช่น ทุกแขวง, สสญ.ขอ., ฝ่าย สส. (hq)
+    validations:
+      required: false
+  - type: textarea
+    id: references
+    attributes:
+      label: เอกสารหรือไฟล์อ้างอิง
+      description: ระบุ path ในรีโปหรือเลข Issue ที่เกี่ยวข้อง (ห้ามแนบข้อมูลจริงจาก LINE)
+    validations:
+      required: false

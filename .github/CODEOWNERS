@@ -1,0 +1,13 @@
+# เจ้าของหลักของรีโป — ขอรีวิวอัตโนมัติในทุก PR
+* @kpayakv2
+
+# จุดสำคัญ (แยกไว้เพื่อมอบหมายผู้ดูแลเฉพาะส่วนในอนาคต)
+/CLAUDE.md @kpayakv2
+/CONTEXT.md @kpayakv2
+/docs/requirements.md @kpayakv2
+/docs/adr/ @kpayakv2
+/tools/server.py @kpayakv2
+/prototype/ @kpayakv2
+/n8n/ @kpayakv2
+/data/ @kpayakv2
+/.github/ @kpayakv2
