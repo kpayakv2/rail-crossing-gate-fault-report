@@ -282,6 +282,117 @@ class TestParseLineReport(unittest.TestCase):
         self.assertFalse(res_lp["has_registry"])
         self.assertEqual(res_lp["proposals"], [])
 
+    def test_05_detect_khaeng_and_kaengkhoi_abbr(self) -> None:
+        self.assertEqual(plr.normalize_khaeng_name("กค"), "แก่งคอย")
+        self.assertEqual(plr.normalize_khaeng_name("สสญ.กค."), "แก่งคอย")
+        self.assertEqual(plr.normalize_khaeng_name("แขวงบำรุงรักษาอาณัติสัญญาณแก่งคอย"), "แก่งคอย")
+
+        k1, _ = plr.detect_khaeng_in_text("รายงานเครื่องกั้น สสญ.กค. ประจำวันที่ 10 พ.ย. 69\nไม่พบเหตุขัดข้อง")
+        self.assertEqual(k1, "แก่งคอย")
+        k2, _ = plr.detect_khaeng_in_text("แขวงลำปาง\nประจำวันที่ 10 พ.ย. 69\n1) กม.621+204.80 คานลงแล้วไม่ขึ้น")
+        self.assertEqual(k2, "ลำปาง")
+        k3, _ = plr.detect_khaeng_in_text("แจ้งเหตุขัดข้อง กม.539+715.50 คานลงช้า โทรเลข หพ.01")
+        self.assertIsNone(k3)
+
+    def test_06_skip_type_mismatch_when_double_track_unknown(self) -> None:
+        sample = (
+            "แจ้งสถานะเครื่องกั้นถนน แขวงลำปาง\n"
+            "ประจำวันที่ 10 พ.ย. 69\n"
+            "ในเขตโครงการทางคู่ 0 แห่ง\n"
+            "นอกทางโครงการทางคู่ 2 แห่ง\n"
+            "-ชนิด ข.1 มีจำนวน 2 แห่ง\n"
+        )
+        gates_unknown_dt = [
+            {
+                "id": 9001,
+                "km": "621+204.80",
+                "km_meters": 621204.8,
+                "between": "แม่เมาะ – ผาเสด็จ",
+                "ton": "ลำปาง",
+                "type": "ข.1",
+                "double_track": "ไม่มีข้อมูล",
+            },
+            {
+                "id": 9002,
+                "km": "632+500.00",
+                "km_meters": 632500.0,
+                "between": "ปางป๋วย – แม่เมาะ",
+                "ton": "ลำปาง",
+                "type": "ข.1",
+                "double_track": "นอกทางคู่",
+            },
+        ]
+        res = plr.generate_proposals_from_daily_report(sample, gates_unknown_dt, [])
+        mismatches = [
+            p for p in res["proposals"]
+            if p["proposal_kind"] == "registry_change" and p.get("registry_change_kind") == "type_count_mismatch"
+        ]
+        self.assertEqual(mismatches, [])
+
+    def test_07_retired_gate_matching_daily_and_ocr(self) -> None:
+        active_lc = [
+            {
+                "id": 8800,
+                "khaeng": "ลำชี",
+                "km": "220+000.00",
+                "km_meters": 220000.0,
+                "between": "สุรินทร์ – บุรีรัมย์",
+                "ton": "ลำชี",
+                "type": "ข.1",
+                "double_track": "นอกทางคู่",
+            }
+        ]
+        retired = [
+            {
+                "id": 8801,
+                "khaeng": "ลำชี",
+                "km": "225+400.00",
+                "km_meters": 225400.0,
+                "between": "ปากช่อง – ซับม่วง",
+                "ton": "ลำชี",
+                "type": "ก.1",
+                "double_track": "นอกทางคู่",
+                "is_active": 0,
+                "gate_status": "ยกเลิกแล้ว",
+            }
+        ]
+        sample = (
+            "รายงานแขวงลำชี ประจำวันที่ 10 พ.ย. 69\n"
+            "1) กม.225+400.00 คานลงช้า โทรเลข ลช.01 ลว.10 พ.ย.69 รอดำเนินการ\n"
+        )
+        res_txt = plr.generate_proposals_from_daily_report(sample, active_lc, [], retired_gates=retired)
+        p_txt = next(p for p in res_txt["proposals"] if p["proposal_kind"] == "open_fault")
+        self.assertEqual(p_txt["km_match_status"], "ยกเลิกแล้ว")
+        self.assertIsNone(p_txt["gate_id"])
+        self.assertEqual(p_txt["proposed_payload"]["retired_gate"]["id"], 8801)
+
+        ocr_ret = {
+            "is_daily_report": True,
+            "image_category": "daily_report",
+            "khaeng_name": "ลำชี",
+            "report_date": "10 พ.ย. 69",
+            "open_fault_items": [
+                {
+                    "order": 1,
+                    "scope": "นอกทางคู่",
+                    "gate_type": "ก.1",
+                    "km": "225+400.00",
+                    "symptom": "คานลงช้า",
+                    "cause": "ระบบไฟฟ้า",
+                    "repair_status": "รอดำเนินการ",
+                    "telegram": "ลช.01",
+                    "fault_date": "10 พ.ย. 69",
+                }
+            ],
+        }
+        res_ocr = plr.generate_proposals_from_ocr_payload(
+            ocr_ret, active_lc, [], khaeng_override="ลำชี", retired_gates=retired
+        )
+        p_ocr = next(p for p in res_ocr["proposals"] if p["proposal_kind"] == "open_fault")
+        self.assertEqual(p_ocr["km_match_status"], "ยกเลิกแล้ว")
+        self.assertIsNone(p_ocr["gate_id"])
+        self.assertEqual(p_ocr["proposed_payload"]["retired_gate"]["id"], 8801)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

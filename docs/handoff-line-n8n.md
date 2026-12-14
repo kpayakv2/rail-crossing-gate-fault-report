@@ -1,15 +1,15 @@
 # ส่งต่องาน: LINE → n8n → เว็บเครื่องกั้นถนน
 
-อัปเดตล่าสุด: 3 ธ.ค. 2569 (เวลาไทย) — รองรับระยะที่ 2 (#18 OCR รูปบน n8n + #20 รับรูป/แสดงข้างข้อเสนอ/จัดการรูปอื่น/เก็บรูป 90 วัน/unsend)
+อัปเดตล่าสุด: 4 ธ.ค. 2569 (เวลาไทย) — รองรับระยะที่ 2 (#18 OCR รูปบน n8n + #20 รับรูป/unsend + ส่ง `senderUserId` มากับรูปเพื่อผูกผู้ส่งกับแขวง)
 
 ## สถานะสั้น ๆ
 
 | ส่วน | สถานะ |
 |---|---|
 | LINE OA เครื่องกั้น | ตั้ง Webhook มาที่ n8n แล้ว มีข้อความและรูปจริงเข้ามา |
-| `LINE Gate Relay + Backup` (`JJrKCWOUipnwcFFj`) | **เผยแพร่และใช้งานจริงแล้ว** (`0ec33418-3ef0-4c28-b5da-3430a321fd43`, `active: true`): รับข้อความ+ดึงรูปลง `line_gate_images` + OCR + ส่งต่อรูปเข้าเว็บ + แจ้ง `unsend` |
+| `LINE Gate Relay + Backup` (`JJrKCWOUipnwcFFj`) | **เผยแพร่และใช้งานจริงแล้ว** (`ebbc1f33-346f-4872-aa3f-4f7d04974c0f`, `active: true`): รับข้อความ+ดึงรูป+`senderUserId` ลง `line_gate_images` + OCR + ส่งต่อรูปเข้าเว็บ + แจ้ง `unsend` |
 | Sub-workflow `Gate OCR Read Image` (`0KC72p4AAS7zv1Gi`) | **พร้อมใช้**: รองรับ `ocrProvider` (`gemini` = `models/gemini-3.6-flash`, `maxOutputTokens: 32768`; `typhoon_local` placeholder; `skip`) |
-| Sub-workflow `Gate Process and Forward Image` (`fZ9aryKaBadAWD5p`) | **พร้อมใช้**: อ่านแถวจาก `line_gate_images`, ใช้ผล OCR เดิมถ้าอ่านแล้ว, ส่งรูป+OCR JSON เข้าเว็บ แล้วอัปเดตสถานะ |
+| Sub-workflow `Gate Process and Forward Image` (`fZ9aryKaBadAWD5p`) | **เผยแพร่และใช้งานจริงแล้ว** (`51293a0c-150d-4aaf-b3b4-5b6bbe282d44`, `active: true`): อ่านแถวจาก `line_gate_images`, ใช้ผล OCR เดิมถ้าอ่านแล้ว, ส่งรูป+`senderUserId`+OCR JSON เข้าเว็บ แล้วอัปเดตสถานะ |
 | `LINE Gate Replay Failed` (`rGlr5fsgIxaiFepy`) | **พร้อมใช้**: เพิ่มสาขาส่งซ้ำแถวรูปที่ `fetchStatus=fetched` และ `forwardStatus=failed` |
 | เซิร์ฟเวอร์ gate + Cloudflare Tunnel | รันบนเครื่องของกาน (`127.0.0.1:8000` -> `gate.smilesboo.com`) จัดการและเฝ้าระวังผ่าน `tools/run/gate_supervisor.py` (log ที่ `C:\gate-data\logs\`) และตั้งเปิดอัตโนมัติพร้อม Windows แล้ว |
 
@@ -32,7 +32,7 @@ flowchart LR
 - URL ใน LINE Developers Console: `https://n8n.smilesboo.com/webhook/line-gate`
 - ข้อมูล n8n API / Data Tables อยู่ในโปรเจกต์ส่วนตัวของกาน (`Payak Aonanoy <payak46@gmail.com>`, ID `hZLJoMrIsNLUOM6N`):
   - `line_gate_inbox` (`sm1BzW4QyZdQabCH`): `received_at`, `signature`, `raw_body`, `event_count`, `forward_status`, `forward_code`, `forward_response`, `forwarded_at`
-  - `line_gate_images` (`Cvrt5t4fGEJXIBUe`): `messageId`, `webhookEventId`, `inboxId`, `receivedAt`, `imageSetId`, `imageSetIndex`, `imageSetTotal`, `contentProviderType`, `fetchStatus`, `fetchHttpCode`, `mimeType`, `byteSize`, `imageBase64`, `ocrStatus`, `ocrText`, `forwardStatus`, **`ocrEngine`**, **`forwardHttpCode`**, **`forwardResponse`**, **`forwardedAt`**
+  - `line_gate_images` (`Cvrt5t4fGEJXIBUe`): `messageId`, `webhookEventId`, `inboxId`, `receivedAt`, **`senderUserId`**, `imageSetId`, `imageSetIndex`, `imageSetTotal`, `contentProviderType`, `fetchStatus`, `fetchHttpCode`, `mimeType`, `byteSize`, `imageBase64`, `ocrStatus`, `ocrText`, `forwardStatus`, `ocrEngine`, `forwardHttpCode`, `forwardResponse`, `forwardedAt`
 - Credential ที่อนุญาตใน n8n:
   - `LINE OA Gate (Bearer)` (`zfTlPVU3oewMykF6`, `httpBearerAuth`) — ดึงรูปจาก LINE Content API
   - `Google Gemini(PaLM) Api account` (`DRPwhwvtLQV5KO1z`, `googlePalmApi`) — Paid tier สำหรับ `models/gemini-3.6-flash`
@@ -54,7 +54,7 @@ flowchart LR
 
 ## การเปิดใช้งานจริงและคำสั่งดูแลระบบ (#18 + #20 + #23)
 
-1. ฝั่ง n8n (`LINE Gate Relay + Backup`, version `0ec33418-3ef0-4c28-b5da-3430a321fd43`) เผยแพร่และเปิดใช้งานจริงแล้ว
+1. ฝั่ง n8n (`LINE Gate Relay + Backup` version `ebbc1f33-346f-4872-aa3f-4f7d04974c0f` และ `Gate Process and Forward Image` version `51293a0c-150d-4aaf-b3b4-5b6bbe282d44`) เผยแพร่และเปิดใช้งานจริงแล้ว (`LINE Gate Replay Failed` เรียก `Gate Process and Forward Image` โดยอัตโนมัติจึงได้รับฟิลด์ `senderUserId` ด้วย)
 2. ฝั่งเครื่องของกานจัดการผ่าน `tools/run/gate_supervisor.py` (`start` / `stop` / `restart` / `status`) และตั้งเปิดอัตโนมัติเมื่อเข้า Windows ไว้ผ่าน `tools/run/install_windows_startup.py` (`Startup\start-gate-services.cmd` -> `C:\gate-data\run-gate-startup.py` รอ Google Drive `G:` แล้วค่อยเปิดบริการ)
 3. หลังอัปเดตโค้ด `tools/server.py` ให้รัน `python tools/run/gate_supervisor.py restart` เพื่อให้ `migrate_db` และ endpoint ใหม่ทำงานทันที
 

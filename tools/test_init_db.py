@@ -55,6 +55,11 @@ class TestInitDb(unittest.TestCase):
             "proposal",
             "registry_history",
             "daily_confirmation",
+            "account",
+            "user_session",
+            "khaeng_setting",
+            "gate_pending_flag",
+            "line_sender_binding",
         }
         self.assertEqual(tables, expected)
 
