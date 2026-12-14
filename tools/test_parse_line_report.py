@@ -88,6 +88,13 @@ class TestParseLineReport(unittest.TestCase):
         self.assertEqual(prog_by_fid[5]["proposed_payload"]["repair_status"], "กำลังดำเนินการ")
         self.assertIn(1, prog_by_fid)
         self.assertIn("วันที่ไม่ตรง", prog_by_fid[1]["proposed_payload"]["diff_summary"])
+        # รายงานประจำวันไม่ได้บอกสภาพการใช้งานและคนเฝ้า ความคืบหน้าต้องไม่เอาค่าเดาไปทับเหตุเดิม
+        for p in progress_props:
+            self.assertNotIn("usability", p["proposed_payload"])
+            self.assertNotIn("watchkeeper_status", p["proposed_payload"])
+        # เปิดเหตุใหม่ยังได้ค่าตั้งต้นเหมือนเดิม
+        self.assertEqual(open_kms["539+715.50"]["proposed_payload"]["usability"], "ใช้ได้บางส่วน")
+        self.assertEqual(open_kms["539+715.50"]["proposed_payload"]["watchkeeper_status"], "ยังไม่ระบุ")
 
         # ข้อเสนอปรับทะเบียน: ไม่ได้ใช้งาน 2 (448+517.30, 449+130.48) + ยอด ก.1 และ ก.3 แยกทางคู่ไม่ตรง
         status_changes = [p for p in reg_props if p["registry_change_kind"] == "status_change"]

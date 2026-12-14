@@ -655,6 +655,17 @@ def _build_item_proposal(
     web_tel = existing.get("report_telegram") or existing.get("tel") or "—"
     if telegram not in ("—", "") and web_tel in ("—", "", None):
         diffs.append(f"พบเลขโทรเลข {telegram}")
+    # ความคืบหน้าใช้เฉพาะค่าที่ข้อความบอกจริง ค่าตั้งต้นของเหตุใหม่ห้ามไปทับเหตุเดิม
+    stated: dict[str, str] = {}
+    for key, value, label in (
+        ("usability", usability, "สภาพการใช้งานใหม่"),
+        ("watchkeeper_status", watchkeeper_status, "จัดคนเฝ้าใหม่"),
+    ):
+        if not value or value == "ยังไม่ระบุ":
+            continue
+        stated[key] = value
+        if existing.get(key) and value != existing[key]:
+            diffs.append(f"{label} ({existing[key]} → {value})")
     if not diffs:
         diffs.append("ข้อมูลตรงกับเหตุขัดข้องที่เปิดค้างอยู่")
 
@@ -669,6 +680,7 @@ def _build_item_proposal(
         "has_change": not (len(diffs) == 1 and diffs[0].startswith("ข้อมูลตรง")),
         "note": f"เทียบรายงาน LINE: {' · '.join(diffs)}",
         "raw_text": raw_text,
+        **stated,
     }
     for k, v in extra.items():
         if k not in payload and v:
@@ -768,8 +780,8 @@ def generate_proposals_from_daily_report(
                 symptom=it["sym"] if "sym" in it else it["symptom"],
                 cause=it["cause"],
                 work_status=it["work_status"],
-                usability="ใช้ได้บางส่วน" if it["symptom"] == "คานลงช้า" else "ใช้ไม่ได้",
-                watchkeeper_status="ยังไม่ระบุ",
+                usability="",
+                watchkeeper_status="",
                 telegram=it["telegram"],
                 fault_date=it["date"],
                 is_closed_today=it["is_closed_today"],

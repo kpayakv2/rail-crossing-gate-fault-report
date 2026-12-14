@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "gate-line-parser/v1.1",
+  "title": "ผลอ่านข้อความหรือรูปจากกลุ่ม LINE หนึ่งชิ้น",
+  "description": "Gemini อ่านอย่างเดียว ไม่จับคู่ทะเบียน ไม่ตัดสินว่าเป็นเหตุใหม่หรือเหตุเดิม ช่องที่ข้อความไม่ได้บอกให้ละไว้ ห้ามเดา",
+  "type": "object",
+  "required": ["image_category", "open_fault_items", "resolved_items", "out_of_service_items", "notes_or_anomalies"],
+  "properties": {
+    "image_category": {
+      "type": "string",
+      "enum": ["daily_report", "fault_notice", "field_photo", "other"],
+      "description": "daily_report = รายงานประจำวัน, fault_notice = ข้อความแจ้งเหตุหรือความคืบหน้าระหว่างวัน, field_photo = รูปหน้างานไม่มีตัวหนังสือรายงาน, other = อย่างอื่น"
+    },
+    "is_daily_report": { "type": "boolean" },
+    "khaeng_name": { "type": "string", "description": "ชื่อแขวงตามที่เขียนในข้อความ เช่น สสญ.ขอ." },
+    "report_date": { "type": "string", "description": "วันที่ของรายงานตามที่เขียน เช่น 09 พ.ย. 69" },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "total": { "type": "integer" },
+        "normal": { "type": "integer" },
+        "faulty": { "type": "integer" }
+      }
+    },
+    "by_scope": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["scope", "by_type"],
+        "properties": {
+          "scope": { "$ref": "#/$defs/scope" },
+          "total": { "type": "integer" },
+          "normal": { "type": "integer" },
+          "faulty": { "type": "integer" },
+          "by_type": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["gate_type", "total"],
+              "properties": {
+                "gate_type": { "$ref": "#/$defs/gate_type" },
+                "total": { "type": "integer" },
+                "normal": { "type": "integer" },
+                "faulty": { "type": "integer" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "open_fault_items": {
+      "description": "เหตุขัดข้องที่ยังไม่แก้ไขเสร็จ ทั้งเหตุใหม่และความคืบหน้าของเหตุเดิม",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["km", "source_text"],
+        "properties": {
+          "scope": { "$ref": "#/$defs/scope" },
+          "gate_type": { "$ref": "#/$defs/gate_type" },
+          "km": { "type": "string", "description": "กม. ตามที่เขียนทุกหลัก ห้ามแก้ เช่น 537+297.35 หรือ 486/5-6 ถ้าไม่มี กม. ให้เป็นสตริงว่าง" },
+          "symptom": { "$ref": "#/$defs/symptom" },
+          "symptom_detail": { "type": "string", "description": "ใส่เมื่อ symptom เป็น อื่นๆ" },
+          "cause": { "$ref": "#/$defs/cause" },
+          "repair_status": { "$ref": "#/$defs/repair_status" },
+          "usage_status": { "$ref": "#/$defs/usage_status" },
+          "guard_status": { "$ref": "#/$defs/guard_status" },
+          "telegram": { "type": "string", "description": "เลขโทรเลขแจ้งขัดข้อง เช่น อง.20" },
+          "fault_date": { "type": "string" },
+          "fault_time": { "type": "string", "description": "HH:MM แบบ 24 ชม." },
+          "note": { "type": "string" },
+          "source_text": { "type": "string", "description": "ข้อความต้นฉบับช่วงที่อ่านรายการนี้มา ตัดมาตรงตัว" }
+        }
+      }
+    },
+    "resolved_items": {
+      "description": "เหตุขัดข้องที่ข้อความบอกว่าแก้ไขแล้ว",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["km", "source_text"],
+        "properties": {
+          "scope": { "$ref": "#/$defs/scope" },
+          "gate_type": { "$ref": "#/$defs/gate_type" },
+          "km": { "type": "string" },
+          "symptom_or_cause": { "type": "string" },
+          "open_telegram": { "type": "string" },
+          "open_date": { "type": "string" },
+          "close_telegram": { "type": "string", "description": "เลขโทรเลขยกเลิกขัดข้อง" },
+          "close_date": { "type": "string" },
+          "close_time": { "type": "string", "description": "HH:MM แบบ 24 ชม." },
+          "repair_detail": { "type": "string", "description": "ทำอะไรไปบ้าง ตามที่เขียน" },
+          "spare_parts": {
+            "type": "array",
+            "description": "อะไหล่ที่ข้อความบอกว่าใช้ ใช้ตัดคลังพัสดุหลังคนยืนยัน",
+            "items": {
+              "type": "object",
+              "required": ["name"],
+              "properties": {
+                "name": { "type": "string" },
+                "qty": { "type": "number" },
+                "unit": { "type": "string" }
+              }
+            }
+          },
+          "source_text": { "type": "string" }
+        }
+      }
+    },
+    "out_of_service_items": {
+      "description": "เครื่องกั้นที่ข้อความบอกว่าไม่ได้ใช้งาน",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["km"],
+        "properties": {
+          "scope": { "$ref": "#/$defs/scope" },
+          "gate_type": { "$ref": "#/$defs/gate_type" },
+          "km": { "type": "string" },
+          "cause": { "type": "string" },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "notes_or_anomalies": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "สิ่งที่อ่านไม่ชัด ยอดรวมไม่ตรงกับรายการ หรือข้อความที่ไม่เข้าช่องไหน"
+    }
+  },
+  "$defs": {
+    "scope": { "type": "string", "enum": ["นอกทางคู่", "ในทางคู่", "ไม่ระบุ"] },
+    "gate_type": { "type": "string", "enum": ["ก.0", "ก.1", "ก.2", "ก.3", "ก.4", "ข.1", "ข.2"] },
+    "symptom": {
+      "type": "string",
+      "enum": ["คานลงแล้วไม่ขึ้น", "คานลงช้า", "คานไม่ลง", "ไฟวาบไม่ติด", "ไม่ทำงานด้านขบวนขึ้นหรือลง", "อื่นๆ"]
+    },
+    "cause": {
+      "type": "string",
+      "enum": ["โจรกรรม/ทำลายทรัพย์สิน", "ระบบไฟฟ้า", "ระบบควบคุม", "กลไกคาน", "อุบัติเหตุ", "อุทกภัย", "งานก่อสร้างภายนอก", "ไม่ทราบสาเหตุ"]
+    },
+    "repair_status": { "type": "string", "enum": ["รอดำเนินการ", "กำลังดำเนินการ", "รออะไหล่", "แก้ไขแล้ว"] },
+    "usage_status": { "type": "string", "enum": ["ใช้งานได้ปกติ", "ใช้ได้บางส่วน", "ใช้ไม่ได้"] },
+    "guard_status": { "type": "string", "enum": ["จัดแล้ว", "ยังไม่จัด", "จัดไม่ได้", "ไม่ต้องจัด"] }
+  }
+}
