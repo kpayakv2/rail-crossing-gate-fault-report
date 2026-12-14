@@ -17,6 +17,8 @@ python .claude/skills/verify-gate-web/scripts/verify_gate.py <launch|doctor|api|
 
 Every run lives in `%TEMP%\gate-verify\<run_id>\`: `data\` (scratch DB, removed by `stop`), `evidence\` (kept), `server.log`, `state.json`. Commands default to the newest run; pass `--run <dir>` to pick one.
 
+- **Antigravity on Windows:** Run `verify_gate.py` with `BypassSandbox: true`, because the repo is on `G:\` and a server started inside the terminal sandbox cannot be reached by subsequent commands or the `browser` subagent. For `launch`, pass `--wait` and set `IsDaemon: true` with `WaitMsBeforeAsync: 10000` so the command stays alive until `verify_gate.py stop` terminates the server PID (otherwise Windows Job Object cleanup terminates the detached server when `launch` exits).
+
 ## Launch
 
 ```
@@ -47,6 +49,8 @@ Read-only. Checks the PID is alive, the port belongs to that PID, `server.log` n
 
 The SPA re-renders the page after almost every input. **Every `ref` goes stale after a click or fill.** Run `find` again before the next action. Batch only actions that do not depend on a fresh ref.
 
+**UI in Antigravity:** Delegate UI actions to the `browser` subagent (`invoke_subagent`, `TypeName: "browser"`, `Model: "flash"`) on the run URL (never port 8000). Pass the test password from `credentials.json` only inside the subagent brief—never print it in chat, commits, or files.
+
 **API and data: the helper.**
 
 ```
@@ -64,7 +68,7 @@ python .claude/skills/verify-gate-web/scripts/verify_gate.py db "SELECT id, gate
 Save to the run's `evidence\` folder, named by feature and step:
 
 - `api ... --save <name>` and `db ... --save <name>` write `<name>.json`.
-- Browser screenshots are saved by the pane under the session's `tool-results\`. Copy the one you cite into `evidence\` with `cp`.
+- Browser screenshots are saved by the pane under the session's `tool-results\`. Copy the one you cite into `evidence\` with `cp`. In Antigravity, copy the screenshot path from `BROWSER_HOST_FACTS` into `<run>\evidence\`.
 - Proof standard: drive the real user path in the browser, not the API, when the claim is about the UI. Capture the action and the result (the success banner), then a **second view** of the stored state: a `db` row and an `api` read as another account (for example `hq`). Record before-and-after counts for any mutation. A banner alone does not prove the save.
 - Use the API directly only when the claim is about the API, or to set up a precondition. Say which you did.
 

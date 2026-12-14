@@ -28,7 +28,7 @@ Each feature file has an H1 and one paragraph, then exactly these H2s in order: 
 
 ## Features
 
-- [Sign in and roles](./login.md): sign in, wrong password, anonymous API refused, what each role sees.
+- [Sign in and roles](./login.md): sign in, wrong password, anonymous API refused, what each role sees. **Proven end to end on 14 Dec 2026.**
 - [Report a fault](./report-fault.md): open a new fault from the registry list, one open fault per gate. **Proven end to end on 14 Dec 2026.**
 - [Update and close a fault](./close-fault.md): record progress and close a fault in the `งานค้าง` tab.
 - [Gate registry page](./gate-registry.md): search and select a gate, start a report from it, edit gate data.
