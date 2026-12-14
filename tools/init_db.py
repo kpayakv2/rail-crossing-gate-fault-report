@@ -174,10 +174,12 @@ CREATE TABLE gate (
     date_warning TEXT,                   -- คำเตือนกรณีวันที่อ่านไม่ออกหรือไม่ครบ (ไม่เดาค่า)
     caretaker TEXT NOT NULL,             -- ผู้ดูแล (การรถไฟฯ / ผู้รับจ้าง (สัญญา ...) / ไม่มีข้อมูล)
     warranty TEXT NOT NULL,              -- ประกันอุปกรณ์
-    gate_status TEXT NOT NULL DEFAULT 'ปกติ', -- สถานะเครื่องกั้น (ปกติ / ชำรุด / ไม่ได้ใช้งาน)
+    gate_status TEXT NOT NULL DEFAULT 'ปกติ', -- สถานะเครื่องกั้น (ปกติ / ชำรุด / ไม่ได้ใช้งาน / ไม่มีข้อมูล / ยกเลิกแล้ว)
     lat REAL,                            -- พิกัดละติจูด
     lng REAL,                            -- พิกัดลองจิจูด
     is_active INTEGER NOT NULL DEFAULT 1,-- 1 = อยู่ในทะเบียนใช้งาน, 0 = ยกเลิก/จำหน่ายแล้ว (ไม่ลบแถว)
+    posts TEXT,                          -- เสาโทรเลข (เช่น 382/14-15)
+    pending_confirm TEXT,                -- สรุปคำถามที่รอแขวงยืนยัน
     note TEXT,                           -- หมายเหตุ
     updated_at TEXT NOT NULL
 );
@@ -206,7 +208,8 @@ CREATE TABLE fault (
     created_by TEXT NOT NULL,            -- ผู้บันทึกเปิดเหตุ
     created_at TEXT NOT NULL,
     updated_by TEXT NOT NULL,            -- ผู้แก้ไขล่าสุด
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    account_username TEXT                -- บัญชีแขวงที่บันทึก
 );
 
 -- ล็อกกติกา: เครื่องกั้นหนึ่งเครื่องเปิดเหตุขัดข้องค้างได้ทีละหนึ่งเหตุ
@@ -226,7 +229,8 @@ CREATE TABLE fault_progress (
     source_channel TEXT NOT NULL,        -- ที่มา ('web' / 'line')
     source_proposal_id INTEGER,          -- อ้างอิงข้อเสนอจาก LINE (ถ้ามี)
     recorded_by TEXT NOT NULL,           -- ผู้บันทึก
-    recorded_at TEXT NOT NULL
+    recorded_at TEXT NOT NULL,
+    account_username TEXT                -- บัญชีแขวงที่บันทึก
 );
 
 -- 5. ข้อความ LINE ดิบ
@@ -242,7 +246,10 @@ CREATE TABLE line_message (
     received_at TEXT NOT NULL,           -- วันเวลาที่รับ (timestamp จาก webhook หรือเวลานำเข้า)
     is_edited INTEGER NOT NULL DEFAULT 0,-- ถูกแก้ไขภายหลังหรือไม่
     is_unsent INTEGER NOT NULL DEFAULT 0,-- ถูกยกเลิกข้อความหรือไม่ (ถอนข้อเสนอที่ค้าง)
-    raw_webhook_json TEXT                -- JSON ดิบจาก webhook
+    raw_webhook_json TEXT,               -- JSON ดิบจาก webhook
+    khaeng_name TEXT,                    -- แขวงที่ระบุได้
+    khaeng_status TEXT NOT NULL DEFAULT 'unknown', -- 'resolved' | 'unknown' | 'conflict'
+    khaeng_note TEXT                     -- คำอธิบายกรณีไม่รู้แขวงหรือแขวงขัดกัน
 );
 
 -- 5.1 รูปภาพจาก LINE (เก็บเมตาและ path ไฟล์นอกรีโป/Google Drive)
@@ -270,7 +277,10 @@ CREATE TABLE IF NOT EXISTS line_image (
     received_at TEXT NOT NULL,
     expires_at TEXT,
     is_unsent INTEGER NOT NULL DEFAULT 0,
-    deleted_at TEXT
+    deleted_at TEXT,
+    sender_user_id TEXT,
+    khaeng_status TEXT NOT NULL DEFAULT 'unknown',
+    khaeng_note TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_line_image_msg_key ON line_image(line_message_key);
@@ -285,37 +295,43 @@ CREATE TABLE IF NOT EXISTS line_unsent_tombstone (
 -- 6. ข้อเสนอ (รอคนแขวงยืนยัน / แก้ / ปัดตก)
 CREATE TABLE proposal (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    line_message_id INTEGER NOT NULL REFERENCES line_message(id), -- ข้อความ LINE ที่มา
-    line_image_id INTEGER REFERENCES line_image(id),               -- รูปภาพ LINE ที่มา (ถ้ามี)
-    image_set_id TEXT,                                             -- ชุดหลายรูป (ถ้ามี)
-    khaeng_name TEXT,                                              -- แขวงเจ้าของรายงาน
+    line_message_id INTEGER REFERENCES line_message(id), -- ข้อความ LINE ที่มา (NULL ถ้ามาจาก 151.pdf / คำตอบ / เว็บ)
+    line_image_id INTEGER REFERENCES line_image(id),      -- รูปภาพ LINE ที่มา (ถ้ามี)
+    image_set_id TEXT,                                    -- ชุดหลายรูป (ถ้ามี)
+    khaeng_name TEXT,                                     -- แขวงเจ้าของรายงาน
+    source_kind TEXT NOT NULL DEFAULT 'line',             -- 'line' | 'report_151' | 'answer_import' | 'web_request'
+    source_label TEXT,                                    -- ชื่อแหล่งที่มา (เช่น 151.pdf, ชื่อไฟล์คำตอบ)
     proposal_kind TEXT NOT NULL,         -- ชนิดข้อเสนอ: 'open_fault' / 'fault_progress' / 'registry_change'
-    registry_change_kind TEXT,           -- กรณีปรับทะเบียน: 'status_change' / 'update_field' / 'add_gate' / 'retire_gate' / 'type_count_mismatch'
+    registry_change_kind TEXT,           -- กรณีปรับทะเบียน: 'status_change' / 'update_field' / 'add_gate' / 'retire_gate' / 'reactivate_gate' / 'type_count_mismatch'
     gate_id INTEGER REFERENCES gate(id), -- เครื่องกั้นที่จับคู่ได้ (NULL ถ้า กม. ไม่ตรงทะเบียน หรือเพิ่มเครื่องใหม่)
     fault_id INTEGER REFERENCES fault(id), -- เหตุขัดข้องเดิม (กรณีความคืบหน้า)
     raw_km TEXT,                         -- กม. ที่อ่านได้จากข้อความ
-    km_match_status TEXT,                -- 'จับคู่ได้' / 'กม. ไม่ตรงทะเบียน'
+    km_match_status TEXT,                -- 'จับคู่ได้' / 'กม. ไม่ตรงทะเบียน' / 'ยกเลิกแล้ว'
     km_diff_meters REAL,                 -- ระยะห่างจากทะเบียน (เมตร)
     proposed_payload_json TEXT NOT NULL, -- ข้อมูลที่ระบบสกัดได้
     status TEXT NOT NULL DEFAULT 'pending', -- สถานะข้อเสนอ: 'pending' / 'confirmed' / 'dismissed' / 'withdrawn'
     reviewed_by TEXT,                    -- ผู้ยืนยันหรือปัดตก
     reviewed_at TEXT,                    -- วันเวลาที่ยืนยันหรือปัดตก
-    review_note TEXT                     -- หมายเหตุการแก้ไขก่อนยืนยัน
+    review_note TEXT,                    -- หมายเหตุการแก้ไขก่อนยืนยัน
+    account_username TEXT                -- บัญชีแขวงที่ดำเนินการ
 );
 
--- 7. ประวัติทะเบียน (จดทุกครั้งที่ทะเบียนเปลี่ยนหลังคนยืนยันข้อเสนอปรับทะเบียน)
+-- 7. ประวัติทะเบียน (จดทุกครั้งที่ทะเบียนเปลี่ยนหลังคนยืนยันข้อเสนอปรับทะเบียน หรือแก้เอง)
 CREATE TABLE registry_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     gate_id INTEGER NOT NULL REFERENCES gate(id), -- เครื่องกั้นที่เปลี่ยน
     proposal_id INTEGER REFERENCES proposal(id),  -- ข้อเสนอปรับทะเบียนที่มา (ถ้ามี)
     line_message_id INTEGER REFERENCES line_message(id), -- ข้อความต้นทาง
-    change_kind TEXT NOT NULL,           -- ชนิดการปรับ: 'status_change' / 'update_field' / 'add_gate' / 'retire_gate'
+    change_kind TEXT NOT NULL,           -- ชนิดการปรับ: 'status_change' / 'update_field' / 'add_gate' / 'retire_gate' / 'reactivate_gate' / 'manual_edit' / 'initial_fix'
     field_name TEXT NOT NULL,            -- ชื่อช่องที่เปลี่ยน
     old_value TEXT,                      -- ค่าเดิม
     new_value TEXT,                      -- ค่าใหม่
     source_date TEXT,                    -- วันที่ของข้อความ/เอกสารที่มา
-    confirmed_by TEXT NOT NULL,          -- ผู้ยืนยัน
-    confirmed_at TEXT NOT NULL           -- วันเวลาที่ยืนยัน
+    source_label TEXT,                   -- ชื่อข้อความ/ไฟล์ที่มา
+    reason TEXT,                         -- เหตุผลการแก้ไข
+    confirmed_by TEXT NOT NULL,          -- ผู้ยืนยัน / ผู้บันทึก
+    confirmed_at TEXT NOT NULL,          -- วันเวลาที่ยืนยัน
+    account_username TEXT                -- บัญชีแขวงที่ดำเนินการ
 );
 
 -- 8. ยืนยันข้อมูลประจำวัน
@@ -323,11 +339,68 @@ CREATE TABLE daily_confirmation (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     khaeng TEXT NOT NULL,                -- แขวง
     confirm_date TEXT NOT NULL,          -- วันที่ยืนยันข้อมูลประจำวัน (YYYY-MM-DD)
-    method TEXT NOT NULL,                -- วิธี: 'line_import' (นำเข้ารายงานประจำวัน) / 'no_new_fault' (วันนี้ไม่มีเหตุใหม่)
+    method TEXT NOT NULL,                -- วิธี: 'line_import' / 'no_new_fault' / 'initial_confirm'
     line_message_id INTEGER REFERENCES line_message(id), -- ข้อความรายงานประจำวัน (ถ้ามี)
     confirmed_by TEXT NOT NULL,          -- ผู้ยืนยัน
     confirmed_at TEXT NOT NULL,          -- วันเวลาที่ยืนยัน
+    account_username TEXT,               -- บัญชีแขวงที่ยืนยัน
     UNIQUE (khaeng, confirm_date)
+);
+
+-- 9. บัญชีผู้ใช้ (5 แขวง + 1 ฝ่าย สส.)
+CREATE TABLE IF NOT EXISTS account (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL,                  -- 'khaeng' | 'hq' | 'admin'
+    khaeng TEXT,                         -- NULL สำหรับ hq และ admin
+    display_name TEXT NOT NULL,
+    password_hash TEXT,                  -- NULL จนกว่าผู้ดูแลระบบจะตั้งรหัสผ่าน
+    updated_at TEXT NOT NULL
+);
+
+-- 10. เซสชันผู้ใช้
+CREATE TABLE IF NOT EXISTS user_session (
+    token TEXT PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+    username TEXT NOT NULL,
+    role TEXT NOT NULL,
+    khaeng TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+
+-- 11. ตั้งค่าวันขึ้นเว็บและสถานะยืนยันเหตุค้างชุดแรกของแต่ละแขวง
+CREATE TABLE IF NOT EXISTS khaeng_setting (
+    khaeng TEXT PRIMARY KEY,
+    live_since TEXT,
+    initial_confirmed_at TEXT,
+    initial_confirmed_by TEXT,
+    initial_confirmed_account TEXT
+);
+
+-- 12. ป้าย "รอแขวงยืนยัน" รายช่องของเครื่องกั้น
+CREATE TABLE IF NOT EXISTS gate_pending_flag (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    gate_id INTEGER NOT NULL REFERENCES gate(id),
+    question_code TEXT NOT NULL,
+    field_name TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    current_note TEXT,
+    question_text TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', -- 'pending' | 'resolved'
+    resolved_by TEXT,
+    resolved_at TEXT,
+    resolved_proposal_id INTEGER REFERENCES proposal(id),
+    UNIQUE (gate_id, question_code)
+);
+
+-- 13. ผูกผู้ส่งข้อความ LINE (userId) กับแขวง
+CREATE TABLE IF NOT EXISTS line_sender_binding (
+    sender_user_id TEXT PRIMARY KEY,
+    khaeng TEXT NOT NULL,
+    bound_by TEXT NOT NULL,
+    bound_account TEXT,
+    bound_at TEXT NOT NULL
 );
 """
 
@@ -342,7 +415,246 @@ TABLE_EXPORT_ORDER = [
     "proposal",
     "registry_history",
     "daily_confirmation",
+    "khaeng_setting",
+    "gate_pending_flag",
+    "line_sender_binding",
 ]
+
+DEFAULT_ACCOUNTS = (
+    ("khonkaen", "khaeng", "ขอนแก่น", "สสญ.ขอ. (ขอนแก่น)"),
+    ("lamchi", "khaeng", "ลำชี", "สสญ.ลช. (ลำชี)"),
+    ("nakhonsawan", "khaeng", "นครสวรรค์", "สสญ.นว. (นครสวรรค์)"),
+    ("lampang", "khaeng", "ลำปาง", "สสญ.ลป. (ลำปาง)"),
+    ("kaengkhoi", "khaeng", "แก่งคอย", "สสญ.กค. (แก่งคอย)"),
+    ("hq", "hq", None, "ฝ่าย สส. (ดูอย่างเดียว)"),
+    ("superuser", "admin", None, "ผู้ดูแลระบบ (แก้ได้ทุกแขวง)"),
+)
+
+
+def ensure_default_accounts(conn: sqlite3.Connection, updated_at: str = SEED_TIMESTAMP) -> None:
+    """เพิ่มบัญชีมาตรฐาน 6 บัญชีถ้ายังไม่มี โดยไม่เขียนทับ password_hash เดิม"""
+    for username, role, khaeng, display_name in DEFAULT_ACCOUNTS:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO account (username, role, khaeng, display_name, password_hash, updated_at)
+            VALUES (?, ?, ?, ?, NULL, ?)
+            """,
+            (username, role, khaeng, display_name, updated_at),
+        )
+
+
+def _add_column_if_missing(conn: sqlite3.Connection, table: str, col: str, ddl: str) -> None:
+    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if col not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
+
+
+def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
+    """อัปเดตสคีมาฐานข้อมูลเดิม (เช่น C:\\gate-data\\khonkaen.db) แบบปลอดภัยโดยไม่ล้างข้อมูลเก่า"""
+    import datetime as dt
+
+    ts = now_str or dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).isoformat(timespec="seconds")
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS line_image (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            line_message_id INTEGER REFERENCES line_message(id),
+            webhook_event_id TEXT UNIQUE,
+            line_message_key TEXT,
+            inbox_id INTEGER,
+            image_set_id TEXT,
+            image_set_index INTEGER DEFAULT 0,
+            image_set_total INTEGER DEFAULT 0,
+            file_path TEXT,
+            mime_type TEXT,
+            byte_size INTEGER DEFAULT 0,
+            sha256 TEXT,
+            image_category TEXT NOT NULL DEFAULT 'other',
+            khaeng_name TEXT,
+            report_date TEXT,
+            ocr_engine TEXT,
+            ocr_status TEXT NOT NULL DEFAULT 'pending',
+            ocr_json TEXT,
+            triage_status TEXT NOT NULL DEFAULT 'other_pending',
+            attached_fault_id INTEGER REFERENCES fault(id),
+            received_at TEXT NOT NULL,
+            expires_at TEXT,
+            is_unsent INTEGER NOT NULL DEFAULT 0,
+            deleted_at TEXT,
+            sender_user_id TEXT,
+            khaeng_status TEXT NOT NULL DEFAULT 'unknown',
+            khaeng_note TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_line_image_msg_key ON line_image(line_message_key);
+        CREATE INDEX IF NOT EXISTS idx_line_image_set_id ON line_image(image_set_id);
+
+        CREATE TABLE IF NOT EXISTS line_unsent_tombstone (
+            line_message_key TEXT PRIMARY KEY,
+            unsent_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS account (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            role TEXT NOT NULL,
+            khaeng TEXT,
+            display_name TEXT NOT NULL,
+            password_hash TEXT,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS user_session (
+            token TEXT PRIMARY KEY,
+            account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+            username TEXT NOT NULL,
+            role TEXT NOT NULL,
+            khaeng TEXT,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS khaeng_setting (
+            khaeng TEXT PRIMARY KEY,
+            live_since TEXT,
+            initial_confirmed_at TEXT,
+            initial_confirmed_by TEXT,
+            initial_confirmed_account TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS gate_pending_flag (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            gate_id INTEGER NOT NULL REFERENCES gate(id),
+            question_code TEXT NOT NULL,
+            field_name TEXT NOT NULL,
+            topic TEXT NOT NULL,
+            current_note TEXT,
+            question_text TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            resolved_by TEXT,
+            resolved_at TEXT,
+            resolved_proposal_id INTEGER REFERENCES proposal(id),
+            UNIQUE (gate_id, question_code)
+        );
+
+        CREATE TABLE IF NOT EXISTS line_sender_binding (
+            sender_user_id TEXT PRIMARY KEY,
+            khaeng TEXT NOT NULL,
+            bound_by TEXT NOT NULL,
+            bound_account TEXT,
+            bound_at TEXT NOT NULL
+        );
+        """
+    )
+
+    _add_column_if_missing(conn, "gate", "posts", "posts TEXT")
+    _add_column_if_missing(conn, "gate", "pending_confirm", "pending_confirm TEXT")
+    _add_column_if_missing(conn, "fault", "account_username", "account_username TEXT")
+    _add_column_if_missing(conn, "fault_progress", "account_username", "account_username TEXT")
+    _add_column_if_missing(conn, "line_message", "khaeng_name", "khaeng_name TEXT")
+    _add_column_if_missing(conn, "line_message", "khaeng_status", "khaeng_status TEXT NOT NULL DEFAULT 'unknown'")
+    _add_column_if_missing(conn, "line_message", "khaeng_note", "khaeng_note TEXT")
+    _add_column_if_missing(conn, "line_image", "sender_user_id", "sender_user_id TEXT")
+    _add_column_if_missing(conn, "line_image", "khaeng_status", "khaeng_status TEXT NOT NULL DEFAULT 'unknown'")
+    _add_column_if_missing(conn, "line_image", "khaeng_note", "khaeng_note TEXT")
+    _add_column_if_missing(conn, "registry_history", "source_label", "source_label TEXT")
+    _add_column_if_missing(conn, "registry_history", "reason", "reason TEXT")
+    _add_column_if_missing(conn, "registry_history", "account_username", "account_username TEXT")
+    _add_column_if_missing(conn, "daily_confirmation", "account_username", "account_username TEXT")
+
+    prop_info = conn.execute("PRAGMA table_info(proposal)").fetchall()
+    prop_cols = [r[1] for r in prop_info]
+    line_msg_col = next((r for r in prop_info if r[1] == "line_message_id"), None)
+    if line_msg_col and line_msg_col[3] == 1:
+        conn.commit()
+        fk_prev = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+        conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            conn.execute("BEGIN")
+            conn.execute(
+                """
+                CREATE TABLE proposal_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    line_message_id INTEGER REFERENCES line_message(id),
+                    line_image_id INTEGER REFERENCES line_image(id),
+                    image_set_id TEXT,
+                    khaeng_name TEXT,
+                    source_kind TEXT NOT NULL DEFAULT 'line',
+                    source_label TEXT,
+                    proposal_kind TEXT NOT NULL,
+                    registry_change_kind TEXT,
+                    gate_id INTEGER REFERENCES gate(id),
+                    fault_id INTEGER REFERENCES fault(id),
+                    raw_km TEXT,
+                    km_match_status TEXT,
+                    km_diff_meters REAL,
+                    proposed_payload_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    reviewed_by TEXT,
+                    reviewed_at TEXT,
+                    review_note TEXT,
+                    account_username TEXT
+                )
+                """
+            )
+            new_cols = {
+                "id", "line_message_id", "line_image_id", "image_set_id", "khaeng_name",
+                "source_kind", "source_label", "proposal_kind", "registry_change_kind",
+                "gate_id", "fault_id", "raw_km", "km_match_status", "km_diff_meters",
+                "proposed_payload_json", "status", "reviewed_by", "reviewed_at",
+                "review_note", "account_username",
+            }
+            copy_cols = [c for c in prop_cols if c in new_cols]
+            cols_sql = ", ".join(copy_cols)
+            conn.execute(f"INSERT INTO proposal_new ({cols_sql}) SELECT {cols_sql} FROM proposal")
+            conn.execute("DROP TABLE proposal")
+            conn.execute("ALTER TABLE proposal_new RENAME TO proposal")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            if fk_prev:
+                conn.execute("PRAGMA foreign_keys = ON")
+        fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if fk_errors:
+            raise RuntimeError(f"พบข้อมูล foreign key ไม่ตรงหลังไมเกรต proposal: {fk_errors}")
+    else:
+        _add_column_if_missing(conn, "proposal", "line_image_id", "line_image_id INTEGER REFERENCES line_image(id)")
+        _add_column_if_missing(conn, "proposal", "image_set_id", "image_set_id TEXT")
+        _add_column_if_missing(conn, "proposal", "khaeng_name", "khaeng_name TEXT")
+        _add_column_if_missing(conn, "proposal", "source_kind", "source_kind TEXT NOT NULL DEFAULT 'line'")
+        _add_column_if_missing(conn, "proposal", "source_label", "source_label TEXT")
+        _add_column_if_missing(conn, "proposal", "account_username", "account_username TEXT")
+
+    conn.execute(
+        """
+        UPDATE line_message
+        SET khaeng_name = 'ขอนแก่น', khaeng_status = 'resolved'
+        WHERE webhook_event_id = 'seed-line-report-2569-11-09' AND khaeng_name IS NULL
+        """
+    )
+    conn.execute(
+        """
+        UPDATE proposal
+        SET khaeng_name = 'ขอนแก่น'
+        WHERE khaeng_name IS NULL
+          AND (
+              gate_id IN (SELECT id FROM gate WHERE khaeng = 'ขอนแก่น')
+              OR line_message_id IN (SELECT id FROM line_message WHERE webhook_event_id = 'seed-line-report-2569-11-09')
+          )
+        """
+    )
+    ensure_default_accounts(conn, updated_at=ts)
+    has_kk = conn.execute("SELECT 1 FROM gate WHERE khaeng = 'ขอนแก่น' LIMIT 1").fetchone()
+    if has_kk:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO khaeng_setting (khaeng, live_since, initial_confirmed_at, initial_confirmed_by)
+            VALUES ('ขอนแก่น', NULL, ?, 'ข้อมูลเดิมก่อนขึ้น 4 แขวง')
+            """,
+            (ts,),
+        )
+    conn.commit()
 
 
 def load_bn_open_dates(xlsx_path: pathlib.Path) -> dict[str, tuple[str, str | None]]:
@@ -660,8 +972,9 @@ def init_database(
             INSERT INTO line_message (
                 webhook_event_id, line_message_id, group_id,
                 sender_user_id, sender_display_name, message_kind,
-                raw_text, received_at, is_edited, is_unsent, raw_webhook_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL)
+                raw_text, received_at, is_edited, is_unsent, raw_webhook_json,
+                khaeng_name, khaeng_status, khaeng_note
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, 'ขอนแก่น', 'resolved', NULL)
             """,
             (
                 "seed-line-report-2569-11-09",
@@ -681,10 +994,11 @@ def init_database(
             conn.execute(
                 """
                 INSERT INTO proposal (
-                    line_message_id, proposal_kind, registry_change_kind,
+                    line_message_id, khaeng_name, source_kind, source_label,
+                    proposal_kind, registry_change_kind,
                     gate_id, fault_id, raw_km, km_match_status, km_diff_meters,
                     proposed_payload_json, status
-                ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, 'pending')
+                ) VALUES (?, 'ขอนแก่น', 'line', 'รายงานประจำวัน 9 พ.ย. 69 (seed)', ?, ?, ?, NULL, ?, ?, ?, ?, 'pending')
                 """,
                 (
                     msg_id,
@@ -697,6 +1011,15 @@ def init_database(
                     json.dumps(p["proposed_payload"], ensure_ascii=False),
                 ),
             )
+
+        ensure_default_accounts(conn, updated_at=SEED_TIMESTAMP)
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO khaeng_setting (khaeng, live_since, initial_confirmed_at, initial_confirmed_by)
+            VALUES ('ขอนแก่น', NULL, ?, 'ระบบเริ่มต้น')
+            """,
+            (SEED_TIMESTAMP,),
+        )
 
         conn.commit()
         if export_sql_file and sql_path is not None:

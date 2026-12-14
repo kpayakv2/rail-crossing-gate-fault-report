@@ -600,7 +600,7 @@ def start_detached(port: int, data_dir: pathlib.Path, only: str = "both") -> int
         if cur_running and cur_state:
             server_ok = (not need_server) or (
                 is_pid_alive(cur_state.get("server_pid"))
-                and probe_http_status(f"http://127.0.0.1:{port}/api/bootstrap") == 200
+                and probe_http_status(f"http://127.0.0.1:{port}/api/health") == 200
             )
             tunnel_ok = (not need_tunnel) or is_pid_alive(cur_state.get("tunnel_pid"))
             if server_ok and tunnel_ok:
@@ -643,14 +643,14 @@ def status_command(port: int, data_dir: pathlib.Path) -> int:
     sup_pid = state.get("supervisor_pid") if state else None
     srv_pid = state.get("server_pid") if state else None
     tun_pid = state.get("tunnel_pid") if state else None
-    http_code = probe_http_status(f"http://127.0.0.1:{port}/api/bootstrap")
+    http_code = probe_http_status(f"http://127.0.0.1:{port}/api/health")
 
     print(f"data_dir   : {data_dir}")
     print(f"logs_dir   : {logs_dir(data_dir)}")
     print(f"supervisor : {'ALIVE' if running else 'STOPPED'} (PID={sup_pid})")
     print(f"server     : {'ALIVE' if is_pid_alive(srv_pid) else 'STOPPED'} (PID={srv_pid})")
     print(f"tunnel     : {'ALIVE' if is_pid_alive(tun_pid) else 'STOPPED'} (PID={tun_pid})")
-    print(f"http_local : {http_code if http_code is not None else 'UNREACHABLE'} (http://127.0.0.1:{port}/api/bootstrap)")
+    print(f"http_local : {http_code if http_code is not None else 'UNREACHABLE'} (http://127.0.0.1:{port}/api/health)")
     if state and state.get("started_at"):
         print(f"started_at : {state.get('started_at')}")
     return 0 if (running and http_code == 200) else 1

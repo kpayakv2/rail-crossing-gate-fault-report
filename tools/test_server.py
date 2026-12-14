@@ -6,9 +6,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import pathlib
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -21,12 +25,42 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
+import import_khaengs as ik
 import server as srv
 
 
 def sign_line(raw_bytes: bytes, secret: str) -> str:
     digest = hmac.new(secret.encode("utf-8"), raw_bytes, hashlib.sha256).digest()
     return base64.b64encode(digest).decode("ascii")
+
+
+def _setup_test_passwords_and_login(
+    ctx: srv.AppContext,
+    base_url: str,
+    usernames: tuple[str, ...] = ("khonkaen", "lamchi", "nakhonsawan", "lampang", "kaengkhoi", "hq", "superuser"),
+    password: str = "TestPass!2026",
+) -> dict[str, str]:
+    conn = ctx.connect()
+    try:
+        for u in usernames:
+            srv.set_account_password(conn, u, password)
+        conn.commit()
+    finally:
+        conn.close()
+
+    cookies: dict[str, str] = {}
+    for u in usernames:
+        req = urllib.request.Request(
+            f"{base_url}/api/auth/login",
+            data=json.dumps({"username": u, "password": password}).encode("utf-8"),
+            headers={"Content-Type": "application/json; charset=utf-8"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            set_cookie = resp.headers.get("Set-Cookie", "")
+            cookie_val = set_cookie.split(";", 1)[0].strip()
+            cookies[u] = cookie_val
+    return cookies
 
 
 class TestServer(unittest.TestCase):
@@ -46,12 +80,14 @@ class TestServer(unittest.TestCase):
             sql_path=cls.sql_path,
             channel_secret=cls.secret,
             internal_secret=cls.internal_secret,
+            allow_reset=True,
         )
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(cls.ctx))
         cls.port = cls.httpd.server_address[1]
         cls.base_url = f"http://127.0.0.1:{cls.port}"
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
+        cls.cookies = _setup_test_passwords_and_login(cls.ctx, cls.base_url)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -60,14 +96,27 @@ class TestServer(unittest.TestCase):
         cls.thread.join(timeout=3)
         cls._tmpdir.cleanup()
 
+    def refresh_auth(self) -> None:
+        type(self).cookies = _setup_test_passwords_and_login(self.ctx, self.base_url)
+
+    def reset_and_login(self) -> None:
+        st, _ = self.request_json("POST", "/api/reset", {}, as_user="khonkaen")
+        self.assertEqual(st, 200)
+        self.refresh_auth()
+
     def request_json(
         self,
         method: str,
         path: str,
         body: dict | bytes | None = None,
         headers: dict[str, str] | None = None,
+        as_user: str | None = "khonkaen",
     ) -> tuple[int, dict]:
         req_headers = dict(headers or {})
+        if as_user and "Cookie" not in req_headers and not path.startswith("/webhook/") and not path.startswith("/api/internal/"):
+            cookie = self.cookies.get(as_user)
+            if cookie:
+                req_headers["Cookie"] = cookie
         raw: bytes | None = None
         if isinstance(body, bytes):
             raw = body
@@ -92,6 +141,9 @@ class TestServer(unittest.TestCase):
             self.assertEqual(resp.status, 200)
             html = resp.read().decode("utf-8")
             self.assertIn("ระบบติดตามสถานะเครื่องกั้นถนน", html)
+
+        st_unauth, _ = self.request_json("GET", "/api/bootstrap", as_user=None)
+        self.assertEqual(st_unauth, 401)
 
         status, boot = self.request_json("GET", "/api/bootstrap")
         self.assertEqual(status, 200)
@@ -122,6 +174,7 @@ class TestServer(unittest.TestCase):
                 "usability": "ใช้ได้บางส่วน",
                 "watchkeeper_status": "ไม่ต้องจัด",
                 "repair_status": "รอดำเนินการ",
+                "recorder_name": "กาน (ทดสอบ)",
             },
         )
         self.assertEqual(st, 201)
@@ -140,6 +193,7 @@ class TestServer(unittest.TestCase):
                 "usability": "ใช้ได้บางส่วน",
                 "watchkeeper_status": "ไม่ต้องจัด",
                 "repair_status": "รอดำเนินการ",
+                "recorder_name": "กาน (ทดสอบ)",
             },
         )
         self.assertEqual(st_dup, 409)
@@ -149,7 +203,7 @@ class TestServer(unittest.TestCase):
         st_prog, res_prog = self.request_json(
             "POST",
             f"/api/faults/{fid}/progress",
-            {"repair_status": "รออะไหล่", "note": "รอเปลี่ยนสายสัญญาณ"},
+            {"repair_status": "รออะไหล่", "note": "รอเปลี่ยนสายสัญญาณ", "recorder_name": "กาน (ทดสอบ)"},
         )
         self.assertEqual(st_prog, 200)
         self.assertEqual(res_prog["fault"]["repair_status"], "รออะไหล่")
@@ -162,6 +216,7 @@ class TestServer(unittest.TestCase):
                 "cancel_telegram": "วป.101",
                 "cancelled_at": "2026-11-19",
                 "repair_detail": "แก้ไขแล้ว",
+                "recorder_name": "กาน (ทดสอบ)",
             },
         )
         self.assertEqual(st_bad_close, 400)
@@ -174,6 +229,7 @@ class TestServer(unittest.TestCase):
                 "cancel_telegram": "วป.101",
                 "cancelled_at": "2026-11-22",
                 "repair_detail": "เปลี่ยนสายสัญญาณเรียบร้อย",
+                "recorder_name": "กาน (ทดสอบ)",
             },
         )
         self.assertEqual(st_close, 200)
@@ -262,9 +318,7 @@ class TestServer(unittest.TestCase):
         self.assertEqual(msg_101["raw_text"], "[ยกเลิกข้อความ]")
 
     def test_05_reset_endpoint_restores_seed_state(self) -> None:
-        st, res = self.request_json("POST", "/api/reset", {})
-        self.assertEqual(st, 200)
-        self.assertTrue(res["ok"])
+        self.reset_and_login()
 
         _, boot = self.request_json("GET", "/api/bootstrap")
         self.assertEqual(len(boot["faults"]), 9)
@@ -290,6 +344,7 @@ class TestServer(unittest.TestCase):
                 "usability": "ใช้ได้บางส่วน",
                 "watchkeeper_status": "ไม่ต้องจัด",
                 "repair_status": "รอดำเนินการ",
+                "recorder_name": "กาน (ทดสอบ)",
             },
         )
         self.assertEqual(st, 201)
@@ -304,6 +359,7 @@ class TestServer(unittest.TestCase):
                 "repair_status": "รออะไหล่",
                 "related_telegram": "หพ.100",
                 "note": "ส่งเรื่องจัดซื้อจัดจ้าง",
+                "recorder_name": "กาน (ทดสอบ)",
             },
         )
         self.assertEqual(st_p, 200)
@@ -317,6 +373,7 @@ class TestServer(unittest.TestCase):
                 "usability": "ใช้งานได้ปกติ",
                 "watchkeeper_status": "ไม่ต้องจัด",
                 "note": "แก้ไขหน้างานเสร็จแล้ว รอโทรเลขยกเลิกขัดข้อง",
+                "recorder_name": "กาน (ทดสอบ)",
             },
         )
         self.assertEqual(st_p2, 200)
@@ -331,34 +388,41 @@ class TestServer(unittest.TestCase):
                 "khaeng": "ขอนแก่น",
                 "confirm_date": "2026-11-09",
                 "method": "no_new_fault",
-                "confirmed_by": "STLx07 (สสญ.ขอ.)",
+                "confirmed_by": "กาน (สสญ.ขอ.)",
             },
         )
         self.assertEqual(st_c, 200)
         self.assertEqual(res_c["daily_confirmation"]["method"], "no_new_fault")
 
-        # 4. ตรวจหน้าเว็บที่เสิร์ฟผ่าน / มีการเชื่อม API ครบ พร้อมปุ่ม แก้ไขแล้ว และยอดตั้งต้นที่แก้แล้ว
+        # 4. ตรวจ /api/health (สาธารณะ) และตรวจหน้าเว็บที่เสิร์ฟผ่าน / ว่าเชื่อม API ล็อกอิน/บันทึกครบ และไม่มี /api/reset ในโหมด API จริง
+        st_h, health = self.request_json("GET", "/api/health", as_user=None)
+        self.assertEqual(st_h, 200)
+        self.assertTrue(health["ok"])
+
         with urllib.request.urlopen(f"{self.base_url}/", timeout=5) as resp:
             html = resp.read().decode("utf-8")
-        for endpoint in ("/api/bootstrap", "/api/faults", "/api/daily-confirmations", "/api/reset", "/api/line-images/"):
+        for endpoint in ("/api/auth/login", "/api/bootstrap", "/api/faults", "/api/daily-confirmations", "/api/line-images/", "/api/proposals/confirm-batch"):
             self.assertIn(endpoint, html)
+        self.assertNotIn("/api/reset", html)
         self.assertIn("mark-report", html)
         self.assertIn("attach-fault", html)
         self.assertIn("['รอดำเนินการ','กำลังดำเนินการ','รออะไหล่','แก้ไขแล้ว']", html)
-        self.assertIn("'ข.1': 14", html)
-        self.assertIn("'ก.1': 2, 'ก.2': 0", html)
 
         # คืนค่าเริ่มต้นให้สะอาด
-        self.request_json("POST", "/api/reset", {})
+        self.reset_and_login()
 
     def test_07_ingest_daily_report_and_review_proposals_individually(self) -> None:
-        self.request_json("POST", "/api/reset", {})
+        self.reset_and_login()
         line_9_nov = (ROOT / "data" / "source" / "รายงานประจำวัน-LINE-2569-11-09.txt").read_text(encoding="utf-8")
         # เพิ่มเคส กม. ไม่ตรงทะเบียน (สทบ.468/11-22) เพื่อทดสอบให้คนเลือกเครื่องกั้นเอง
         sample_text = line_9_nov.rstrip() + "\n    8) สทบ.468/11-22 คานไม่ลง โทรเลข พอ.07 ลว.9 พ.ย.69 รอดำเนินการ\n"
 
         # 1. ส่งรายงานประจำวันเข้า POST /api/line-reports -> ต้องเก็บข้อความดิบและสร้างข้อเสนอโดยไม่แก้ fault/gate เอง
-        st, res = self.request_json("POST", "/api/line-reports", {"raw_text": sample_text, "sender_display_name": "กาน (วางเอง)"})
+        st, res = self.request_json(
+            "POST",
+            "/api/line-reports",
+            {"raw_text": sample_text, "recorder_name": "กาน (วางเอง)", "sender_display_name": "กาน (วางเอง)"},
+        )
         self.assertEqual(st, 201)
         self.assertIn("line_message", res)
         self.assertEqual(res["line_message"]["message_kind"], "daily_report")
@@ -431,7 +495,7 @@ class TestServer(unittest.TestCase):
         self.assertTrue(any(c["method"] == "line_import" and c["confirm_date"] == "2026-11-09" for c in boot_after["daily_confirmations"]))
 
         # คืนค่าเริ่มต้น
-        self.request_json("POST", "/api/reset", {})
+        self.reset_and_login()
 
     def test_08_runtime_db_and_images_outside_repo_no_sql_export(self) -> None:
         # 1. ค่าเริ่มต้นของ default_data_dir() ต้องอยู่นอกโฟลเดอร์รีโป และรองรับ GATE_DATA_DIR
@@ -514,7 +578,7 @@ class TestServer(unittest.TestCase):
         self.assertEqual(demo_sql_path.read_bytes(), sql_before)
 
     def test_09_internal_line_images_auth_storage_and_khonkaen_proposals(self) -> None:
-        self.request_json("POST", "/api/reset", {})
+        self.reset_and_login()
         sample_png = base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
         )
@@ -585,8 +649,18 @@ class TestServer(unittest.TestCase):
         prop_id = res_ok["created_proposals"][0]["id"]
         self.assertEqual(res_ok["created_proposals"][0]["line_image_id"], img_id)
 
-        # 3. ดึงไฟล์รูปผ่าน /api/line-images/<id>/file ต้องได้ไฟล์ PNG ต้นฉบับ
-        with urllib.request.urlopen(f"{self.base_url}/api/line-images/{img_id}/file", timeout=5) as resp:
+        # 3. ดึงไฟล์รูปผ่าน /api/line-images/<id>/file ต้องล็อกอินก่อน (ถ้าไม่ล็อกอินได้ 401)
+        try:
+            urllib.request.urlopen(f"{self.base_url}/api/line-images/{img_id}/file", timeout=5)
+            self.fail("Expected 401 without session cookie")
+        except urllib.error.HTTPError as err:
+            self.assertEqual(err.code, 401)
+
+        img_req = urllib.request.Request(
+            f"{self.base_url}/api/line-images/{img_id}/file",
+            headers={"Cookie": self.cookies["khonkaen"]},
+        )
+        with urllib.request.urlopen(img_req, timeout=5) as resp:
             self.assertEqual(resp.status, 200)
             self.assertEqual(resp.read(), sample_png)
 
@@ -603,7 +677,7 @@ class TestServer(unittest.TestCase):
         self.assertTrue(any(c["confirm_date"] == "2026-11-10" and c["khaeng"] == "ขอนแก่น" for c in boot["daily_confirmations"]))
 
     def test_10_image_set_grouping_and_dynamic_khaeng_isolation(self) -> None:
-        self.request_json("POST", "/api/reset", {})
+        self.reset_and_login()
         sample_png = base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
         )
@@ -694,7 +768,7 @@ class TestServer(unittest.TestCase):
         self.assertFalse(any(p.get("khaeng_name") == "ลำปาง" for p in boot["proposals"]))
 
     def test_11_other_images_24h_triage_attach_fault_and_90d_retention(self) -> None:
-        self.request_json("POST", "/api/reset", {})
+        self.reset_and_login()
         sample_png = base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
         )
@@ -770,7 +844,7 @@ class TestServer(unittest.TestCase):
         st_promoted, res_promoted = self.request_json(
             "POST",
             f"/api/line-images/{mark_img_id}/mark-report",
-            {},
+            {"recorder_name": "กาน (ทดสอบ)"},
         )
         self.assertEqual(st_promoted, 200)
         self.assertEqual(res_promoted["line_image"]["triage_status"], "report_ready")
@@ -821,7 +895,7 @@ class TestServer(unittest.TestCase):
         st_cl, _ = self.request_json(
             "POST",
             "/api/faults/1/close",
-            {"cancel_telegram": "สง.99", "cancelled_at": "2026-12-01", "repair_detail": "เปลี่ยนหม้อแปลงแล้ว"},
+            {"cancel_telegram": "สง.99", "cancelled_at": "2026-12-01", "repair_detail": "เปลี่ยนหม้อแปลงแล้ว", "recorder_name": "กาน (ทดสอบ)"},
         )
         self.assertEqual(st_cl, 200)
 
@@ -847,7 +921,7 @@ class TestServer(unittest.TestCase):
             conn.close()
 
     def test_12_image_unsend_withdraws_pending_keeps_confirmed_and_blocks_late_ocr(self) -> None:
-        self.request_json("POST", "/api/reset", {})
+        self.reset_and_login()
         sample_png = base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
         )
@@ -957,6 +1031,754 @@ class TestServer(unittest.TestCase):
         self.assertTrue(res_race["ignored_unsent"])
         self.assertEqual(res_race["created_proposals"], [])
 
+    def test_13_static_files_stay_inside_allowed_paths(self) -> None:
+        """ไฟล์นิ่งเปิดได้เฉพาะที่หน้าเว็บใช้ และใช้ .. ไต่ออกไปอ่านไฟล์อื่นไม่ได้"""
+
+        def get_status(raw_path: str) -> int:
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            try:
+                conn.request("GET", raw_path)
+                resp = conn.getresponse()
+                resp.read()
+                return resp.status
+            finally:
+                conn.close()
+
+        for ok_path in ("/", "/data.js", "/prototype/index.html", "/design/assets/zones_map.jpg", "/docs/data-flow.html"):
+            self.assertEqual(get_status(ok_path), 200, ok_path)
+        for bad_path in (
+            "/docs/../README.md",
+            "/docs/%2e%2e/README.md",
+            "/docs/..%2fREADME.md",
+            "/docs/..%5cREADME.md",
+            "/design/assets/../../README.md",
+            "/design/assets/..%5c..%5cREADME.md",
+            "/prototype/../tools/server.py",
+            "/docs/plan.md",
+            "/docs/handoff-line-n8n.md",
+            "/design/claude-design/canvas.json",
+            "/design/assets/C:/Windows/win.ini",
+            "/design/assets/%00",
+        ):
+            self.assertEqual(get_status(bad_path), 404, bad_path)
+
+
+class TestMultiKhaengServer(unittest.TestCase):
+    """ชุดทดสอบมติ grill #1–14: สิทธิ์ 6 บัญชี, 5 แขวง, จับคู่รายแขวง, ไม่รู้แขวง/ผูกผู้ส่ง, live_since, นำเข้าคำตอบ, แก้ทะเบียน, และยกเลิกแล้ว"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        tmp = pathlib.Path(cls._tmpdir.name)
+        cls.db_path = tmp / "multi_test.db"
+        cls.images_dir = tmp / "images"
+        cls.secret = "multi-channel-secret-1234"
+        cls.internal_secret = "multi-internal-secret-5678"
+        # ใช้ allow_reset=False ตามค่าเริ่มต้นบนเว็บจริง
+        cls.ctx = srv.AppContext(
+            root=ROOT,
+            db_path=cls.db_path,
+            images_dir=cls.images_dir,
+            sql_path=None,
+            channel_secret=cls.secret,
+            internal_secret=cls.internal_secret,
+            allow_reset=False,
+        )
+        cls.live_since = "2026-12-03T00:00:00+07:00"
+        ik.import_into_existing_db(cls.db_path, live_since=cls.live_since)
+
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(cls.ctx))
+        cls.port = cls.httpd.server_address[1]
+        cls.base_url = f"http://127.0.0.1:{cls.port}"
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.cookies = _setup_test_passwords_and_login(cls.ctx, cls.base_url)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.thread.join(timeout=3)
+        cls._tmpdir.cleanup()
+
+    def request_json(
+        self,
+        method: str,
+        path: str,
+        body: dict | bytes | None = None,
+        headers: dict[str, str] | None = None,
+        as_user: str | None = "khonkaen",
+    ) -> tuple[int, dict]:
+        req_headers = dict(headers or {})
+        if as_user and "Cookie" not in req_headers and not path.startswith("/webhook/") and not path.startswith("/api/internal/"):
+            cookie = self.cookies.get(as_user)
+            if cookie:
+                req_headers["Cookie"] = cookie
+        raw: bytes | None = None
+        if isinstance(body, bytes):
+            raw = body
+        elif body is not None:
+            raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            req_headers.setdefault("Content-Type", "application/json; charset=utf-8")
+        req = urllib.request.Request(f"{self.base_url}{path}", data=raw, headers=req_headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            return err.code, json.loads(err.read().decode("utf-8"))
+
+    def test_00_bootstrap_lists_match_what_page_iterates(self) -> None:
+        """หน้าเว็บวนอ่านทุกช่องนี้แบบรายการ ถ้าส่งผิดแบบ หน้าจะสลับไปโหมดสาธิตทั้งที่ล็อกอินแล้ว"""
+        st, boot = self.request_json("GET", "/api/bootstrap", as_user="lampang")
+        self.assertEqual(st, 200)
+        for key, value in boot.items():
+            if key not in ("account", "server_today"):
+                self.assertIsInstance(value, list, key)
+        names = {s["khaeng_name"] for s in boot["khaeng_settings"]}
+        self.assertEqual(names, {"ขอนแก่น", "ลำชี", "นครสวรรค์", "ลำปาง", "แก่งคอย"})
+
+    def test_00_frontend_loads_from_db_without_demo_fallback(self) -> None:
+        # 1. ตรวจ HTTP headers สำหรับหน้าเว็บ (ต้องไม่ cache เพื่อไม่ให้ค้างไฟล์เก่า)
+        with urllib.request.urlopen(f"{self.base_url}/", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Cache-Control"), "no-cache")
+            html = resp.read().decode("utf-8")
+
+        m_script = re.findall(r"<script>([\s\S]*?)</script>", html)
+        self.assertTrue(m_script, "Expected inline script in prototype/index.html")
+        app_js = m_script[-1]
+
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js is required to verify frontend bootstrap logic")
+
+        _, me_hq = self.request_json("GET", "/api/auth/me", as_user="hq")
+        _, boot_hq = self.request_json("GET", "/api/bootstrap", as_user="hq")
+        _, me_lp = self.request_json("GET", "/api/auth/me", as_user="lampang")
+        _, boot_lp = self.request_json("GET", "/api/bootstrap", as_user="lampang")
+
+        harness = r"""
+const fs = require('fs');
+const payload = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+
+function runScenario(sc) {
+  const staticIds = new Set(['app','mainNav','headerControls','brandSub','demoNotice','srStatus','srAlert','zoomDialog','btnCloseZoomModal','zoomTitle','zoomImg']);
+  const elements = {};
+  let navButtons = [];
+  function makeEl(id) {
+    if (id && elements[id]) return elements[id];
+    const el = {
+      id: id || '',
+      _innerHTML: '',
+      textContent: '',
+      value: '',
+      checked: false,
+      disabled: false,
+      tabIndex: 0,
+      style: {},
+      dataset: {},
+      classList: { contains: () => false },
+      addEventListener: () => {},
+      setAttribute: () => {},
+      removeAttribute: () => {},
+      closest: () => null,
+      matches: () => false,
+      focus: () => {},
+      showModal: () => {},
+      close: () => {},
+      querySelector: () => makeEl(''),
+      querySelectorAll: () => [],
+      get innerHTML() { return this._innerHTML; },
+      set innerHTML(v) {
+        this._innerHTML = String(v);
+        if (this.id === 'mainNav') {
+          navButtons = [];
+          const re = /data-page="([^"]+)"/g;
+          let m;
+          while ((m = re.exec(this._innerHTML)) !== null) {
+            navButtons.push(Object.assign(makeEl(''), { dataset: { page: m[1] } }));
+          }
+        }
+      }
+    };
+    if (id) elements[id] = el;
+    return el;
+  }
+  staticIds.forEach(makeEl);
+  const skipEl = makeEl('_skip');
+  const bodyEl = makeEl('body');
+
+  global.window = {
+    location: { protocol: 'http:' },
+    APP_DATA: undefined,
+    addEventListener: () => {},
+    scrollTo: () => {},
+    print: () => {}
+  };
+  global.localStorage = { getItem: () => null, setItem: () => {} };
+  global.confirm = () => true;
+  global.document = {
+    title: '',
+    body: bodyEl,
+    activeElement: null,
+    getElementById(id) {
+      if (staticIds.has(id)) return elements[id];
+      const appHtml = elements.app._innerHTML || '';
+      if (appHtml.includes(`id="${id}"`)) return makeEl(id);
+      return null;
+    },
+    querySelector(sel) {
+      if (sel === '.skip') return skipEl;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === '#mainNav .nav-btn') return navButtons;
+      return [];
+    }
+  };
+  global.fetch = async (url) => {
+    const res = sc.routes[url];
+    if (!res) throw new Error('Unexpected URL: ' + url);
+    return {
+      ok: res.status >= 200 && res.status < 300,
+      status: res.status,
+      json: async () => res.body
+    };
+  };
+
+  eval(payload.appJs);
+
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      const out = {
+        title: global.document.title,
+        demoNotice: elements.demoNotice._innerHTML,
+        brandSub: elements.brandSub.textContent,
+        mainHtml: elements.app._innerHTML,
+        navHtml: elements.mainNav._innerHTML,
+        khaengHtml: '',
+        gateHtml: '',
+        archHtml: ''
+      };
+      const kBtn = navButtons.find(b => b.dataset.page === 'khaeng');
+      if (kBtn && kBtn.onclick) { kBtn.onclick(); out.khaengHtml = elements.app._innerHTML; }
+      const gBtn = navButtons.find(b => b.dataset.page === 'gate');
+      if (gBtn && gBtn.onclick) { gBtn.onclick(); out.gateHtml = elements.app._innerHTML; }
+      const aBtn = navButtons.find(b => b.dataset.page === 'arch');
+      if (aBtn && aBtn.onclick) { aBtn.onclick(); out.archHtml = elements.app._innerHTML; }
+      resolve(out);
+    }, 30);
+  });
+}
+
+(async () => {
+  const results = {};
+  for (const [name, sc] of Object.entries(payload.scenarios)) {
+    results[name] = await runScenario(sc);
+  }
+  console.log(JSON.stringify(results));
+})().catch(err => { console.error(err); process.exit(1); });
+"""
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = pathlib.Path(td)
+            data_file = td_path / "payload.json"
+            runner_file = td_path / "runner.js"
+            data_file.write_text(
+                json.dumps(
+                    {
+                        "appJs": app_js,
+                        "scenarios": {
+                            "hq": {
+                                "routes": {
+                                    "/api/auth/me": {"status": 200, "body": me_hq},
+                                    "/api/bootstrap": {"status": 200, "body": boot_hq},
+                                }
+                            },
+                            "lampang": {
+                                "routes": {
+                                    "/api/auth/me": {"status": 200, "body": me_lp},
+                                    "/api/bootstrap": {"status": 200, "body": boot_lp},
+                                }
+                            },
+                            "db_error": {
+                                "routes": {
+                                    "/api/auth/me": {"status": 200, "body": me_hq},
+                                    "/api/bootstrap": {"status": 500, "body": {"error": "SQLite database error"}},
+                                }
+                            },
+                        },
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            runner_file.write_text(harness, encoding="utf-8")
+            proc = subprocess.run(
+                [node_bin, str(runner_file), str(data_file)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=15,
+            )
+            self.assertEqual(proc.returncode, 0, f"Node harness failed: {proc.stderr}")
+            res = json.loads(proc.stdout)
+
+        hq_res = res["hq"]
+        self.assertNotIn("โหมดสาธิต", hq_res["demoNotice"])
+        self.assertIn("เชื่อมฐานข้อมูลจริง", hq_res["brandSub"])
+        self.assertIn("1,247 เครื่อง", hq_res["mainHtml"])
+        for k_name in ("ขอนแก่น", "ลำชี", "นครสวรรค์", "ลำปาง", "แก่งคอย"):
+            self.assertIn(k_name, hq_res["mainHtml"])
+        self.assertIn("มีข้อเสนอจาก 151.pdf 4 แห่งรอยืนยัน", hq_res["mainHtml"])
+        self.assertIn("180", hq_res["mainHtml"])
+        self.assertIn("124", hq_res["mainHtml"])
+        self.assertIn("96", hq_res["mainHtml"])
+        self.assertIn("110", hq_res["mainHtml"])
+        self.assertIn("57", hq_res["mainHtml"])
+        self.assertTrue(hq_res["gateHtml"])
+        self.assertTrue(hq_res["archHtml"])
+
+        lp_res = res["lampang"]
+        self.assertNotIn("โหมดสาธิต", lp_res["demoNotice"])
+        self.assertIn("แขวงลำปาง ยังไม่ได้ยืนยันรายการเหตุค้างชุดแรก", lp_res["khaengHtml"])
+        self.assertIn("ลำปาง (110 เครื่อง · มีทะเบียน)", lp_res["khaengHtml"])
+
+        err_res = res["db_error"]
+        self.assertNotIn("โหมดสาธิต", err_res["demoNotice"])
+        self.assertIn('id="dbErrorCard"', err_res["mainHtml"])
+        self.assertIn('id="btnRetryApi"', err_res["mainHtml"])
+        self.assertIn("SQLite database error", err_res["mainHtml"])
+
+    def test_01_auth_cross_khaeng_rbac_and_line_redaction(self) -> None:
+        # 1. ไม่ล็อกอินเข้าอ่าน API ภายในเว็บไม่ได้เลย (ยกเว้น /api/health และ /api/auth/me)
+        for path in ("/api/bootstrap", "/api/gates", "/api/proposals", "/api/faults"):
+            st, _ = self.request_json("GET", path, as_user=None)
+            self.assertEqual(st, 401, path)
+        st_f, _ = self.request_json("POST", "/api/faults", {"gate_id": 1}, as_user=None)
+        self.assertEqual(st_f, 401)
+        st_h, h_res = self.request_json("GET", "/api/health", as_user=None)
+        self.assertEqual(st_h, 200)
+        self.assertTrue(h_res["ok"])
+        st_me, me_res = self.request_json("GET", "/api/auth/me", as_user=None)
+        self.assertEqual(st_me, 200)
+        self.assertFalse(me_res["authenticated"])
+
+        # 2. allow_reset=False ต้องปฏิเสธ POST /api/reset ด้วย 403
+        st_rst, _ = self.request_json("POST", "/api/reset", {}, as_user="khonkaen")
+        self.assertEqual(st_rst, 403)
+
+        # 3. ดึง bootstrap ดูยอดทะเบียน 5 แขวง (567 active + 15 retired) และตรวจการซ่อนข้อมูล LINE
+        st_b, boot = self.request_json("GET", "/api/bootstrap", as_user="hq")
+        self.assertEqual(st_b, 200)
+        self.assertEqual(len(boot["gates"]), 567)
+        self.assertEqual(len(boot["retired_gates"]), 15)
+        for m in boot["line_messages"]:
+            self.assertNotIn("group_id", m)
+            self.assertNotIn("sender_user_id", m)
+            self.assertNotIn("raw_webhook_json", m)
+            self.assertIn("has_sender_id", m)
+
+        # 4. ทดสอบทุกบัญชี: hq ห้ามบันทึกทุกแขวง, บัญชีแขวงห้ามบันทึกข้ามแขวง, และห้ามลืม recorder_name
+        sample_gate_by_khaeng = {}
+        for k in ("ขอนแก่น", "ลำชี", "นครสวรรค์", "ลำปาง", "แก่งคอย"):
+            sample_gate_by_khaeng[k] = next(g for g in boot["gates"] if g["khaeng"] == k and g["gate_status"] == "ปกติ")
+
+        # ขอนแก่นลืม recorder_name -> 400
+        st_norec, _ = self.request_json(
+            "POST",
+            f"/api/gates/{sample_gate_by_khaeng['ขอนแก่น']['id']}/edit",
+            {"changes": {"note": "ทดสอบ"}, "reason": "ทดสอบ"},
+            as_user="khonkaen",
+        )
+        self.assertEqual(st_norec, 400)
+
+        # hq พยายามแก้ทะเบียน/ยืนยันรายวัน/เปิดเหตุ -> 403 ทุกอัน
+        st_hq_edit, _ = self.request_json(
+            "POST",
+            f"/api/gates/{sample_gate_by_khaeng['ขอนแก่น']['id']}/edit",
+            {"changes": {"note": "hq"}, "reason": "x", "recorder_name": "ผอ."},
+            as_user="hq",
+        )
+        self.assertEqual(st_hq_edit, 403)
+        st_hq_init, _ = self.request_json("POST", "/api/initial-confirmations", {"recorder_name": "ผอ."}, as_user="hq")
+        self.assertEqual(st_hq_init, 403)
+
+        # ทุกบัญชีแขวงลองบันทึกข้ามไปยังแขวงอื่นต้องได้ 403
+        user_khaeng_map = {
+            "khonkaen": "ขอนแก่น",
+            "lamchi": "ลำชี",
+            "nakhonsawan": "นครสวรรค์",
+            "lampang": "ลำปาง",
+            "kaengkhoi": "แก่งคอย",
+        }
+        for uname, own_k in user_khaeng_map.items():
+            other_k = next(k for k in user_khaeng_map.values() if k != own_k)
+            other_gate = sample_gate_by_khaeng[other_k]
+            st_cross_edit, _ = self.request_json(
+                "POST",
+                f"/api/gates/{other_gate['id']}/edit",
+                {"changes": {"note": "ข้ามแขวง"}, "reason": "x", "recorder_name": "ผู้ทดสอบ"},
+                as_user=uname,
+            )
+            self.assertEqual(st_cross_edit, 403, (uname, other_k))
+            st_cross_fault, _ = self.request_json(
+                "POST",
+                "/api/faults",
+                {
+                    "gate_id": other_gate["id"],
+                    "report_telegram": "ทส.01",
+                    "reported_at": "2026-12-06",
+                    "symptom": "คานลงช้า",
+                    "cause": "ระบบไฟฟ้า",
+                    "usability": "ใช้ได้บางส่วน",
+                    "watchkeeper_status": "ไม่ต้องจัด",
+                    "repair_status": "รอดำเนินการ",
+                    "recorder_name": "ผู้ทดสอบ",
+                },
+                as_user=uname,
+            )
+            self.assertEqual(st_cross_fault, 403, (uname, other_k))
+
+    def test_02_multi_khaeng_km_scoping_unknown_sender_binding_and_live_since(self) -> None:
+        import datetime as dt
+
+        conn = self.ctx.connect()
+        try:
+            # หา กม. ที่ซ้อนระยะ <= 50 ม. ระหว่างขอนแก่นกับแขวงอื่น (9 เครื่องขอนแก่นตามมติ ง)
+            overlap = conn.execute(
+                """
+                SELECT a.id AS kk_id, a.km AS kk_km, b.id AS other_id, b.km AS other_km, b.khaeng AS other_khaeng
+                FROM gate a
+                JOIN gate b ON b.khaeng <> 'ขอนแก่น' AND b.is_active = 1
+                WHERE a.khaeng = 'ขอนแก่น' AND a.is_active = 1
+                  AND ABS(a.km_meters - b.km_meters) <= 50.0
+                ORDER BY ABS(a.km_meters - b.km_meters)
+                LIMIT 1
+                """
+            ).fetchone()
+        finally:
+            conn.close()
+        self.assertIsNotNone(overlap, "Expected overlapping KM within 50m between Khon Kaen and another khaeng")
+
+        # 1. ส่งรายงานที่ระบุแขวงอื่น + กม. ที่ซ้อนกันกับขอนแก่น -> ต้องจับคู่เข้าเฉพาะแขวงนั้น ห้ามโดนขอนแก่น
+        target_k = overlap["other_khaeng"]
+        target_user = {"ลำชี": "lamchi", "นครสวรรค์": "nakhonsawan", "ลำปาง": "lampang", "แก่งคอย": "kaengkhoi"}[target_k]
+        res_scoped_st, res_scoped = self.request_json(
+            "POST",
+            "/api/line-reports",
+            {
+                "raw_text": (
+                    f"รายงานประจำวันที่ 6 ธ.ค. 69 แขวง{target_k}\n"
+                    f"1) กม.{overlap['other_km']} คานลงช้า โทรเลข สค.01 ลว.6 ธ.ค.69 รอดำเนินการ\n"
+                ),
+                "recorder_name": "ทดสอบแยกแขวง",
+            },
+            as_user=target_user,
+        )
+        self.assertEqual(res_scoped_st, 201)
+        self.assertEqual(len(res_scoped["created_proposals"]), 1)
+        p_scoped = res_scoped["created_proposals"][0]
+        self.assertEqual(p_scoped["khaeng_name"], target_k)
+        self.assertEqual(p_scoped["gate_id"], overlap["other_id"])
+        self.assertNotEqual(p_scoped["gate_id"], overlap["kk_id"])
+
+        # 2. ข้อความจาก LINE webhook ที่ไม่ระบุแขวงและผู้ส่งยังไม่ผูก -> เก็บเป็น 'ไม่รู้แขวง' และไม่สร้างข้อเสนอ
+        ts_after = int(dt.datetime(2026, 12, 6, 9, 0, tzinfo=dt.timezone(dt.timedelta(hours=7))).timestamp() * 1000)
+        ts_before = int(dt.datetime(2026, 12, 1, 9, 0, tzinfo=dt.timezone(dt.timedelta(hours=7))).timestamp() * 1000)
+
+        def send_webhook(payload_dict: dict) -> tuple[int, dict]:
+            raw = json.dumps(payload_dict, ensure_ascii=False).encode("utf-8")
+            return self.request_json("POST", "/webhook/line", body=raw, headers={"X-Line-Signature": sign_line(raw, self.secret)}, as_user=None)
+
+        st_unk, res_unk = send_webhook({
+            "events": [{
+                "type": "message",
+                "webhookEventId": "ev-mk-unk-1",
+                "timestamp": ts_after,
+                "source": {"type": "group", "groupId": "Cmulti1", "userId": "U-sender-lc"},
+                "message": {"id": "m-mk-unk-1", "type": "text", "text": "กม.240+100.00 คานลงช้า โทรเลข ลช.88"},
+            }]
+        })
+        self.assertEqual(st_unk, 200)
+        self.assertEqual(res_unk["stored"], 1)
+
+        _, boot1 = self.request_json("GET", "/api/bootstrap", as_user="lamchi")
+        unk_msg = next(m for m in boot1["line_messages"] if m["line_message_id"] == "m-mk-unk-1")
+        self.assertEqual(unk_msg["khaeng_status"], "unknown")
+        self.assertTrue(unk_msg["has_sender_id"])
+        self.assertNotIn("sender_user_id", unk_msg)
+        self.assertEqual([p for p in boot1["proposals"] if p["line_message_id"] == unk_msg["id"]], [])
+
+        # 3. แขวงลำชีกดรับเข้าแขวง + bind_sender=True -> สร้างข้อเสนอ + ผูกผู้ส่งไว้ใช้ครั้งถัดไป
+        st_asg, res_asg = self.request_json(
+            "POST",
+            f"/api/line-messages/{unk_msg['id']}/assign-khaeng",
+            {"recorder_name": "เจ้าหน้าที่ลำชี", "bind_sender": True},
+            as_user="lamchi",
+        )
+        self.assertEqual(st_asg, 200)
+        self.assertEqual(res_asg["line_message"]["sender_bound_khaeng"], "ลำชี")
+        self.assertEqual(len(res_asg["created_proposals"]), 1)
+        self.assertEqual(res_asg["created_proposals"][0]["khaeng_name"], "ลำชี")
+
+        # 4. ข้อความถัดไปจากผู้ส่งเดิมที่ไม่บอกแขวง -> ต้องจำจาก sender binding ว่าเป็น ลำชี
+        st_bnd, res_bnd = send_webhook({
+            "events": [{
+                "type": "message",
+                "webhookEventId": "ev-mk-bnd-2",
+                "timestamp": ts_after + 60000,
+                "source": {"type": "group", "groupId": "Cmulti1", "userId": "U-sender-lc"},
+                "message": {"id": "m-mk-bnd-2", "type": "text", "text": "กม.245+200.00 คานไม่ลง โทรเลข ลช.89"},
+            }]
+        })
+        self.assertEqual(st_bnd, 200)
+        self.assertEqual(res_bnd["stored"], 1)
+        _, boot_bnd = self.request_json("GET", "/api/bootstrap", as_user="lamchi")
+        bnd_msg = next(m for m in boot_bnd["line_messages"] if m["line_message_id"] == "m-mk-bnd-2")
+        self.assertEqual(bnd_msg["khaeng_name"], "ลำชี")
+        self.assertEqual(len([p for p in boot_bnd["proposals"] if p["line_message_id"] == bnd_msg["id"]]), 1)
+
+        # 5. ข้อความจากผู้ส่งที่ผูกกับ ลำชี แต่ในข้อความระบุแขวง ลำปาง (ขัดแย้ง) -> ไม่รู้แขวง และไม่สร้างข้อเสนอ
+        st_conf, res_conf = send_webhook({
+            "events": [{
+                "type": "message",
+                "webhookEventId": "ev-mk-conf-3",
+                "timestamp": ts_after + 120000,
+                "source": {"type": "group", "groupId": "Cmulti1", "userId": "U-sender-lc"},
+                "message": {"id": "m-mk-conf-3", "type": "text", "text": "แขวงลำปาง กม.621+204.80 คานลงช้า โทรเลข ลป.77"},
+            }]
+        })
+        self.assertEqual(st_conf, 200)
+        self.assertEqual(res_conf["stored"], 1)
+        _, boot2 = self.request_json("GET", "/api/bootstrap", as_user="hq")
+        conf_msg = next(m for m in boot2["line_messages"] if m["line_message_id"] == "m-mk-conf-3")
+        self.assertEqual(conf_msg["khaeng_status"], "conflict")
+        self.assertEqual([p for p in boot2["proposals"] if p["line_message_id"] == conf_msg["id"]], [])
+
+        # 6. ข้อความวันที่ก่อน live_since (2026-12-01 < 2026-12-03) ของแขวงใหม่ -> ห้ามสร้างข้อเสนอ
+        st_old, res_old = send_webhook({
+            "events": [{
+                "type": "message",
+                "webhookEventId": "ev-mk-old-4",
+                "timestamp": ts_before,
+                "source": {"type": "group", "groupId": "Cmulti1", "userId": "U-other"},
+                "message": {"id": "m-mk-old-4", "type": "text", "text": "แขวงแก่งคอย กม.125+100.00 คานลงช้า โทรเลข กค.11"},
+            }]
+        })
+        self.assertEqual(st_old, 200)
+        self.assertEqual(res_old["stored"], 1)
+        _, boot3 = self.request_json("GET", "/api/bootstrap", as_user="kaengkhoi")
+        old_msg = next(m for m in boot3["line_messages"] if m["line_message_id"] == "m-mk-old-4")
+        self.assertEqual([p for p in boot3["proposals"] if p["line_message_id"] == old_msg["id"]], [])
+
+    def test_03_initial_confirm_answer_import_batch_edit_and_retire(self) -> None:
+        # 1. ยืนยันรายวันของแขวงใหม่ก่อนยืนยันเหตุค้างชุดแรก -> 400
+        st_pre, _ = self.request_json(
+            "POST",
+            "/api/daily-confirmations",
+            {"confirm_date": "2026-12-06", "method": "no_new_fault", "recorder_name": "นส.ลำชี"},
+            as_user="lamchi",
+        )
+        self.assertEqual(st_pre, 400)
+
+        st_init, _ = self.request_json(
+            "POST",
+            "/api/initial-confirmations",
+            {"recorder_name": "นส.ลำชี"},
+            as_user="lamchi",
+        )
+        self.assertEqual(st_init, 200)
+
+        st_daily, _ = self.request_json(
+            "POST",
+            "/api/daily-confirmations",
+            {"confirm_date": "2026-12-06", "method": "no_new_fault", "recorder_name": "นส.ลำชี"},
+            as_user="lamchi",
+        )
+        self.assertEqual(st_daily, 200)
+
+        # 2. นำเข้าคำตอบของแขวงลำปางที่มี 2 ช่องบนเครื่องเดียวกัน + ข้อภาพรวม Q1 -> Q1 ข้าม, สร้าง 2 ข้อเสนอ
+        _, boot = self.request_json("GET", "/api/bootstrap", as_user="lampang")
+        editable_fields = ("ton", "between_stations", "gate_type", "open_date", "brand", "system_type", "caretaker", "warranty", "posts", "note")
+        gate_with_flags = next(
+            g for g in boot["gates"]
+            if g["khaeng"] == "ลำปาง"
+            and len([f for f in (g.get("pending_flags") or []) if f["field_name"] in editable_fields]) >= 2
+        )
+        editable_flags = [f for f in gate_with_flags["pending_flags"] if f["field_name"] in editable_fields]
+        flag_a, flag_b = editable_flags[0], editable_flags[1]
+        val_for = lambda fname, tag: ("ข.1" if fname == "gate_type" else ("10 พ.ย. 2560" if fname == "open_date" else f"ค่าที่ยืนยันแล้ว-{tag}"))
+
+        st_imp, res_imp = self.request_json(
+            "POST",
+            "/api/registry-answers/import",
+            {
+                "recorder_name": "นส.ลำปาง",
+                "source_label": "คำตอบลำปาง ชุดที่ 1",
+                "items": [
+                    {"question_code": "Q1", "topic": "จำนวนรวม", "answer": "ถูกต้อง"},
+                    {
+                        "question_code": flag_a["question_code"],
+                        "gate_id": gate_with_flags["id"],
+                        "km": gate_with_flags["km"],
+                        "field_name": flag_a["field_name"],
+                        "new_value": val_for(flag_a["field_name"], "A"),
+                        "reason": "ยืนยันจากคำตอบ",
+                    },
+                    {
+                        "question_code": flag_b["question_code"],
+                        "gate_id": gate_with_flags["id"],
+                        "km": gate_with_flags["km"],
+                        "field_name": flag_b["field_name"],
+                        "new_value": val_for(flag_b["field_name"], "B"),
+                        "reason": "ยืนยันจากคำตอบ",
+                    },
+                ],
+            },
+            as_user="lampang",
+        )
+        self.assertEqual(st_imp, 201)
+        self.assertEqual(res_imp["skipped_general"], 1)
+        self.assertEqual(len(res_imp["created_proposals"]), 2)
+        p_flag_a = res_imp["created_proposals"][0]
+
+        # ยืนยันเฉพาะข้อแรกผ่าน confirm-batch -> ป้าย flag_a หาย, ป้าย flag_b บนเครื่องเดิมต้องยังอยู่!
+        st_bat, res_bat = self.request_json(
+            "POST",
+            "/api/proposals/confirm-batch",
+            {"proposal_ids": [p_flag_a["id"]], "recorder_name": "นส.ลำปาง"},
+            as_user="lampang",
+        )
+        self.assertEqual(st_bat, 200)
+        self.assertEqual(res_bat["confirmed_count"], 1)
+
+        _, g_after = self.request_json("GET", f"/api/gates/{gate_with_flags['id']}", as_user="lampang")
+        rem_codes = {f["question_code"] for f in g_after["pending_flags"]}
+        self.assertNotIn(flag_a["question_code"], rem_codes)
+        self.assertIn(flag_b["question_code"], rem_codes)
+        self.assertTrue(any(h["field_name"] == flag_a["field_name"] and h["source_label"] == "คำตอบลำปาง ชุดที่ 1" for h in g_after["registry_history"]))
+
+        # 3. แก้ทะเบียนด้วยมือ: แก้ brand ได้ + ลง history, แก้ km/is_active ต้อง 403
+        st_ed_ok, _ = self.request_json(
+            "POST",
+            f"/api/gates/{gate_with_flags['id']}/edit",
+            {"changes": {"brand": "ทดสอบยี่ห้อใหม่"}, "reason": "ตรวจหน้างาน", "recorder_name": "นส.ลำปาง"},
+            as_user="lampang",
+        )
+        self.assertEqual(st_ed_ok, 200)
+        st_ed_km, _ = self.request_json(
+            "POST",
+            f"/api/gates/{gate_with_flags['id']}/edit",
+            {"changes": {"km": "999+000.00"}, "reason": "ลองแก้ กม.", "recorder_name": "นส.ลำปาง"},
+            as_user="lampang",
+        )
+        self.assertEqual(st_ed_km, 403)
+        st_ed_act, _ = self.request_json(
+            "POST",
+            f"/api/gates/{gate_with_flags['id']}/edit",
+            {"changes": {"is_active": 0}, "reason": "ลองลบ", "recorder_name": "นส.ลำปาง"},
+            as_user="lampang",
+        )
+        self.assertEqual(st_ed_act, 403)
+
+        # 4. เครื่องกั้นยกเลิกแล้ว: เปิดเหตุขัดข้องตรงๆ ต้องไม่ได้ (400), แต่เสนอเปิดกลับแล้วยืนยัน -> กลับมา active
+        retired_lc = next(g for g in boot["retired_gates"] if g["khaeng"] == "ลำชี")
+        st_ret_flt, _ = self.request_json(
+            "POST",
+            "/api/faults",
+            {
+                "gate_id": retired_lc["id"],
+                "report_telegram": "ลช.90",
+                "reported_at": "2026-12-06",
+                "symptom": "คานลงช้า",
+                "cause": "ระบบไฟฟ้า",
+                "usability": "ใช้ไม่ได้",
+                "watchkeeper_status": "ยังไม่จัด",
+                "repair_status": "รอดำเนินการ",
+                "recorder_name": "นส.ลำชี",
+            },
+            as_user="lamchi",
+        )
+        self.assertEqual(st_ret_flt, 400)
+
+        st_pr, res_pr = self.request_json(
+            "POST",
+            f"/api/gates/{retired_lc['id']}/propose-reactivate",
+            {"reason": "ยังใช้งานจริง", "gate_status": "ปกติ", "recorder_name": "นส.ลำชี"},
+            as_user="lamchi",
+        )
+        self.assertEqual(st_pr, 201)
+        react_prop_id = res_pr["proposals"][0]["id"]
+
+        st_rc, _ = self.request_json(
+            "POST",
+            "/api/proposals/confirm-batch",
+            {"proposal_ids": [react_prop_id], "recorder_name": "นส.ลำชี"},
+            as_user="lamchi",
+        )
+        self.assertEqual(st_rc, 200)
+        _, g_react = self.request_json("GET", f"/api/gates/{retired_lc['id']}", as_user="lamchi")
+        self.assertEqual(g_react["gate"]["is_active"], 1)
+        self.assertEqual(g_react["gate"]["gate_status"], "ปกติ")
+
+    def test_04_admin_account_writes_any_khaeng_and_must_pick_khaeng(self) -> None:
+        """บัญชี superuser (สิทธิ์ admin) แก้ได้ทุกแขวง แต่ต้องมีชื่อผู้บันทึก และต้องบอกว่าทำแทนแขวงไหนเมื่อคำสั่งไม่ได้ชี้เครื่องกั้น"""
+        st_me, me = self.request_json("GET", "/api/auth/me", as_user="superuser")
+        self.assertEqual(st_me, 200)
+        self.assertEqual(me["account"]["role"], "admin")
+        self.assertIsNone(me["account"]["khaeng"])
+
+        _, boot = self.request_json("GET", "/api/bootstrap", as_user="superuser")
+        gate_by_khaeng = {}
+        for g in boot["gates"]:
+            gate_by_khaeng.setdefault(g["khaeng"], g)
+
+        # แก้ทะเบียนได้ทุกแขวง ประวัติจดว่าเป็นบัญชี superuser แยกจาก "admin" ที่หมายถึงคำสั่งบนเครื่อง
+        for k in ("ลำปาง", "ลำชี"):
+            st, _ = self.request_json(
+                "POST",
+                f"/api/gates/{gate_by_khaeng[k]['id']}/edit",
+                {"changes": {"note": f"admin แก้ {k}"}, "reason": "ทดสอบ admin", "recorder_name": "กาน"},
+                as_user="superuser",
+            )
+            self.assertEqual(st, 200, k)
+        _, boot2 = self.request_json("GET", "/api/bootstrap", as_user="superuser")
+        admin_rows = [h for h in boot2["registry_history"] if h["account_username"] == "superuser"]
+        self.assertEqual({h["gate_id"] for h in admin_rows}, {gate_by_khaeng["ลำปาง"]["id"], gate_by_khaeng["ลำชี"]["id"]})
+
+        # ไม่มีชื่อผู้บันทึก -> 400
+        st_norec, _ = self.request_json(
+            "POST",
+            f"/api/gates/{gate_by_khaeng['ลำปาง']['id']}/edit",
+            {"changes": {"note": "x"}, "reason": "x"},
+            as_user="superuser",
+        )
+        self.assertEqual(st_norec, 400)
+
+        # คำสั่งที่ไม่ชี้เครื่องกั้น: ไม่บอกแขวง หรือบอกแขวงที่ไม่มีบัญชีแขวง -> 400
+        st_nok, res_nok = self.request_json("POST", "/api/initial-confirmations", {"recorder_name": "กาน"}, as_user="superuser")
+        self.assertEqual(st_nok, 400)
+        self.assertIn("แขวง", res_nok["error"])
+        st_bad, _ = self.request_json(
+            "POST", "/api/initial-confirmations", {"recorder_name": "กาน", "acting_khaeng": "ทุ่งสง"}, as_user="superuser"
+        )
+        self.assertEqual(st_bad, 400)
+
+        # บอกแขวงแล้วทำแทนได้ และจดบัญชี admin
+        st_ok, _ = self.request_json(
+            "POST", "/api/initial-confirmations", {"recorder_name": "กาน", "acting_khaeng": "แก่งคอย"}, as_user="superuser"
+        )
+        self.assertEqual(st_ok, 200)
+        _, boot3 = self.request_json("GET", "/api/bootstrap", as_user="hq")
+        ks = {s["khaeng_name"]: s for s in boot3["khaeng_settings"]}
+        self.assertIsNotNone(ks["แก่งคอย"]["initial_confirmed_at"])
+        self.assertEqual(ks["แก่งคอย"]["initial_confirmed_account"], "superuser")
+
+        # บัญชีฝ่ายยังดูอย่างเดียว แม้ส่งชื่อแขวงมา
+        st_hq, _ = self.request_json(
+            "POST", "/api/initial-confirmations", {"recorder_name": "ผอ.", "acting_khaeng": "ลำปาง"}, as_user="hq"
+        )
+        self.assertEqual(st_hq, 403)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

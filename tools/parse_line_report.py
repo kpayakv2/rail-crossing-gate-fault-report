@@ -375,7 +375,7 @@ KHAENG_ALIAS_MAP: dict[str, str] = {
     "ธนบุรี": "ธนบุรี",
     "ธบ": "ธนบุรี",
     "แก่งคอย": "แก่งคอย",
-    "กก": "แก่งคอย",
+    "กค": "แก่งคอย",
     "ลำชี": "ลำชี",
     "ลช": "ลำชี",
     "ขอนแก่น": "ขอนแก่น",
@@ -435,6 +435,47 @@ def normalize_khaeng_name(raw_name: str | None, known_khaengs: list[str] | None 
     return text.strip()
 
 
+def detect_khaeng_in_text(text: str, known_khaengs: list[str] | None = None) -> tuple[str | None, list[str]]:
+    """
+    ตรวจจับชื่อแขวงจากข้อความ LINE โดยแยกจากชื่อสถานีในบรรทัดเหตุขัดข้อง
+    คืน (ชื่อแขวงเดียวที่ชัดเจนหรือ None, รายชื่อแขวงทั้งหมดที่พบ)
+    """
+    norm_text = to_arabic(text or "")
+    if not norm_text:
+        return None, []
+    valid_khaengs = set(KHAENG_ALIAS_MAP.values()) | set(known_khaengs or [])
+    found: list[str] = []
+
+    def _add_candidate(raw_tok: str) -> None:
+        resolved = normalize_khaeng_name(raw_tok, known_khaengs)
+        if resolved in valid_khaengs and resolved not in found:
+            found.append(resolved)
+
+    patterns = (
+        r"แขวงบำรุงรักษาอาณัติสัญญาณ\s*([^\s().,]+)",
+        r"ในเขตแขวง\s*(?:สสญ\.?)?\s*([^\s().,]+)",
+        r"แขวง\s*([^\s().,]+)",
+        r"สสญ\.?\s*([^\s().,]+)\.?",
+    )
+    for pat in patterns:
+        for m in re.finditer(pat, norm_text):
+            _add_candidate(m.group(1))
+
+    if not found:
+        header_lines = [ln.strip() for ln in norm_text.splitlines() if ln.strip()][:3]
+        full_names = list(known_khaengs or []) + [k for k in KHAENG_ALIAS_MAP if len(k) > 2]
+        for ln in header_lines:
+            if any(tok in ln for tok in ("กม.", "สทบ.", "ระหว่าง", "-")):
+                continue
+            for name in full_names:
+                if name and name in ln:
+                    _add_candidate(name)
+
+    if len(found) == 1:
+        return found[0], found
+    return None, found
+
+
 def _normalize_symptom(raw_sym: str | None) -> str:
     txt = to_arabic(raw_sym or "")
     if not txt:
@@ -477,6 +518,7 @@ def _build_item_proposal(
     raw_text: str,
     note_prefix: str = "อ่านจากรายงานประจำวัน",
     extra_payload: dict[str, Any] | None = None,
+    retired_gates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """สร้างข้อเสนอ open_fault หรือ fault_progress จากหนึ่งรายการเหตุขัดข้องโดยใช้ match_km"""
     extra = dict(extra_payload or {})
@@ -496,7 +538,46 @@ def _build_item_proposal(
     work_val = "แก้ไขแล้ว" if is_closed_today else (work_status if work_status not in ("—", "") else "รอดำเนินการ")
 
     if not km_res.get("matched"):
-        payload: dict[str, Any] = {
+        retired_res = match_km(raw_km, retired_gates) if (raw_km.strip() and retired_gates) else None
+        if retired_res and retired_res.get("matched"):
+            rg = retired_res["matched_gate"]
+            payload = {
+                "raw_km": raw_km,
+                "km": None,
+                "retired_gate": {
+                    "id": rg.get("id"),
+                    "km": rg["km"],
+                    "between": _gate_between(rg),
+                    "ton": rg.get("ton", ""),
+                },
+                "reason": f"กม.{rg['km']} อยู่ในทะเบียนเป็น 'ยกเลิกแล้ว' (แจ้งเหตุไม่ได้จนกว่าจะเปิดกลับผ่านข้อเสนอปรับทะเบียน)",
+                "candidates": [],
+                "symptom": symptom or "ยังไม่ระบุ",
+                "cause": cause,
+                "usability": use_val,
+                "watchkeeper_status": guard_val,
+                "repair_status": work_val,
+                "report_telegram": telegram or "—",
+                "reported_at": fault_date,
+                "is_closed_today": is_closed_today,
+                "note": extra.get("note") or (f"{note_prefix} ({raw_text})" if raw_text else note_prefix),
+                "raw_text": raw_text,
+            }
+            for k, v in extra.items():
+                if k not in payload and v:
+                    payload[k] = v
+            return {
+                "proposal_kind": "open_fault",
+                "registry_change_kind": None,
+                "gate_id": None,
+                "fault_id": None,
+                "raw_km": raw_km,
+                "km_match_status": "ยกเลิกแล้ว",
+                "km_diff_meters": retired_res.get("diff_m"),
+                "proposed_payload": payload,
+            }
+
+        payload = {
             "raw_km": raw_km,
             "km": None,
             "reason": km_res.get("reason", "กม. ไม่ตรงทะเบียน"),
@@ -616,6 +697,12 @@ def _build_type_mismatch_proposals(
     reported_types = sorted({t for _, t in line_counts})
     out: list[dict[str, Any]] = []
     for gate_type in reported_types:
+        # ถ้าทะเบียนมีเครื่องชนิดนี้ที่ยังไม่รู้ว่าเป็นในหรือนอกทางคู่ ให้ข้ามไม่เสนอ 'ชนิดไม่ตรง'
+        if any(
+            _gate_type(g) == gate_type and g.get("double_track") not in ("ในทางคู่", "นอกทางคู่")
+            for g in gates
+        ):
+            continue
         reg_out = reg_counts.get(("นอกทางคู่", gate_type), 0)
         reg_in = reg_counts.get(("ในทางคู่", gate_type), 0)
         line_out = line_counts.get(("นอกทางคู่", gate_type), 0)
@@ -649,6 +736,7 @@ def generate_proposals_from_daily_report(
     text: str,
     gates: list[dict[str, Any]],
     open_faults: list[dict[str, Any]],
+    retired_gates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     อ่านรายงานประจำวัน LINE แล้วจำแนกเป็นชุดข้อเสนอรอคนยืนยัน:
@@ -686,6 +774,7 @@ def generate_proposals_from_daily_report(
                 fault_date=it["date"],
                 is_closed_today=it["is_closed_today"],
                 raw_text=it["raw_text"],
+                retired_gates=retired_gates,
             )
         )
 
@@ -693,6 +782,37 @@ def generate_proposals_from_daily_report(
     for oos in parsed["out_of_service"]:
         km_res = oos["match"]
         mg = km_res.get("matched_gate")
+        retired_res = (
+            match_km(oos["raw_km"], retired_gates)
+            if (not mg and oos["raw_km"] and retired_gates)
+            else None
+        )
+        if not mg and retired_res and retired_res.get("matched"):
+            rg = retired_res["matched_gate"]
+            proposals.append({
+                "proposal_kind": "registry_change",
+                "registry_change_kind": "status_change",
+                "gate_id": None,
+                "fault_id": None,
+                "raw_km": oos["raw_km"],
+                "km_match_status": "ยกเลิกแล้ว",
+                "km_diff_meters": retired_res.get("diff_m"),
+                "proposed_payload": {
+                    "field": "gate_status",
+                    "old_value": "ยกเลิกแล้ว",
+                    "new_value": "ยกเลิกแล้ว",
+                    "km": rg["km"],
+                    "retired_gate": {
+                        "id": rg.get("id"),
+                        "km": rg["km"],
+                        "between": _gate_between(rg),
+                        "ton": rg.get("ton", ""),
+                    },
+                    "reason": f"กม.{rg['km']} อยู่ในทะเบียนเป็น 'ยกเลิกแล้ว'",
+                    "source_line": oos["note"],
+                },
+            })
+            continue
         gate_km = mg["km"] if mg else oos["raw_km"]
         gate_id = (mg.get("id") or gate_id_by_km.get(gate_km)) if mg else None
         proposals.append({
@@ -730,6 +850,7 @@ def generate_proposals_from_ocr_payload(
     open_faults: list[dict[str, Any]],
     known_khaengs: list[str] | None = None,
     khaeng_override: str | None = None,
+    retired_gates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     แปลงผลอ่าน JSON จากรูปรายงาน LINE เป็นชุดข้อเสนอ (แยกตามแขวงและเทียบทะเบียนด้วย match_km)
@@ -744,6 +865,7 @@ def generate_proposals_from_ocr_payload(
     summary = ocr_data.get("summary") if isinstance(ocr_data.get("summary"), dict) else {}
 
     khaeng_gates = [g for g in gates if khaeng and g.get("khaeng") == khaeng] if khaeng else []
+    khaeng_retired = [g for g in (retired_gates or []) if khaeng and g.get("khaeng") == khaeng] if khaeng else []
     if not khaeng_gates:
         return {
             "khaeng": khaeng,
@@ -802,6 +924,7 @@ def generate_proposals_from_ocr_payload(
                 raw_text=raw_line,
                 note_prefix="อ่านจากรูปรายงาน LINE",
                 extra_payload={"note": note} if note else None,
+                retired_gates=khaeng_retired,
             )
         )
 
@@ -840,6 +963,7 @@ def generate_proposals_from_ocr_payload(
                     "close_time": close_time or None,
                     "repair_detail": f"แก้ไขแล้วตามรายงาน LINE ({close_tel or '—'} {close_date} {close_time})".strip(),
                 },
+                retired_gates=khaeng_retired,
             )
         )
 
@@ -849,9 +973,40 @@ def generate_proposals_from_ocr_payload(
         raw_km = to_arabic(str(oos.get("km") or ""))
         km_res = match_km(raw_km, khaeng_gates) if raw_km else {"status": "กม. ไม่ตรงทะเบียน", "matched": False, "diff_m": None}
         mg = km_res.get("matched_gate")
+        note_txt = " · ".join(x for x in (to_arabic(str(oos.get("cause") or "")), to_arabic(str(oos.get("note") or ""))) if x)
+        retired_res = (
+            match_km(raw_km, khaeng_retired)
+            if (not mg and raw_km and khaeng_retired)
+            else None
+        )
+        if not mg and retired_res and retired_res.get("matched"):
+            rg = retired_res["matched_gate"]
+            proposals.append({
+                "proposal_kind": "registry_change",
+                "registry_change_kind": "status_change",
+                "gate_id": None,
+                "fault_id": None,
+                "raw_km": raw_km,
+                "km_match_status": "ยกเลิกแล้ว",
+                "km_diff_meters": retired_res.get("diff_m"),
+                "proposed_payload": {
+                    "field": "gate_status",
+                    "old_value": "ยกเลิกแล้ว",
+                    "new_value": "ยกเลิกแล้ว",
+                    "km": rg["km"],
+                    "retired_gate": {
+                        "id": rg.get("id"),
+                        "km": rg["km"],
+                        "between": _gate_between(rg),
+                        "ton": rg.get("ton", ""),
+                    },
+                    "reason": f"กม.{rg['km']} อยู่ในทะเบียนเป็น 'ยกเลิกแล้ว'",
+                    "source_line": note_txt,
+                },
+            })
+            continue
         gate_km = mg["km"] if mg else raw_km
         gate_id = (mg.get("id") or gate_id_by_km.get(gate_km)) if mg else None
-        note_txt = " · ".join(x for x in (to_arabic(str(oos.get("cause") or "")), to_arabic(str(oos.get("note") or ""))) if x)
         proposals.append({
             "proposal_kind": "registry_change",
             "registry_change_kind": "status_change",

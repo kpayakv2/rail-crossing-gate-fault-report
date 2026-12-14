@@ -127,7 +127,22 @@ def questions_nakhonsawan(reg: dict) -> list[Row]:
     rows += per_gate(reg, "วันซ่อมล่าสุด", "วันซ่อมล่าสุด", lambda g: g["last_repair"],
                      "ปี 63 คือ พ.ศ. 2563 ใช่หรือไม่", YES_NO)
     rows += per_gate(reg, "เสาโทรเลข", "เสาโทรเลข", warning_text("เสาโทรเลข"), "ค่าไหนผิด และค่าที่ถูกคืออะไร")
-    return rows + retired_rows(reg)
+    closed_n = sum(g["system_status"] == "ปิดระบบ" for g in reg["gates"])
+    retired_n = len(reg.get("retired", []))
+    return rows + retired_rows(reg) + [general(
+        "ยกเลิก / ปิดระบบในทางคู่",
+        f"รายงาน 151.pdf (26 ต.ค.–1 พ.ย. 69) ในทางคู่เขียน 'เปิดใช้งานปกติ 11 แห่ง / ยกเลิก 10 แห่ง' (ก.1 2, ข.1 8) "
+        f"แต่ Excel เขียน 'ปิดระบบ / อยู่ระหว่างก่อสร้างใหม่' {closed_n} เครื่อง และ 'ยกเลิกทางผ่าน' {retired_n} เครื่อง",
+        "10 เครื่องที่ปิดระบบรอสร้างใหม่ใน Excel ตอนนี้ใช้งานแล้วหรือยัง และที่ยกเลิกจริงในทางคู่มีกี่แห่ง (10 หรือ 12 แห่ง)",
+    )]
+
+
+def lampang_new_now(g: dict) -> str:
+    if g["km"] == "515+426.00":
+        return "ชีต 9.3.69 เป็นงานป้ายหยุด/ไฟกระพริบ (เขียน 515+426.30) ยังไม่ใช่เครื่องกั้น · ชีต 7.7.2568 และ 29.6.69 เป็น ข.1 แล้ว แต่ไม่มีวันเปิดใช้"
+    if g["km"] == "522+647.05":
+        return "ชีต 9.3.69 เป็นงานป้ายหยุด/ป้ายเตือนกระพริบแสง ยังไม่ใช่เครื่องกั้น · ชีต 7.7.2568 และ 29.6.69 เป็น ข.1 แล้ว แต่ไม่มีวันเปิดใช้"
+    return "ชีต 9.3.69 เป็นงานป้ายหยุด/ไฟกระพริบ ยังไม่ใช่เครื่องกั้น · ชีต 7.7.2568 และ 29.6.69 เป็น ข.1 แล้ว แต่ไม่มีวันเปิดใช้"
 
 
 def questions_lampang(reg: dict) -> list[Row]:
@@ -135,7 +150,7 @@ def questions_lampang(reg: dict) -> list[Row]:
     rows = [general("ชื่อกอง", "ยังไม่มีข้อมูล", "แขวงอยู่กองใด")] + total_rows(reg)
     rows.append(general("บริษัท", f"คอลัมน์ 'บริษัท' มีข้อมูล {sum(g['installer'] != ND for g in gates)} เครื่อง",
                         "คือผู้ติดตั้งใช่หรือไม่ ถ้าไม่ใช่ คืออะไร"))
-    rows += per_gate(reg, "เครื่องที่เพิ่มหลัง 9.3.69", "เครื่องใหม่", lambda g: "ไม่มีในชีต 9.3.69 และไม่มีวันเปิดใช้",
+    rows += per_gate(reg, "เครื่องที่เพิ่มหลัง 9.3.69", "เครื่องใหม่", lampang_new_now,
                      "ใช้งานแล้วหรือยัง", ["ใช้งานแล้ว", "ยังไม่ใช้งาน"])
     rows += per_gate(reg, "ตอนลำปาง ก.1", "ก.1 ตอนลำปาง", lambda g: f"เปิดใช้ {g['open_date']}",
                      "เป็นเครื่องที่เพิ่มจากไฟล์เขตพื้นที่หรือไม่", YES_NO)
@@ -192,6 +207,30 @@ def questions_kaengkhoi(reg: dict) -> list[Row]:
 
 QUESTIONS = {"ลำชี": questions_lamchi, "นครสวรรค์": questions_nakhonsawan, "ลำปาง": questions_lampang,
              "แก่งคอย": questions_kaengkhoi}
+
+# 5 ข้อที่กานแก้ก่อนขึ้นเว็บตามมติ grill ข้อ 13–14 — ตัดออกจากชุดคำถามโดยคงเลขข้อเดิมไม่เลื่อน
+RESOLVED_CODES = {"ลช-07", "ลช-08", "ลช-10", "นว-31", "ลป-10"}
+# กม. ที่กานแก้แล้ว (ลป-10) ให้แสดงค่าใหม่ในคำถามข้ออื่นและชีตเติมข้อมูล
+KM_OVERRIDES = {("ลำปาง", "515+426.00"): "515+451.30"}
+
+
+def display_km(khaeng: str, km: str) -> str:
+    return KM_OVERRIDES.get((khaeng, km), km)
+
+
+def active_questions(code: str, reg: dict) -> list[tuple[str, Row]]:
+    """คืน [(รหัสข้อ, แถวคำถาม)] เฉพาะข้อที่ยังถามแขวง โดยคงเลขข้อเดิมไม่เลื่อน"""
+    khaeng = reg["khaeng"]
+    out: list[tuple[str, Row]] = []
+    for i, row in enumerate(QUESTIONS[khaeng](reg), 1):
+        qid = f"{code}-{i:02d}"
+        if qid in RESOLVED_CODES:
+            continue
+        g = row["gate"]
+        if g and (khaeng, g["km"]) in KM_OVERRIDES:
+            row = {**row, "gate": {**g, "km": KM_OVERRIDES[(khaeng, g["km"])]}}
+        out.append((qid, row))
+    return out
 
 # (หัวคอลัมน์, ช่องในทะเบียน, เฉพาะชนิด ข.1, ตัวเลือก)
 FILL = [
@@ -324,17 +363,17 @@ def sheet_how(wb: Workbook, code: str, reg: dict, n_questions: int, n_fill: int)
     ws.page_setup.fitToHeight = 1
 
 
-def sheet_questions(wb: Workbook, code: str, rows: list[Row]) -> None:
+def sheet_questions(wb: Workbook, rows: list[tuple[str, Row]]) -> None:
     ws = wb.create_sheet("คำถาม")
     widths = [9, 17, 14, 27, 23, 8, 42, 42, 26, 24]
     page(ws, widths, 1)
     head_row(ws, 1, ["ข้อ", "เรื่อง", "กม.", "ระหว่างสถานี", "ตอน", "ชนิด", "ข้อมูลที่มีตอนนี้", "คำถาม", "คำตอบของแขวง", "หมายเหตุ"])
     ws.freeze_panes = "D2"
     picks: dict[tuple, list[str]] = {}
-    for i, q in enumerate(rows, 1):
-        g, r = q["gate"], i + 1
+    for r, (qid, q) in enumerate(rows, 2):
+        g = q["gate"]
         info = [g["km"], g["between"], g["ton"], g["type"] if g["type"] in TYPES else "-"] if g else ["ทั้งแขวง", "-", "-", "-"]
-        values = [f"{code}-{i:02d}", q["topic"], *info, q["now"], q["ask"]]
+        values = [qid, q["topic"], *info, q["now"], q["ask"]]
         for c, v in enumerate(values, 1):
             put(ws, r, c, v, fill=GREY if c <= 7 else None, bold=c in (1, 3), center=c in (1, 3, 6))
         put(ws, r, 9, None, fill=YELLOW)
@@ -355,7 +394,8 @@ def sheet_fill(wb: Workbook, reg: dict) -> int:
     picks: dict[tuple, list[str]] = {}
     count = 0
     for r, g in enumerate(reg["gates"], 2):
-        for c, v in enumerate([g["seq"], g["km"], g["between"], g["ton"], g["type"]], 1):
+        km_shown = display_km(reg["khaeng"], g["km"])
+        for c, v in enumerate([g["seq"], km_shown, g["between"], g["ton"], g["type"]], 1):
             put(ws, r, c, v, fill=GREY, bold=c == 2, center=c in (1, 2, 5))
         for c, (_, field, only_k1, choices) in enumerate(cols, 6):
             value, state = fill_state(reg, g, field, only_k1)
@@ -378,10 +418,10 @@ def sheet_fill(wb: Workbook, reg: dict) -> int:
 
 
 def build(code: str, reg: dict) -> tuple[Workbook, int, int]:
-    rows = QUESTIONS[reg["khaeng"]](reg)
+    rows = active_questions(code, reg)
     wb = Workbook()
     wb.active.title = "วิธีตอบ"
-    sheet_questions(wb, code, rows)
+    sheet_questions(wb, rows)
     n_fill = sheet_fill(wb, reg)
     sheet_how(wb, code, reg, len(rows), n_fill)
     return wb, len(rows), n_fill

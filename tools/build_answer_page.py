@@ -21,9 +21,9 @@ IDS = {"ลช": "lc", "นว": "ns", "ลป": "lp", "กค": "kk"}
 
 def khaeng_data(code: str, reg: dict) -> dict:
     questions = []
-    for i, row in enumerate(q.QUESTIONS[reg["khaeng"]](reg), 1):
+    for qid, row in q.active_questions(code, reg):
         g = row["gate"]
-        item = {"id": f"{code}-{i:02d}", "topic": row["topic"], "now": row["now"], "ask": row["ask"],
+        item = {"id": qid, "topic": row["topic"], "now": row["now"], "ask": row["ask"],
                 "choices": row["choices"] or []}
         if g:
             item |= {"km": g["km"], "between": g["between"], "ton": g["ton"],
@@ -38,8 +38,8 @@ def khaeng_data(code: str, reg: dict) -> dict:
             if state == "ต้องเติม":
                 blanks[field] = value  # ค่าที่มีแต่ยังไม่ครบ หรือว่าง
         if blanks:
-            gates.append({"seq": g["seq"], "km": g["km"], "between": g["between"], "ton": g["ton"],
-                          "type": g["type"], "blanks": blanks})
+            gates.append({"seq": g["seq"], "km": q.display_km(reg["khaeng"], g["km"]),
+                          "between": g["between"], "ton": g["ton"], "type": g["type"], "blanks": blanks})
     return {"id": IDS[code], "code": code, "name": reg["khaeng"], "total": reg["total"],
             "source": reg["_source"].split("/")[-1], "questions": questions,
             "fields": [{"key": f, "label": label, "choices": ch or []} for label, f, _, ch in cols], "gates": gates}
