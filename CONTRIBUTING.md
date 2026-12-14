@@ -31,7 +31,7 @@ pip install openpyxl jsonschema
 
 ## 3. ขั้นตอน Git และ Pull Request
 - แตกสาขาจาก `main` ทุกครั้งด้วยชื่อที่สื่อความหมาย เช่น `feat/...`, `fix/...`, `docs/...`
-- **ห้าม push ตรงเข้า `main`** (รีโปนี้เป็น Private บน GitHub Free จึงเปิด Branch Protection อัตโนมัติไม่ได้ ทีมต้องคุมร่วมกันผ่าน PR + GitHub Actions CI + `CODEOWNERS`)
+- **ห้าม push ตรงเข้า `main`** (เปิด Ruleset `Protect main` บน GitHub แล้ว: บังคับผ่าน PR, ต้องได้รับอนุมัติจาก `CODEOWNERS` อย่างน้อย 1 คน, ต้องผ่าน CI `Python unit tests`, และห้าม force-push หรือลบสาขา)
 - เปิด Pull Request เข้า `main` กรอกรายละเอียดตามเทมเพลต รอผล CI (`Python unit tests`) ให้ผ่าน และรอ `@kpayakv2` รีวิวก่อน merge
 - ติดตามงานผ่าน GitHub Issues โดยใช้ triage labels มาตรฐาน: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`
 
