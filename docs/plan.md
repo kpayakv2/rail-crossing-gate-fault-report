@@ -8,6 +8,7 @@
 - ความต้องการ (`docs/requirements.md`) และคำศัพท์ (`CONTEXT.md`) ตรงกับภาพร่างล่าสุด
 - ย้ายงานมาเป็น repo นี้เพื่อทำต่อใน Claude Code
 - (3 ธ.ค.) ตรวจและแก้ `prototype/index.html` กับ `docs/data-flow.html` ตาม WCAG 2.1 ระดับ A และ AA ในสาขา `wcag-2569-12-03` ผลและจุดที่ยังตรวจไม่ได้อยู่ใน `docs/wcag-2569-12-03.md` · ยังไม่พุช
+- (14 ธ.ค.) เชื่อมสกิล `verify-gate-web` ให้ Antigravity ใช้แหล่งเดียวร่วมกับ Claude Code ผ่าน `.agents/skills.json` · เพิ่มแฟล็ก `--wait` ใน `.claude/skills/verify-gate-web/scripts/verify_gate.py` และหมายเหตุสำหรับ Antigravity ใน `SKILL.md` · พิสูจน์ครบวงจรบนอินสแตนซ์ชั่วคราว (`features/login.md`: API + UI สิทธิ์ `khonkaen` และ `hq`)
 
 ## Decisions so far
 - สร้างใหม่โดยอิงระบบเดิม ใช้ฐานข้อมูลเดิมและเพิ่มช่อง

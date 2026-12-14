@@ -219,6 +219,12 @@ def cmd_launch(args: argparse.Namespace) -> None:
                     print(f"        health={json.dumps(body['counts'], ensure_ascii=False)}")
                     print(f"        evidence -> {evidence}")
                     print(f"        รหัสผ่านทดสอบอยู่ใน {run_dir / 'credentials.json'} (อย่าคัดลอกลงแชตหรือรีโป)")
+                    if args.wait:
+                        sys.stdout.flush()
+                        try:
+                            proc.wait()
+                        finally:
+                            log.close()
                     return
                 last = f"bootstrap {st2}"
         except Exception as e:  # noqa: BLE001
@@ -358,6 +364,7 @@ def main() -> None:
     s = sub.add_parser("launch")
     s.add_argument("--port", type=int, default=None)
     s.add_argument("--four-khaengs", action="store_true", help="นำเข้าทะเบียนร่าง ลำชี นครสวรรค์ ลำปาง แก่งคอย เหมือนเว็บจริง")
+    s.add_argument("--wait", action="store_true", help="ค้างโปรเซสไว้จนเซิร์ฟเวอร์ถูกหยุด (สำหรับรันแบบ daemon ใน Antigravity)")
     s.set_defaults(fn=cmd_launch)
 
     for name, fn in (("doctor", cmd_doctor), ("creds", cmd_creds), ("stop", cmd_stop)):
