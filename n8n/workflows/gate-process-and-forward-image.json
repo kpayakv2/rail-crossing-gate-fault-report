@@ -3,14 +3,15 @@
   "name": "Gate Process and Forward Image",
   "active": true,
   "isArchived": false,
-  "versionId": "51293a0c-150d-4aaf-b3b4-5b6bbe282d44",
-  "activeVersionId": "51293a0c-150d-4aaf-b3b4-5b6bbe282d44",
+  "versionId": "66141124-79b9-4924-b73c-bb6a149d8b77",
+  "activeVersionId": "66141124-79b9-4924-b73c-bb6a149d8b77",
   "triggerCount": 0,
   "createdAt": "2026-12-02T16:56:55.576Z",
-  "updatedAt": "2026-12-04T01:58:13.111Z",
+  "updatedAt": "2026-12-15T03:27:36.569Z",
   "settings": {
     "executionOrder": "v1",
-    "availableInMCP": true
+    "availableInMCP": true,
+    "binaryMode": "separate"
   },
   "connections": {
     "When Executed by Another Workflow": {
@@ -86,17 +87,6 @@
         ]
       ]
     },
-    "Prepare Payload After OCR": {
-      "main": [
-        [
-          {
-            "node": "Post Image to Gate Server",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Post Image to Gate Server": {
       "main": [
         [
@@ -108,7 +98,29 @@
         ]
       ]
     },
+    "Prepare Payload After OCR": {
+      "main": [
+        [
+          {
+            "node": "Combine OCR Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Prepare Payload Cached OCR": {
+      "main": [
+        [
+          {
+            "node": "Combine OCR Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine OCR Payload": {
       "main": [
         [
           {
@@ -122,6 +134,18 @@
   },
   "nodes": [
     {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "messageId"
+            },
+            {
+              "name": "ocrProvider"
+            }
+          ]
+        }
+      },
       "id": "de455342-e5bb-4e59-a254-7c8c4da1b19a",
       "name": "When Executed by Another Workflow",
       "type": "n8n-nodes-base.executeWorkflowTrigger",
@@ -129,34 +153,10 @@
       "position": [
         0,
         96
-      ],
-      "parameters": {
-        "inputSource": "workflowInputs",
-        "workflowInputs": {
-          "values": [
-            {
-              "name": "messageId",
-              "type": "string"
-            },
-            {
-              "name": "ocrProvider",
-              "type": "string"
-            }
-          ]
-        }
-      }
+      ]
     },
     {
-      "id": "6b7057be-5e17-469a-afb1-1fe2ab243194",
-      "name": "Get Image Row",
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
-      "position": [
-        224,
-        96
-      ],
       "parameters": {
-        "resource": "row",
         "operation": "get",
         "dataTableId": {
           "__rl": true,
@@ -169,24 +169,22 @@
           "conditions": [
             {
               "keyName": "messageId",
-              "condition": "eq",
               "keyValue": "={{ $('When Executed by Another Workflow').item.json.messageId }}"
             }
           ]
         },
-        "returnAll": false,
         "limit": 1
-      }
+      },
+      "id": "6b7057be-5e17-469a-afb1-1fe2ab243194",
+      "name": "Get Image Row",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        96
+      ]
     },
     {
-      "id": "b7e01c4f-7391-4212-9b42-d7b58a3886e7",
-      "name": "Is Row Fetched?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.3,
-      "position": [
-        448,
-        96
-      ],
       "parameters": {
         "conditions": {
           "options": {
@@ -209,17 +207,17 @@
           "combinator": "and"
         },
         "options": {}
-      }
-    },
-    {
-      "id": "f2688952-a7d1-475f-a2e2-27f76cd80a49",
-      "name": "Needs OCR?",
+      },
+      "id": "b7e01c4f-7391-4212-9b42-d7b58a3886e7",
+      "name": "Is Row Fetched?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [
-        672,
+        448,
         96
-      ],
+      ]
+    },
+    {
       "parameters": {
         "conditions": {
           "options": {
@@ -242,20 +240,18 @@
           "combinator": "and"
         },
         "options": {}
-      }
+      },
+      "id": "f2688952-a7d1-475f-a2e2-27f76cd80a49",
+      "name": "Needs OCR?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        672,
+        96
+      ]
     },
     {
-      "id": "1cb3ee93-44b3-49b7-a050-8a95ec022d3d",
-      "name": "Run Gate OCR",
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.3,
-      "position": [
-        896,
-        0
-      ],
       "parameters": {
-        "mode": "each",
-        "source": "database",
         "workflowId": {
           "__rl": true,
           "mode": "id",
@@ -269,26 +265,65 @@
             "mimeType": "={{ $('Get Image Row').item.json.mimeType || 'image/jpeg' }}",
             "ocrProvider": "={{ $('When Executed by Another Workflow').item.json.ocrProvider || 'gemini' }}"
           },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "messageId",
+              "displayName": "messageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "imageBase64",
+              "displayName": "imageBase64",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "mimeType",
+              "displayName": "mimeType",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "ocrProvider",
+              "displayName": "ocrProvider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
           "attemptToConvertTypes": false,
           "convertFieldsToString": false
         },
+        "mode": "each",
         "options": {
           "waitForSubWorkflow": true
         }
       },
+      "id": "1cb3ee93-44b3-49b7-a050-8a95ec022d3d",
+      "name": "Run Gate OCR",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        896,
+        0
+      ],
       "onError": "continueRegularOutput"
     },
     {
-      "id": "0bff18b8-4e45-4afe-bc25-e139fdead553",
-      "name": "Save OCR Result",
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
-      "position": [
-        1120,
-        0
-      ],
       "parameters": {
-        "resource": "row",
         "operation": "update",
         "dataTableId": {
           "__rl": true,
@@ -300,8 +335,6 @@
         "filters": {
           "conditions": [
             {
-              "keyName": "id",
-              "condition": "eq",
               "keyValue": "={{ $('Get Image Row').item.json.id }}"
             }
           ]
@@ -315,21 +348,18 @@
           }
         },
         "options": {}
-      }
+      },
+      "id": "0bff18b8-4e45-4afe-bc25-e139fdead553",
+      "name": "Save OCR Result",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        0
+      ]
     },
     {
-      "id": "3647bece-9b2f-4bcc-855b-dffdb1bf3b3b",
-      "name": "Prepare Payload After OCR",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [
-        1344,
-        0
-      ],
       "parameters": {
-        "mode": "manual",
-        "duplicateItem": false,
-        "includeOtherFields": false,
         "assignments": {
           "assignments": [
             {
@@ -353,24 +383,23 @@
           ]
         },
         "options": {}
-      }
+      },
+      "id": "3647bece-9b2f-4bcc-855b-dffdb1bf3b3b",
+      "name": "Prepare Payload After OCR",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1344,
+        0
+      ]
     },
     {
-      "id": "fa9841db-615d-465c-8e52-4dfbfc7d072b",
-      "name": "Post Image to Gate Server",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.4,
-      "position": [
-        1568,
-        96
-      ],
       "parameters": {
         "method": "POST",
         "url": "https://gate.smilesboo.com/api/internal/line-images",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBearerAuth",
         "sendHeaders": true,
-        "specifyHeaders": "keypair",
         "headerParameters": {
           "parameters": [
             {
@@ -380,9 +409,8 @@
           ]
         },
         "sendBody": true,
-        "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ messageId: $('Get Image Row').item.json.messageId || '', webhookEventId: $('Get Image Row').item.json.webhookEventId || '', inboxId: Number($('Get Image Row').item.json.inboxId || 0), receivedAt: $('Get Image Row').item.json.receivedAt || '', senderUserId: $('Get Image Row').item.json.senderUserId || '', imageSetId: $('Get Image Row').item.json.imageSetId || '', imageSetIndex: Number($('Get Image Row').item.json.imageSetIndex || 0), imageSetTotal: Number($('Get Image Row').item.json.imageSetTotal || 0), mimeType: $('Get Image Row').item.json.mimeType || 'image/jpeg', byteSize: Number($('Get Image Row').item.json.byteSize || 0), imageBase64: $('Get Image Row').item.json.imageBase64 || '', ocrStatus: $json.ocrStatus || 'failed', ocrEngine: $json.ocrEngine || '', ocrResult: (() => { try { return $json.ocrResultText ? JSON.parse($json.ocrResultText) : null; } catch (e) { return $json.ocrResultText || null; } })() }) }}",
+        "jsonBody": "={{ JSON.stringify({ messageId: $('Get Image Row').item.json.messageId || '', webhookEventId: $('Get Image Row').item.json.webhookEventId || '', inboxId: Number($('Get Image Row').item.json.inboxId || 0), receivedAt: $('Get Image Row').item.json.receivedAt || '', senderUserId: $('Get Image Row').item.json.senderUserId || '', imageSetId: $('Get Image Row').item.json.imageSetId || '', imageSetIndex: Number($('Get Image Row').item.json.imageSetIndex || 0), imageSetTotal: Number($('Get Image Row').item.json.imageSetTotal || 0), mimeType: $('Get Image Row').item.json.mimeType || 'image/jpeg', byteSize: Number($('Get Image Row').item.json.byteSize || 0), imageBase64: $('Get Image Row').item.json.imageBase64 || '', ocrStatus: $('Combine OCR Payload').item.json.ocrStatus || 'failed', ocrEngine: $('Combine OCR Payload').item.json.ocrEngine || '', ocrResult: (() => { try { return $('Combine OCR Payload').item.json.ocrResultText ? JSON.parse($('Combine OCR Payload').item.json.ocrResultText) : null; } catch (e) { return $('Combine OCR Payload').item.json.ocrResultText || null; } })() }) }}",
         "options": {
           "response": {
             "response": {
@@ -393,24 +421,21 @@
           "timeout": 30000
         }
       },
+      "id": "fa9841db-615d-465c-8e52-4dfbfc7d072b",
+      "name": "Post Image to Gate Server",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1792,
+        96
+      ],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
       "onError": "continueRegularOutput"
     },
     {
-      "id": "77bbd576-c171-4761-86c9-85b51fdb5018",
-      "name": "Prepare Payload Cached OCR",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [
-        1344,
-        192
-      ],
       "parameters": {
-        "mode": "manual",
-        "duplicateItem": false,
-        "includeOtherFields": false,
         "assignments": {
           "assignments": [
             {
@@ -434,19 +459,18 @@
           ]
         },
         "options": {}
-      }
+      },
+      "id": "77bbd576-c171-4761-86c9-85b51fdb5018",
+      "name": "Prepare Payload Cached OCR",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1344,
+        192
+      ]
     },
     {
-      "id": "c51dfef5-b2d1-4f83-b885-5125b7043fec",
-      "name": "Update Image Forward Status",
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
-      "position": [
-        1792,
-        96
-      ],
       "parameters": {
-        "resource": "row",
         "operation": "update",
         "dataTableId": {
           "__rl": true,
@@ -458,8 +482,6 @@
         "filters": {
           "conditions": [
             {
-              "keyName": "id",
-              "condition": "eq",
               "keyValue": "={{ $('Get Image Row').item.json.id }}"
             }
           ]
@@ -467,20 +489,51 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "forwardStatus": "={{ ($json.statusCode === 200 || $json.statusCode === 201) ? 'forwarded' : 'failed' }}",
-            "forwardHttpCode": "={{ $json.statusCode ?? 0 }}",
-            "forwardResponse": "={{ (typeof $json.body === 'object' ? JSON.stringify($json.body) : String($json.body ?? $json.error?.message ?? $json.error ?? '')).slice(0, 500) }}",
+            "forwardStatus": "={{ (() => { const code = $('Post Image to Gate Server').item.json.statusCode; const ok = code === 200 || code === 201; if (!ok) return 'failed'; const ocrStatus = $('Combine OCR Payload').item.json.ocrStatus || 'failed'; return ocrStatus === 'failed' ? 'ocr_failed' : 'forwarded'; })() }}",
+            "forwardHttpCode": "={{ $('Post Image to Gate Server').item.json.statusCode ?? 0 }}",
+            "forwardResponse": "={{ (typeof $('Post Image to Gate Server').item.json.body === 'object' ? JSON.stringify($('Post Image to Gate Server').item.json.body) : String($('Post Image to Gate Server').item.json.body ?? $('Post Image to Gate Server').item.json.error?.message ?? $('Post Image to Gate Server').item.json.error ?? '')).slice(0, 500) }}",
             "forwardedAt": "={{ $now.toISO() }}"
           }
         },
         "options": {}
-      }
+      },
+      "id": "c51dfef5-b2d1-4f83-b885-5125b7043fec",
+      "name": "Update Image Forward Status",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2016,
+        96
+      ]
+    },
+    {
+      "id": "9b4c4a67-1bf5-496c-9cf5-0d05a60dda20",
+      "name": "Combine OCR Payload",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1568,
+        96
+      ],
+      "parameters": {}
     }
   ],
   "nodeGroups": [],
   "activeVersion": {
     "nodes": [
       {
+        "parameters": {
+          "workflowInputs": {
+            "values": [
+              {
+                "name": "messageId"
+              },
+              {
+                "name": "ocrProvider"
+              }
+            ]
+          }
+        },
         "id": "de455342-e5bb-4e59-a254-7c8c4da1b19a",
         "name": "When Executed by Another Workflow",
         "type": "n8n-nodes-base.executeWorkflowTrigger",
@@ -488,34 +541,10 @@
         "position": [
           0,
           96
-        ],
-        "parameters": {
-          "inputSource": "workflowInputs",
-          "workflowInputs": {
-            "values": [
-              {
-                "name": "messageId",
-                "type": "string"
-              },
-              {
-                "name": "ocrProvider",
-                "type": "string"
-              }
-            ]
-          }
-        }
+        ]
       },
       {
-        "id": "6b7057be-5e17-469a-afb1-1fe2ab243194",
-        "name": "Get Image Row",
-        "type": "n8n-nodes-base.dataTable",
-        "typeVersion": 1.1,
-        "position": [
-          224,
-          96
-        ],
         "parameters": {
-          "resource": "row",
           "operation": "get",
           "dataTableId": {
             "__rl": true,
@@ -528,24 +557,22 @@
             "conditions": [
               {
                 "keyName": "messageId",
-                "condition": "eq",
                 "keyValue": "={{ $('When Executed by Another Workflow').item.json.messageId }}"
               }
             ]
           },
-          "returnAll": false,
           "limit": 1
-        }
+        },
+        "id": "6b7057be-5e17-469a-afb1-1fe2ab243194",
+        "name": "Get Image Row",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          224,
+          96
+        ]
       },
       {
-        "id": "b7e01c4f-7391-4212-9b42-d7b58a3886e7",
-        "name": "Is Row Fetched?",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.3,
-        "position": [
-          448,
-          96
-        ],
         "parameters": {
           "conditions": {
             "options": {
@@ -568,17 +595,17 @@
             "combinator": "and"
           },
           "options": {}
-        }
-      },
-      {
-        "id": "f2688952-a7d1-475f-a2e2-27f76cd80a49",
-        "name": "Needs OCR?",
+        },
+        "id": "b7e01c4f-7391-4212-9b42-d7b58a3886e7",
+        "name": "Is Row Fetched?",
         "type": "n8n-nodes-base.if",
         "typeVersion": 2.3,
         "position": [
-          672,
+          448,
           96
-        ],
+        ]
+      },
+      {
         "parameters": {
           "conditions": {
             "options": {
@@ -601,20 +628,18 @@
             "combinator": "and"
           },
           "options": {}
-        }
+        },
+        "id": "f2688952-a7d1-475f-a2e2-27f76cd80a49",
+        "name": "Needs OCR?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.3,
+        "position": [
+          672,
+          96
+        ]
       },
       {
-        "id": "1cb3ee93-44b3-49b7-a050-8a95ec022d3d",
-        "name": "Run Gate OCR",
-        "type": "n8n-nodes-base.executeWorkflow",
-        "typeVersion": 1.3,
-        "position": [
-          896,
-          0
-        ],
         "parameters": {
-          "mode": "each",
-          "source": "database",
           "workflowId": {
             "__rl": true,
             "mode": "id",
@@ -628,26 +653,65 @@
               "mimeType": "={{ $('Get Image Row').item.json.mimeType || 'image/jpeg' }}",
               "ocrProvider": "={{ $('When Executed by Another Workflow').item.json.ocrProvider || 'gemini' }}"
             },
+            "matchingColumns": [],
+            "schema": [
+              {
+                "id": "messageId",
+                "displayName": "messageId",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "imageBase64",
+                "displayName": "imageBase64",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "mimeType",
+                "displayName": "mimeType",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "ocrProvider",
+                "displayName": "ocrProvider",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ],
             "attemptToConvertTypes": false,
             "convertFieldsToString": false
           },
+          "mode": "each",
           "options": {
             "waitForSubWorkflow": true
           }
         },
+        "id": "1cb3ee93-44b3-49b7-a050-8a95ec022d3d",
+        "name": "Run Gate OCR",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.3,
+        "position": [
+          896,
+          0
+        ],
         "onError": "continueRegularOutput"
       },
       {
-        "id": "0bff18b8-4e45-4afe-bc25-e139fdead553",
-        "name": "Save OCR Result",
-        "type": "n8n-nodes-base.dataTable",
-        "typeVersion": 1.1,
-        "position": [
-          1120,
-          0
-        ],
         "parameters": {
-          "resource": "row",
           "operation": "update",
           "dataTableId": {
             "__rl": true,
@@ -659,8 +723,6 @@
           "filters": {
             "conditions": [
               {
-                "keyName": "id",
-                "condition": "eq",
                 "keyValue": "={{ $('Get Image Row').item.json.id }}"
               }
             ]
@@ -674,21 +736,18 @@
             }
           },
           "options": {}
-        }
+        },
+        "id": "0bff18b8-4e45-4afe-bc25-e139fdead553",
+        "name": "Save OCR Result",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          1120,
+          0
+        ]
       },
       {
-        "id": "3647bece-9b2f-4bcc-855b-dffdb1bf3b3b",
-        "name": "Prepare Payload After OCR",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          1344,
-          0
-        ],
         "parameters": {
-          "mode": "manual",
-          "duplicateItem": false,
-          "includeOtherFields": false,
           "assignments": {
             "assignments": [
               {
@@ -712,24 +771,23 @@
             ]
           },
           "options": {}
-        }
+        },
+        "id": "3647bece-9b2f-4bcc-855b-dffdb1bf3b3b",
+        "name": "Prepare Payload After OCR",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          1344,
+          0
+        ]
       },
       {
-        "id": "fa9841db-615d-465c-8e52-4dfbfc7d072b",
-        "name": "Post Image to Gate Server",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.4,
-        "position": [
-          1568,
-          96
-        ],
         "parameters": {
           "method": "POST",
           "url": "https://gate.smilesboo.com/api/internal/line-images",
           "authentication": "genericCredentialType",
           "genericAuthType": "httpBearerAuth",
           "sendHeaders": true,
-          "specifyHeaders": "keypair",
           "headerParameters": {
             "parameters": [
               {
@@ -739,9 +797,8 @@
             ]
           },
           "sendBody": true,
-          "contentType": "json",
           "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ messageId: $('Get Image Row').item.json.messageId || '', webhookEventId: $('Get Image Row').item.json.webhookEventId || '', inboxId: Number($('Get Image Row').item.json.inboxId || 0), receivedAt: $('Get Image Row').item.json.receivedAt || '', senderUserId: $('Get Image Row').item.json.senderUserId || '', imageSetId: $('Get Image Row').item.json.imageSetId || '', imageSetIndex: Number($('Get Image Row').item.json.imageSetIndex || 0), imageSetTotal: Number($('Get Image Row').item.json.imageSetTotal || 0), mimeType: $('Get Image Row').item.json.mimeType || 'image/jpeg', byteSize: Number($('Get Image Row').item.json.byteSize || 0), imageBase64: $('Get Image Row').item.json.imageBase64 || '', ocrStatus: $json.ocrStatus || 'failed', ocrEngine: $json.ocrEngine || '', ocrResult: (() => { try { return $json.ocrResultText ? JSON.parse($json.ocrResultText) : null; } catch (e) { return $json.ocrResultText || null; } })() }) }}",
+          "jsonBody": "={{ JSON.stringify({ messageId: $('Get Image Row').item.json.messageId || '', webhookEventId: $('Get Image Row').item.json.webhookEventId || '', inboxId: Number($('Get Image Row').item.json.inboxId || 0), receivedAt: $('Get Image Row').item.json.receivedAt || '', senderUserId: $('Get Image Row').item.json.senderUserId || '', imageSetId: $('Get Image Row').item.json.imageSetId || '', imageSetIndex: Number($('Get Image Row').item.json.imageSetIndex || 0), imageSetTotal: Number($('Get Image Row').item.json.imageSetTotal || 0), mimeType: $('Get Image Row').item.json.mimeType || 'image/jpeg', byteSize: Number($('Get Image Row').item.json.byteSize || 0), imageBase64: $('Get Image Row').item.json.imageBase64 || '', ocrStatus: $('Combine OCR Payload').item.json.ocrStatus || 'failed', ocrEngine: $('Combine OCR Payload').item.json.ocrEngine || '', ocrResult: (() => { try { return $('Combine OCR Payload').item.json.ocrResultText ? JSON.parse($('Combine OCR Payload').item.json.ocrResultText) : null; } catch (e) { return $('Combine OCR Payload').item.json.ocrResultText || null; } })() }) }}",
           "options": {
             "response": {
               "response": {
@@ -752,24 +809,21 @@
             "timeout": 30000
           }
         },
+        "id": "fa9841db-615d-465c-8e52-4dfbfc7d072b",
+        "name": "Post Image to Gate Server",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.4,
+        "position": [
+          1792,
+          96
+        ],
         "retryOnFail": true,
         "maxTries": 3,
         "waitBetweenTries": 3000,
         "onError": "continueRegularOutput"
       },
       {
-        "id": "77bbd576-c171-4761-86c9-85b51fdb5018",
-        "name": "Prepare Payload Cached OCR",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          1344,
-          192
-        ],
         "parameters": {
-          "mode": "manual",
-          "duplicateItem": false,
-          "includeOtherFields": false,
           "assignments": {
             "assignments": [
               {
@@ -793,19 +847,18 @@
             ]
           },
           "options": {}
-        }
+        },
+        "id": "77bbd576-c171-4761-86c9-85b51fdb5018",
+        "name": "Prepare Payload Cached OCR",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          1344,
+          192
+        ]
       },
       {
-        "id": "c51dfef5-b2d1-4f83-b885-5125b7043fec",
-        "name": "Update Image Forward Status",
-        "type": "n8n-nodes-base.dataTable",
-        "typeVersion": 1.1,
-        "position": [
-          1792,
-          96
-        ],
         "parameters": {
-          "resource": "row",
           "operation": "update",
           "dataTableId": {
             "__rl": true,
@@ -817,8 +870,6 @@
           "filters": {
             "conditions": [
               {
-                "keyName": "id",
-                "condition": "eq",
                 "keyValue": "={{ $('Get Image Row').item.json.id }}"
               }
             ]
@@ -826,14 +877,33 @@
           "columns": {
             "mappingMode": "defineBelow",
             "value": {
-              "forwardStatus": "={{ ($json.statusCode === 200 || $json.statusCode === 201) ? 'forwarded' : 'failed' }}",
-              "forwardHttpCode": "={{ $json.statusCode ?? 0 }}",
-              "forwardResponse": "={{ (typeof $json.body === 'object' ? JSON.stringify($json.body) : String($json.body ?? $json.error?.message ?? $json.error ?? '')).slice(0, 500) }}",
+              "forwardStatus": "={{ (() => { const code = $('Post Image to Gate Server').item.json.statusCode; const ok = code === 200 || code === 201; if (!ok) return 'failed'; const ocrStatus = $('Combine OCR Payload').item.json.ocrStatus || 'failed'; return ocrStatus === 'failed' ? 'ocr_failed' : 'forwarded'; })() }}",
+              "forwardHttpCode": "={{ $('Post Image to Gate Server').item.json.statusCode ?? 0 }}",
+              "forwardResponse": "={{ (typeof $('Post Image to Gate Server').item.json.body === 'object' ? JSON.stringify($('Post Image to Gate Server').item.json.body) : String($('Post Image to Gate Server').item.json.body ?? $('Post Image to Gate Server').item.json.error?.message ?? $('Post Image to Gate Server').item.json.error ?? '')).slice(0, 500) }}",
               "forwardedAt": "={{ $now.toISO() }}"
             }
           },
           "options": {}
-        }
+        },
+        "id": "c51dfef5-b2d1-4f83-b885-5125b7043fec",
+        "name": "Update Image Forward Status",
+        "type": "n8n-nodes-base.dataTable",
+        "typeVersion": 1.1,
+        "position": [
+          2016,
+          96
+        ]
+      },
+      {
+        "id": "9b4c4a67-1bf5-496c-9cf5-0d05a60dda20",
+        "name": "Combine OCR Payload",
+        "type": "n8n-nodes-base.noOp",
+        "typeVersion": 1,
+        "position": [
+          1568,
+          96
+        ],
+        "parameters": {}
       }
     ],
     "connections": {
@@ -910,17 +980,6 @@
           ]
         ]
       },
-      "Prepare Payload After OCR": {
-        "main": [
-          [
-            {
-              "node": "Post Image to Gate Server",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
       "Post Image to Gate Server": {
         "main": [
           [
@@ -932,7 +991,29 @@
           ]
         ]
       },
+      "Prepare Payload After OCR": {
+        "main": [
+          [
+            {
+              "node": "Combine OCR Payload",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
       "Prepare Payload Cached OCR": {
+        "main": [
+          [
+            {
+              "node": "Combine OCR Payload",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Combine OCR Payload": {
         "main": [
           [
             {

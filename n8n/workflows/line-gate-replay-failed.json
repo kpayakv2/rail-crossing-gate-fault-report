@@ -1,17 +1,79 @@
 {
   "id": "rGlr5fsgIxaiFepy",
   "name": "LINE Gate Replay Failed",
-  "description": "กดรันเองเพื่อส่งซ้ำแถวข้อความ failed ใน line_gate_inbox และแถวรูปที่ยังไม่ forwarded ใน line_gate_images ไป gate.smilesboo.com",
   "active": false,
-  "versionId": "6f975b57-04c5-4410-a1f4-36936a80d105",
+  "isArchived": false,
+  "versionId": "a187fdee-3ce0-48f9-84c6-40bb3e24581b",
   "activeVersionId": null,
-  "tags": [
-    "gate"
-  ],
+  "triggerCount": 0,
+  "createdAt": "2026-11-30T02:43:44.462Z",
+  "updatedAt": "2026-12-15T03:30:48.820Z",
   "settings": {
     "executionOrder": "v1",
     "availableInMCP": true,
     "binaryMode": "separate"
+  },
+  "connections": {
+    "Start Replay": {
+      "main": [
+        [
+          {
+            "node": "Get Failed Rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Failed Images",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Failed Rows": {
+      "main": [
+        [
+          {
+            "node": "Replay to Gate Server",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replay to Gate Server": {
+      "main": [
+        [
+          {
+            "node": "Mark Replay Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Failed Images": {
+      "main": [
+        [
+          {
+            "node": "Filter Fetched Images",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Fetched Images": {
+      "main": [
+        [
+          {
+            "node": "Replay Failed Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
   "nodes": [
     {
@@ -221,18 +283,18 @@
         "filters": {
           "conditions": [
             {
-              "condition": "eq",
-              "keyName": "fetchStatus",
-              "keyValue": "fetched"
-            },
-            {
               "condition": "neq",
               "keyName": "forwardStatus",
               "keyValue": "forwarded"
+            },
+            {
+              "condition": "eq",
+              "keyName": "ocrStatus",
+              "keyValue": "failed"
             }
           ]
         },
-        "matchType": "allConditions",
+        "matchType": "anyCondition",
         "operation": "get",
         "orderBy": true,
         "orderByColumn": "id",
@@ -247,7 +309,7 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.3,
       "position": [
-        720,
+        960,
         544
       ],
       "parameters": {
@@ -266,7 +328,7 @@
           "convertFieldsToString": false,
           "mappingMode": "defineBelow",
           "value": {
-            "messageId": "={{ $json.messageId }}",
+            "messageId": "={{ $('Filter Fetched Images').item.json.messageId }}",
             "ocrProvider": "gemini"
           }
         }
@@ -284,61 +346,77 @@
       ],
       "parameters": {
         "color": 5,
-        "content": "## ส่งซ้ำ/ย้อนหลังรูปที่ยังไม่ถูกส่งเข้าเว็บ (#18)\nดึงแถวใน line_gate_images ที่ fetchStatus=fetched และ forwardStatus!=forwarded แล้วเรียก Gate Process and Forward Image ใหม่ (ใช้ผล OCR เดิมถ้ามี)",
+        "content": "## ส่งซ้ำ/ย้อนหลังรูปที่ค้างหรือ OCR ล้มเหลว (#18)\nดึงแถวใน line_gate_images ที่ forwardStatus!=forwarded หรือ ocrStatus=failed แล้วกรองเฉพาะ fetchStatus=fetched ส่งเข้า Gate Process and Forward Image ใหม่ (อ่าน OCR ซ้ำถ้ายัง failed)",
         "height": 192,
-        "width": 560
+        "width": 780
+      }
+    },
+    {
+      "id": "c26def74-740b-4afb-af49-be455c3f8f23",
+      "name": "Filter Fetched Images",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.3,
+      "position": [
+        720,
+        544
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-fetch-status-fetched",
+              "leftValue": "={{ $('Get Failed Images').item.json.fetchStatus || '' }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "fetched"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
       }
     }
   ],
-  "connections": {
-    "Start Replay": {
-      "main": [
-        [
-          {
-            "node": "Get Failed Rows",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Get Failed Images",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Get Failed Rows": {
-      "main": [
-        [
-          {
-            "node": "Replay to Gate Server",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Replay to Gate Server": {
-      "main": [
-        [
-          {
-            "node": "Mark Replay Result",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Get Failed Images": {
-      "main": [
-        [
-          {
-            "node": "Replay Failed Image",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+  "nodeGroups": [],
+  "activeVersion": null,
+  "tags": [
+    {
+      "id": "0TBYcg1uugFVAl2c",
+      "name": "gate"
     }
-  }
+  ],
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "parentFolderId": null,
+  "description": "กดรันเองเพื่อส่งซ้ำแถวข้อความ failed ใน line_gate_inbox และแถวรูปที่ยังไม่ forwarded หรือ ocrStatus=failed ใน line_gate_images ไป gate.smilesboo.com",
+  "scopes": [
+    "execution:reveal",
+    "workflow:create",
+    "workflow:delete",
+    "workflow:disableRedaction",
+    "workflow:enableRedaction",
+    "workflow:execute",
+    "workflow:execute-chat",
+    "workflow:export",
+    "workflow:import",
+    "workflow:list",
+    "workflow:move",
+    "workflow:publish",
+    "workflow:read",
+    "workflow:share",
+    "workflow:unpublish",
+    "workflow:unshare",
+    "workflow:update"
+  ],
+  "canExecute": true
 }
