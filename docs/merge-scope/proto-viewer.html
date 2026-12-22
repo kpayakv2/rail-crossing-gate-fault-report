@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>โปรโตไทป์ สสญ.อย. — LINE → ฐานข้อมูลเว็บ → ตะกร้าส่งแอปแขวง</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --navy: #1B365D;
+      --navy-dark: #102A43;
+      --bg: #F4F6F9;
+      --card: #FFFFFF;
+      --border: #D9E2EC;
+      --text: #102A43;
+      --muted: #52606D;
+      --ok: #0F766E;
+      --warn: #B45309;
+      --danger: #B91C1C;
+      --line-bg: #DCE7F5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'IBM Plex Sans Thai', system-ui, -apple-system, sans-serif;
+      font-size: 15px;
+      color: var(--text);
+      background: var(--bg);
+    }
+    header {
+      background: var(--navy);
+      color: #FFF;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 3px solid #D97706;
+    }
+    header h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    header .sub { font-size: 13px; color: #CBD5E1; margin-top: 2px; }
+    .hdr-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pill {
+      background: rgba(255,255,255,0.14);
+      color: #FFF;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #FFF;
+      color: var(--text);
+      padding: 8px 14px;
+      min-height: 40px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    button.primary { background: var(--navy); color: #FFF; border-color: var(--navy); }
+    button.danger { background: #FFF; color: var(--danger); border-color: #FCA5A5; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .wrap { padding: 16px 20px; max-width: 1500px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: 430px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 1020px) { .grid-2 { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .panel-head {
+      background: #F8FAFC;
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .panel-body { padding: 14px; }
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .presets button { min-height: 34px; padding: 4px 10px; font-size: 13px; font-weight: 500; }
+    textarea {
+      width: 100%;
+      min-height: 110px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 14px;
+      resize: vertical;
+    }
+    .send-row { display: flex; gap: 8px; margin-top: 8px; justify-content: space-between; align-items: center; }
+    .chat-box {
+      margin-top: 12px;
+      background: var(--line-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      max-height: 520px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg-user {
+      align-self: flex-end;
+      background: #A7F3D0;
+      color: #064E3B;
+      padding: 8px 12px;
+      border-radius: 10px 10px 2px 10px;
+      max-width: 88%;
+      white-space: pre-wrap;
+      font-size: 13.5px;
+    }
+    .msg-bot {
+      align-self: flex-start;
+      background: #FFF;
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      border-radius: 10px 10px 10px 2px;
+      max-width: 92%;
+      white-space: pre-wrap;
+      font-size: 13.5px;
+    }
+    .qr-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .qr-btn {
+      background: #EFF6FF;
+      border: 1px solid #3B82F6;
+      color: #1D4ED8;
+      border-radius: 18px;
+      min-height: 34px;
+      padding: 4px 12px;
+      font-size: 13px;
+    }
+    .flex-card {
+      align-self: flex-start;
+      width: 100%;
+      max-width: 340px;
+      background: #FFF;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .flex-hdr { background: var(--navy); color: #FFF; padding: 10px 12px; }
+    .flex-hdr .t { font-weight: 700; font-size: 14px; }
+    .flex-hdr .badge {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #FFF;
+    }
+    .flex-body { padding: 10px 12px; }
+    .flex-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 0;
+      border-bottom: 1px solid #EEF2F6;
+      font-size: 12.5px;
+    }
+    .flex-row:last-child { border-bottom: none; }
+    .flex-row .k { color: var(--muted); flex: 0 0 38%; }
+    .flex-row .v { font-weight: 600; text-align: right; word-break: break-word; }
+    .flex-ftr { background: #F8FAFC; padding: 7px 12px; font-size: 11.5px; color: #64748B; border-top: 1px solid #EEF2F6; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .kpi { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; background: #F8FAFC; }
+    .kpi .num { font-size: 22px; font-weight: 700; color: var(--navy); }
+    .kpi .lbl { font-size: 12.5px; color: var(--muted); }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; vertical-align: top; }
+    th { background: #F8FAFC; font-weight: 700; white-space: nowrap; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; }
+    .tag-open { background: #FEE2E2; color: #991B1B; }
+    .tag-closed { background: #DCFCE7; color: #166534; }
+    .tag-prog { background: #FEF3C7; color: #92400E; }
+    .tag-withdrawn { background: #E2E8F0; color: #475569; text-decoration: line-through; }
+    .muted { color: var(--muted); font-size: 12.5px; }
+    .tag-ok { background: #DCFCE7; color: #166534; }
+    .tag-pending { background: #FEF3C7; color: #92400E; }
+    .prop-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .prop-actions button { min-height: 34px; padding: 4px 12px; font-size: 13px; }
+    .prop-text { white-space: pre-wrap; max-width: 320px; font-size: 12.5px; }
+  </style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>โปรโตไทป์ สสญ.อย. (อยุธยา) — LINE → SQLite → ตะกร้าส่งแอปแขวง</h1>
+    <div class="sub">ฐานทดสอบแยกขาดจากฐานจริง · ตอบกลับด้วยปุ่ม Quick Reply และการ์ด Flex · ส่งต่อคิว 30 คอลัมน์</div>
+  </div>
+  <div class="hdr-actions">
+    <span class="pill" id="statusPill">กำลังโหลด...</span>
+    <button type="button" onclick="loadState()">รีเฟรช</button>
+    <button type="button" class="danger" onclick="resetProto()">รีเซ็ตฐานทดสอบ</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="grid-2">
+    <section class="panel">
+      <div class="panel-head">
+        <span>1. จำลองกลุ่ม LINE ทดสอบ (อยุธยา)</span>
+        <span class="muted">ลองกดส่งทีละขั้นหรือพิมพ์เอง</span>
+      </div>
+      <div class="panel-body">
+        <div class="presets">
+          <button type="button" onclick="fillPreset('open_ask')">① แจ้งเสีย (ลืมจัดคนเฝ้า → บอตถาม)</button>
+          <button type="button" onclick="fillPreset('progress')">② ความคืบหน้า + โทรเลข</button>
+          <button type="button" onclick="fillPreset('close')">③ แจ้งใช้ได้ + ความเสียหาย</button>
+          <button type="button" onclick="fillPreset('repair_open')">④ แจ้งซ่อม (#1)</button>
+          <button type="button" onclick="fillPreset('repair_close')">⑤ แจ้งใช้ได้ #1</button>
+          <button type="button" onclick="sendUnsend()">ยกเลิกข้อความล่าสุด (unsend)</button>
+        </div>
+        <textarea id="msgInput" placeholder="พิมพ์ข้อความแบบแพทเทิร์น เช่น&#10;แจ้งเสีย แขวงอยุธยา กม.70+578.25&#10;อาการ คานลงแล้วไม่ขึ้น&#10;สภาพ ใช้ไม่ได้"></textarea>
+        <div class="send-row">
+          <span class="muted" id="lastMsgNote">ยังไม่มีข้อความในรอบนี้</span>
+          <button type="button" class="primary" onclick="sendText()">ส่งข้อความเข้าบอต</button>
+        </div>
+        <div class="chat-box" id="chatBox"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <span>2. ฐานข้อมูลเว็บ (แขวงอยุธยา)</span>
+        <span class="muted">บันทึกอัตโนมัติเฉพาะรายการที่ยืนยัน/ครบแล้ว</span>
+      </div>
+      <div class="panel-body">
+        <div class="kpis" id="kpiGrid"></div>
+        <h3 style="margin:6px 0 8px;font-size:15px;">เหตุขัดข้อง (ระดับด่วนที่สุด · fault)</h3>
+        <div class="table-scroll">
+          <table id="faultTable">
+            <thead>
+              <tr>
+                <th>ID</th><th>เครื่องกั้น / PointID</th><th>โทรเลข ① → ②</th><th>อาการ / สาเหตุ</th>
+                <th>สภาพ / เฝ้า / ซ่อม</th><th>ผู้แก้ไข / ความเสียหาย</th><th>สถานะ</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <h3 style="margin:16px 0 8px;font-size:15px;">ข้อรอซ่อมระดับปกติ (แจ้งซ่อม · repair_item)</h3>
+        <div class="table-scroll">
+          <table id="repairTable">
+            <thead>
+              <tr><th>ข้อ</th><th>เครื่องกั้น / PointID</th><th>รายการ</th><th>รายละเอียดซ่อม / ผู้แก้</th><th>สถานะ</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <span>2.5 ข้อเสนอรอคนแขวงตรวจ (proposal)</span>
+      <span class="muted">แจ้งเสียที่ไม่มีโทรเลขจะมารอที่นี่ · ยืนยันแล้วจึงเปิดเหตุขัดข้องและเข้าตะกร้า</span>
+    </div>
+    <div class="panel-body table-scroll">
+      <table id="proposalTable">
+        <thead>
+          <tr><th>ข้อ</th><th>ข้อความต้นทาง</th><th>ชนิด / เครื่องกั้น</th><th>ข้อมูลที่อ่านได้</th><th>สถานะ</th><th>ดำเนินการ</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <span>3. ตะกร้าส่งแอปแขวง (app_basket · คิวทางเดียวไป Google Sheet 30 คอลัมน์)</span>
+      <span class="muted" id="sheetSyncInfo"></span>
+      <button type="button" id="basketSyncBtn" onclick="syncBasket()">ส่งตะกร้าเข้าชีตอีกครั้ง</button>
+    </div>
+    <div class="panel-body table-scroll">
+      <table id="basketTable">
+        <thead>
+          <tr>
+            <th>BasketID</th><th>Action</th><th>Level</th><th>PointID</th><th>ItemRef</th>
+            <th>Text</th><th>Cause</th><th>Usability / Watch / Repair</th>
+            <th>Tg1</th><th>Tg2</th><th>RepairDetail</th><th>Counterparty / Damage</th>
+            <th>Status</th><th>SheetSync</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+const PRESETS = {
+  open_ask: "แจ้งเสีย แขวงอยุธยา กม.70+578.25\nอาการ คานลงแล้วไม่ขึ้น\nสภาพ ใช้ไม่ได้",
+  progress: "ความคืบหน้า แขวงอยุธยา กม.70+578.25\nโทรเลข อง.91 ลว.14 ธ.ค.69 06.40 น.\nสาเหตุ ไฟจากการไฟฟ้าดับ\nสถานะ รออะไหล่",
+  close: "แจ้งใช้ได้ แขวงอยุธยา กม.70+578.25\nโทรเลข อง.95 ลว.14 ธ.ค.69 11.20 น.\nการซ่อม เปลี่ยนฟิวส์ชุดควบคุม\nอะไหล่ ฟิวส์ 1 ตัว\nแก้ไขโดย นายตัวอย่าง\nความเสียหาย 1,500 บาท",
+  repair_open: "แจ้งซ่อม แขวงอยุธยา กม.70+578.25\nรายการ ไฟวาบดวงซ้ายไม่ติด",
+  repair_close: "แจ้งใช้ได้ แขวงอยุธยา กม.70+578.25 #1\nการซ่อม เปลี่ยนหลอดไฟวาบ\nแก้ไขโดย นายตัวอย่าง",
+};
+let lastMessageId = null;
+
+function esc(s) {
+  return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
+function fillPreset(key) {
+  document.getElementById("msgInput").value = PRESETS[key] || "";
+}
+
+function appendUserBubble(text) {
+  const box = document.getElementById("chatBox");
+  const div = document.createElement("div");
+  div.className = "msg-user";
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderBotReply(reply) {
+  const box = document.getElementById("chatBox");
+  if (reply.type === "flex" && reply.contents) {
+    const b = reply.contents;
+    const hdr = b.header?.contents || [];
+    const title = hdr[0]?.text || "การ์ดสรุป";
+    const badge = hdr[1]?.contents?.[0]?.text || "";
+    const badgeColor = hdr[1]?.backgroundColor || "#0F766E";
+    const rows = (b.body?.contents || []).filter(c => c.type === "box");
+    const ftr = b.footer?.contents?.[0]?.text || "";
+    const card = document.createElement("div");
+    card.className = "flex-card";
+    card.innerHTML = `
+      <div class="flex-hdr">
+        <div class="t">${esc(title)}</div>
+        <span class="badge" style="background:${esc(badgeColor)}">${esc(badge)}</span>
+      </div>
+      <div class="flex-body">
+        ${rows.map(r => `<div class="flex-row"><span class="k">${esc(r.contents?.[0]?.text)}</span><span class="v">${esc(r.contents?.[1]?.text)}</span></div>`).join("")}
+      </div>
+      <div class="flex-ftr">${esc(ftr)}</div>
+    `;
+    box.appendChild(card);
+  } else {
+    const div = document.createElement("div");
+    div.className = "msg-bot";
+    div.textContent = reply.text || JSON.stringify(reply);
+    const items = reply.quickReply?.items || [];
+    if (items.length) {
+      const bar = document.createElement("div");
+      bar.className = "qr-bar";
+      items.forEach(it => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "qr-btn";
+        btn.textContent = it.action?.label || "";
+        btn.onclick = () => sendPostback(it.action?.data || "", it.action?.label || "");
+        bar.appendChild(btn);
+      });
+      div.appendChild(bar);
+    }
+    box.appendChild(div);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendText() {
+  const text = document.getElementById("msgInput").value.trim();
+  if (!text) return;
+  appendUserBubble(text);
+  const res = await fetch("/api/proto/simulate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "text", text }),
+  }).then(r => r.json());
+  lastMessageId = res.message_id || lastMessageId;
+  document.getElementById("lastMsgNote").textContent = lastMessageId ? `messageId ล่าสุด: ${lastMessageId}` : "";
+  (res.replies || []).forEach(renderBotReply);
+  if (res.state) renderState(res.state);
+}
+
+async function sendPostback(data, label) {
+  appendUserBubble(`[กดปุ่ม] ${label}`);
+  const res = await fetch("/api/proto/simulate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "postback", data }),
+  }).then(r => r.json());
+  (res.replies || []).forEach(renderBotReply);
+  if (res.state) renderState(res.state);
+}
+
+async function sendUnsend() {
+  if (!lastMessageId) {
+    alert("ส่งข้อความก่อนอย่างน้อย 1 ข้อความจึงจะทดสอบ unsend ได้ครับ");
+    return;
+  }
+  appendUserBubble(`[ยกเลิกข้อความ] ${lastMessageId}`);
+  const res = await fetch("/api/proto/simulate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "unsend", message_id: lastMessageId }),
+  }).then(r => r.json());
+  if (res.state) renderState(res.state);
+}
+
+async function resetProto() {
+  const res = await fetch("/api/proto/reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  }).then(r => r.json());
+  document.getElementById("chatBox").innerHTML = "";
+  lastMessageId = null;
+  document.getElementById("lastMsgNote").textContent = "รีเซ็ตฐานทดสอบแล้ว";
+  if (res.state) renderState(res.state);
+}
+
+async function reviewProposal(id, action) {
+  const label = action === "confirm" ? "ยืนยัน" : "ปัดตก";
+  if (!confirm(`${label}ข้อเสนอข้อ ${id} ใช่หรือไม่`)) return;
+  const r = await fetch(`/api/proto/proposals/${id}/review`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action }),
+  });
+  const res = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    alert(res.error || `ทำไม่สำเร็จ (HTTP ${r.status})`);
+    await loadState();
+    return;
+  }
+  if (res.state) renderState(res.state);
+}
+
+async function syncBasket() {
+  const btn = document.getElementById("basketSyncBtn");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/proto/basket/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    }).then(r => r.json());
+    if (!res.webhook_configured) alert("ยังไม่ได้ตั้ง PROTO_GSHEET_WEBHOOK_URL จึงยังส่งเข้าชีตไม่ได้");
+    await new Promise(r => setTimeout(r, 1500));  // ส่งในเธรดพื้นหลัง รอครู่แล้วโหลดสถานะใหม่
+    await loadState();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderProposals(list) {
+  const rows = (list || []).map(p => {
+    const kind = { open_fault: "เปิดเหตุขัดข้อง", fault_progress: "ความคืบหน้า", registry_change: "ปรับทะเบียน" }[p.proposal_kind] || p.proposal_kind;
+    const fields = Object.entries(p.payload || {})
+      .filter(([k, v]) => !k.startsWith("source") && (typeof v === "string" || typeof v === "number") && String(v).trim() !== "")
+      .slice(0, 8)
+      .map(([k, v]) => `<div><span class="muted">${esc(k)}</span> ${esc(v)}</div>`).join("");
+    const done = p.status !== "pending";
+    const cls = p.status === "pending" ? "tag-pending" : (p.status === "dismissed" || p.status === "withdrawn" ? "tag-withdrawn" : "tag-ok");
+    const statusTxt = { pending: "รอตรวจ", confirmed: "ยืนยันแล้ว", dismissed: "ปัดตกแล้ว", withdrawn: "ถอนแล้ว" }[p.status] || p.status;
+    return `<tr>
+      <td><b>P${p.id}</b></td>
+      <td><div class="prop-text">${esc(p.raw_text || "—")}</div></td>
+      <td>${esc(kind)}<br><span class="muted">${esc(p.point_id || ("กม." + (p.raw_km || "?")))} ${p.km_match_status ? "· " + esc(p.km_match_status) : ""}</span></td>
+      <td>${fields || "—"}</td>
+      <td><span class="tag ${cls}">${esc(statusTxt)}${p.auto_applied ? " (อัตโนมัติ)" : ""}</span></td>
+      <td>${done ? `<span class="muted">${esc(p.reviewed_by || "")}</span>` : `<div class="prop-actions">
+        <button type="button" class="primary" onclick="reviewProposal(${p.id}, 'confirm')">ยืนยัน</button>
+        <button type="button" class="danger" onclick="reviewProposal(${p.id}, 'dismiss')">ปัดตก</button></div>`}</td>
+    </tr>`;
+  }).join("");
+  document.querySelector("#proposalTable tbody").innerHTML = rows || `<tr><td colspan="6" class="muted">ยังไม่มีข้อเสนอ</td></tr>`;
+}
+
+function renderState(st) {
+  const openFaults = (st.faults || []).filter(f => !f.cancel_telegram).length;
+  const openRepairs = (st.repair_items || []).filter(r => r.status === "open").length;
+  const pendingProps = (st.proposals || []).filter(p => p.status === "pending").length;
+  const unsynced = (st.app_basket || []).filter(b => b.sheet_sync_status !== "synced").length;
+  document.getElementById("statusPill").textContent = `อยุธยา ${(st.gates || []).length} เครื่อง · รอตรวจ ${pendingProps} · ตะกร้า ${(st.app_basket || []).length} แถว`;
+  document.getElementById("sheetSyncInfo").textContent = st.webhook_configured
+    ? `เชื่อมต่อ Google Sheet Webhook แล้ว · ยังไม่ขึ้นชีต ${unsynced} แถว`
+    : "ยังไม่เชื่อม Google Sheet Webhook (ดูข้อมูลคิวในตารางนี้ได้ทันที)";
+  renderProposals(st.proposals);
+
+  document.getElementById("kpiGrid").innerHTML = `
+    <div class="kpi"><div class="num">${(st.gates || []).length}</div><div class="lbl">เครื่องกั้นอยุธยา</div></div>
+    <div class="kpi"><div class="num">${openFaults}</div><div class="lbl">เหตุขัดข้องเปิดค้าง</div></div>
+    <div class="kpi"><div class="num">${pendingProps}</div><div class="lbl">ข้อเสนอรอตรวจ</div></div>
+    <div class="kpi"><div class="num">${openRepairs}</div><div class="lbl">ข้อรอซ่อมค้าง</div></div>
+    <div class="kpi"><div class="num">${(st.app_basket || []).length}</div><div class="lbl">รายการในตะกร้า</div></div>
+  `;
+
+  document.querySelector("#faultTable tbody").innerHTML = (st.faults || []).map(f => {
+    const isClosed = !!f.cancel_telegram;
+    return `<tr>
+      <td>F${f.id}</td>
+      <td><b>${esc(f.gate_type)} กม.${esc(f.km)}</b><br><span class="muted">${esc(f.point_id)}</span></td>
+      <td>① ${esc(f.report_telegram)} (${esc(f.reported_at)})<br>${isClosed ? `② ${esc(f.cancel_telegram)} (${esc(f.cancelled_at)})` : "—"}</td>
+      <td>${esc(f.symptom)}<br><span class="muted">${esc(f.cause)}</span></td>
+      <td>${esc(f.usability)}<br>${esc(f.watchkeeper_status)} · ${esc(f.repair_status)}</td>
+      <td>${esc(f.fixed_by || "—")}<br><span class="muted">${esc(f.has_damage || "")} ${esc(f.damage_amount || "")}</span></td>
+      <td><span class="tag ${isClosed ? "tag-closed" : "tag-open"}">${isClosed ? "ปิดแล้ว" : "เปิดค้าง"}</span></td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="7" class="muted">ยังไม่มีเหตุขัดข้อง</td></tr>`;
+
+  document.querySelector("#repairTable tbody").innerHTML = (st.repair_items || []).map(r => {
+    const cls = r.status === "open" ? "tag-open" : (r.status === "closed" ? "tag-closed" : "tag-withdrawn");
+    return `<tr>
+      <td><b>#${r.item_no}</b></td>
+      <td>${esc(r.gate_type)} กม.${esc(r.km)}<br><span class="muted">${esc(r.point_id)}</span></td>
+      <td>${esc(r.item_text)}</td>
+      <td>${esc(r.repair_detail || "—")}<br><span class="muted">${esc(r.fixed_by || "")}</span></td>
+      <td><span class="tag ${cls}">${esc(r.status)}</span></td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="5" class="muted">ยังไม่มีข้อรอซ่อม</td></tr>`;
+
+  document.querySelector("#basketTable tbody").innerHTML = (st.app_basket || []).map(b => {
+    const actCls = b.action === "open" ? "tag-open" : b.action === "close" ? "tag-closed" : b.action === "withdraw" ? "tag-withdrawn" : "tag-prog";
+    return `<tr>
+      <td><code>${esc(b.basket_id)}</code></td>
+      <td><span class="tag ${actCls}">${esc(b.action)}</span></td>
+      <td>${esc(b.level)}</td>
+      <td>${esc(b.point_id)}</td>
+      <td>${esc(b.item_ref)}</td>
+      <td>${esc(b.text_body)}</td>
+      <td>${esc(b.cause)}</td>
+      <td>${esc(b.usability)} / ${esc(b.watchkeeper)} / ${esc(b.repair_status)}</td>
+      <td>${esc(b.tg1_from || "")}${esc(b.tg1_no || "")} ${esc(b.tg1_date || "")}</td>
+      <td>${esc(b.tg2_from || "")}${esc(b.tg2_no || "")} ${esc(b.tg2_date || "")}</td>
+      <td>${esc(b.repair_detail)}</td>
+      <td>${esc(b.counterparty || "")} ${esc(b.has_damage || "")} ${esc(b.damage_amount || "")}</td>
+      <td>${esc(b.status)}</td>
+      <td>${esc(b.sheet_sync_status)}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="14" class="muted">ยังไม่มีรายการในตะกร้า</td></tr>`;
+}
+
+async function loadState() {
+  const st = await fetch("/api/proto/state").then(r => r.json());
+  renderState(st);
+}
+loadState();
+</script>
+</body>
+</html>

@@ -16,7 +16,31 @@ THAI_MONTHS = [
     "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
     "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
 ]
-THAI_MONTH_MAP = {m: idx + 1 for idx, m in enumerate(THAI_MONTHS)}
+THAI_MONTH_MAP = {
+    **{m: idx + 1 for idx, m in enumerate(THAI_MONTHS)},
+    "มค": 1, "มกราคม": 1,
+    "กพ": 2, "กุมภาพันธ์": 2,
+    "มีค": 3, "มีนาคม": 3,
+    "เมย": 4, "เมษายน": 4,
+    "พค": 5, "พฤษภาคม": 5,
+    "มิย": 6, "มิถุนายน": 6,
+    "กค": 7, "กรกฎาคม": 7,
+    "สค": 8, "สิงหาคม": 8,
+    "กย": 9, "กันยายน": 9,
+    "ตค": 10, "ตุลาคม": 10,
+    "พย": 11, "พฤศจิกายน": 11,
+    "ธค": 12, "ธันวาคม": 12,
+}
+
+_THAI_DATE_PREFIX_RE = re.compile(
+    r"^(?:ประจำ\s*วัน\s*(?:(?:จันทร์|อังคาร|พุธ|พฤหัสบดี|พฤหัส|ศุกร์|เสาร์|อาทิตย์)\s*)?(?:ที่\s*)?|"
+    r"(?:วัน\s*)?(?:จันทร์|อังคาร|พุธ|พฤหัสบดี|พฤหัส|ศุกร์|เสาร์|อาทิตย์)\s*(?:ที่\s*)?|"
+    r"ประจำ\s*วันที่\s*|วันที่\s*)"
+)
+
+
+def _strip_thai_date_prefix(raw: str) -> str:
+    return _THAI_DATE_PREFIX_RE.sub("", raw.strip()).strip()
 
 
 def _gate_between(g: dict[str, Any]) -> str:
@@ -190,9 +214,9 @@ def extract_cause(text: str) -> str:
         return "โจรกรรม/ทำลายทรัพย์สิน"
     if any(k in text for k in ("หม้อแปลง", "ตัวต้านทาน", "สายไฟ", "ไฟฟ้า")):
         return "ระบบไฟฟ้า"
-    if any(k in text for k in ("นับล้อ", "ไฟตอน", "เซนเซอร์", "ควบคุม")):
+    if any(k in text for k in ("นับล้อ", "นับเพลา", "เพลาล้อ", "ไฟตอน", "เซนเซอร์", "เซ็นเซอร์", "ควบคุม")):
         return "ระบบควบคุม"
-    if any(k in text for k in ("ไฮดรอลิค", "มอเตอร์", "คาน")):
+    if any(k in text for k in ("ไฮดรอลิค", "มอเตอร์", "เฟือง", "สปริง", "สลัก", "กลไก", "โซ่", "ลวดสลิง")):
         return "กลไกคาน"
     if any(k in text for k in ("น้ำท่วม", "อุทกภัย")):
         return "อุทกภัย"
@@ -223,15 +247,39 @@ def normalize_thai_date(txt: str) -> str:
 def extract_telegram_and_date(text: str) -> tuple[str, str]:
     tel = ""
     date_txt = ""
-    m_tel = re.search(r"โทรเลข\s+([^\s]+)\s+ลว\.?\s*(\d{1,2}\s*[^\s\d]+\s*\d{2,4})", text)
+    m_tam = re.search(
+        r"ตาม\s+(?:โทรเลข|ท\.)\s*([^\s]+)\s+เลขที่\s*([^\s]+)\s+(?:ลงวันที่|ลว\.?)\s*(\d{1,2}\s*[^\s\d]+\s*\d{2,4})",
+        text,
+    )
+    if m_tam:
+        prefix = m_tam.group(1).strip()
+        if not prefix.startswith("ท."):
+            prefix = f"ท.{prefix}"
+        tel = f"{prefix} เลขที่ {m_tam.group(2).strip()}"
+        date_txt = normalize_thai_date(m_tam.group(3))
+        return tel, date_txt
+
+    m_tel = re.search(
+        r"โทรเลข\s+([^\s]+\.(?:\s*\d+[^\s]*|[^\s]*)|[^\s]+)\s+ลว\.?\s*(\d{1,2}\s*[^\s\d]+\s*\d{2,4})",
+        text,
+    )
     if m_tel:
-        tel = m_tel.group(1).strip()
+        tel = re.sub(r"\s+", " ", m_tel.group(1)).strip()
         date_txt = normalize_thai_date(m_tel.group(2))
         return tel, date_txt
-    m_tel_only = re.search(r"โทรเลข\s+([^\s]+)", text)
-    if m_tel_only:
-        tel = m_tel_only.group(1).strip()
-    m_date = re.search(r"ชำรุดวันที่\s*(\d{1,2}\s*[^\s\d]+\s*\d{2,4})", text)
+
+    m_tam_only = re.search(r"ตาม\s+(?:โทรเลข|ท\.)\s*([^\s]+)\s+เลขที่\s*([^\s]+)", text)
+    if m_tam_only:
+        prefix = m_tam_only.group(1).strip()
+        if not prefix.startswith("ท."):
+            prefix = f"ท.{prefix}"
+        tel = f"{prefix} เลขที่ {m_tam_only.group(2).strip()}"
+    else:
+        m_tel_only = re.search(r"โทรเลข\s+([^\s]+\.(?:\s*\d+[^\s]*|[^\s]*)|[^\s]+)", text)
+        if m_tel_only:
+            tel = re.sub(r"\s+", " ", m_tel_only.group(1)).strip()
+
+    m_date = re.search(r"(?:ชำรุดวันที่|ลงวันที่|ลว\.?)\s*(\d{1,2}\s*[^\s\d]+\s*\d{2,4})", text)
     if m_date:
         date_txt = normalize_thai_date(m_date.group(1))
     return tel, date_txt
@@ -311,7 +359,7 @@ def date_to_iso(raw: str | None) -> str | None:
     """แปลงวันที่ไทยหรือ YYYY-MM-DD เป็น YYYY-MM-DD สำหรับเทียบความต่างวันที่"""
     if not raw:
         return None
-    s = normalize_thai_date(str(raw))
+    s = _strip_thai_date_prefix(normalize_thai_date(str(raw)))
     m_iso = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", s)
     if m_iso:
         y = int(m_iso.group(1))
@@ -392,9 +440,30 @@ KHAENG_ALIAS_MAP: dict[str, str] = {
     "หด": "หาดใหญ่",
     "ฉะเชิงเทรา": "ฉะเชิงเทรา",
     "ฉช": "ฉะเชิงเทรา",
+    "ฉท": "ฉะเชิงเทรา",
     "ศรีราชา": "ศรีราชา",
     "ศช": "ศรีราชา",
+    "ศศ": "ศรีราชา",
 }
+
+CANONICAL_GATE_TYPES = {"ก.0", "ก.1", "ก.2", "ก.3", "ก.4", "ข.1", "ข.2"}
+_NON_GATE_KEYWORDS = ("ไฟกระพริบ", "ป้ายจราจร", "ป้ายหยุด", "เซ็นเซอร์", "เซนเซอร์", "สัญญาณไฟจราจร")
+
+
+def _is_non_gate_type(raw_type: str | None) -> bool:
+    txt = to_arabic(raw_type or "")
+    if not txt or txt in CANONICAL_GATE_TYPES:
+        return False
+    return any(k in txt for k in _NON_GATE_KEYWORDS)
+
+
+def _normalize_scope_name(raw_scope: str | None) -> str:
+    s = to_arabic(raw_scope or "")
+    if "นอก" in s and "ทางคู่" in s:
+        return "นอกทางคู่"
+    if "ใน" in s and "ทางคู่" in s:
+        return "ในทางคู่"
+    return ""
 
 CANONICAL_SYMPTOMS = {
     "คานลงแล้วไม่ขึ้น",
@@ -594,7 +663,7 @@ def _build_item_proposal(
             "raw_text": raw_text,
         }
         for k, v in extra.items():
-            if k not in payload and v:
+            if k not in payload and (v or isinstance(v, bool)):
                 payload[k] = v
         return {
             "proposal_kind": "open_fault",
@@ -629,7 +698,7 @@ def _build_item_proposal(
             "raw_text": raw_text,
         }
         for k, v in extra.items():
-            if k not in payload and v:
+            if k not in payload and (v or isinstance(v, bool)):
                 payload[k] = v
         return {
             "proposal_kind": "open_fault",
@@ -650,7 +719,7 @@ def _build_item_proposal(
     web_work = existing.get("repair_status") or existing.get("work") or ""
     if work_status not in ("—", "") and web_work and work_status != web_work:
         diffs.append(f"สถานะใหม่ ({web_work} → {work_status})")
-    if is_closed_today and "แก้ไขแล้ว" not in (web_work, work_status):
+    if is_closed_today and not any("แก้ไขแล้ว" in d for d in diffs):
         diffs.append("แก้ไขแล้ววันนี้")
     web_tel = existing.get("report_telegram") or existing.get("tel") or "—"
     if telegram not in ("—", "") and web_tel in ("—", "", None):
@@ -683,7 +752,7 @@ def _build_item_proposal(
         **stated,
     }
     for k, v in extra.items():
-        if k not in payload and v:
+        if k not in payload and (v or isinstance(v, bool)):
             payload[k] = v
     return {
         "proposal_kind": "fault_progress",
@@ -905,10 +974,34 @@ def generate_proposals_from_ocr_payload(
     resolved_items = ocr_data.get("resolved_items") if isinstance(ocr_data.get("resolved_items"), list) else []
     oos_items = ocr_data.get("out_of_service_items") if isinstance(ocr_data.get("out_of_service_items"), list) else []
 
+    resolved_keys: set[tuple[str, Any]] = set()
+    for it in resolved_items:
+        if not isinstance(it, dict) or _is_non_gate_type(it.get("gate_type")):
+            continue
+        r_km = to_arabic(str(it.get("km") or ""))
+        if not r_km.strip():
+            continue
+        resolved_keys.add(("raw_km", re.sub(r"\s+", "", r_km)))
+        km_res = match_km(r_km, khaeng_gates)
+        if km_res.get("matched"):
+            mg = km_res["matched_gate"]
+            gid = mg.get("id") or gate_id_by_km.get(mg["km"])
+            if gid is not None:
+                resolved_keys.add(("gate_id", gid))
+
     for it in open_items:
-        if not isinstance(it, dict):
+        if not isinstance(it, dict) or _is_non_gate_type(it.get("gate_type")):
             continue
         raw_km = to_arabic(str(it.get("km") or ""))
+        if raw_km.strip():
+            if ("raw_km", re.sub(r"\s+", "", raw_km)) in resolved_keys:
+                continue
+            km_res = match_km(raw_km, khaeng_gates)
+            if km_res.get("matched"):
+                mg = km_res["matched_gate"]
+                gid = mg.get("id") or gate_id_by_km.get(mg["km"])
+                if gid is not None and ("gate_id", gid) in resolved_keys:
+                    continue
         note = to_arabic(str(it.get("note") or ""))
         raw_sym = to_arabic(str(it.get("symptom") or ""))
         raw_cause = to_arabic(str(it.get("cause") or ""))
@@ -941,17 +1034,33 @@ def generate_proposals_from_ocr_payload(
         )
 
     for it in resolved_items:
-        if not isinstance(it, dict):
+        if not isinstance(it, dict) or _is_non_gate_type(it.get("gate_type")):
             continue
         raw_km = to_arabic(str(it.get("km") or ""))
         sym_cause = to_arabic(str(it.get("symptom_or_cause") or ""))
         open_tel = to_arabic(str(it.get("open_telegram") or ""))
         close_tel = to_arabic(str(it.get("close_telegram") or ""))
-        open_date = normalize_thai_date(str(it.get("open_date") or "")) or report_date
-        close_date = normalize_thai_date(str(it.get("close_date") or "")) or report_date
+        raw_open_date = normalize_thai_date(str(it.get("open_date") or ""))
+        raw_close_date = normalize_thai_date(str(it.get("close_date") or ""))
+        close_date = raw_close_date or report_date
+        open_date = raw_open_date or close_date or report_date
         close_time = to_arabic(str(it.get("close_time") or ""))
         tel = open_tel or close_tel or "—"
         raw_line = " · ".join(x for x in (raw_km, sym_cause, f"เปิด {open_tel}" if open_tel else "", f"ปิด {close_tel}" if close_tel else "") if x)
+        extra_resolved: dict[str, Any] = {
+            "cancel_telegram": close_tel or None,
+            "close_telegram": close_tel or None,
+            "close_date": close_date or None,
+            "cancelled_at": close_date or None,
+            "close_time": close_time or None,
+            "open_date_missing": (not bool(raw_open_date)),
+            "repair_detail": f"แก้ไขแล้วตามรายงาน LINE ({close_tel or '—'} {close_date} {close_time})".strip(),
+        }
+        if not raw_open_date and raw_close_date:
+            extra_resolved["note"] = (
+                f"อ่านจากรูปรายงาน LINE (แก้ไขแล้ว · ไม่ระบุวันแจ้งขัดข้อง ใช้ตามวันยกเลิก {close_date} กรุณาตรวจก่อนยืนยัน)"
+                + (f" ({raw_line})" if raw_line else "")
+            )
         proposals.append(
             _build_item_proposal(
                 raw_km,
@@ -968,19 +1077,13 @@ def generate_proposals_from_ocr_payload(
                 is_closed_today=True,
                 raw_text=raw_line,
                 note_prefix="อ่านจากรูปรายงาน LINE (แก้ไขแล้ว)",
-                extra_payload={
-                    "cancel_telegram": close_tel or None,
-                    "close_telegram": close_tel or None,
-                    "close_date": close_date or None,
-                    "close_time": close_time or None,
-                    "repair_detail": f"แก้ไขแล้วตามรายงาน LINE ({close_tel or '—'} {close_date} {close_time})".strip(),
-                },
+                extra_payload=extra_resolved,
                 retired_gates=khaeng_retired,
             )
         )
 
     for oos in oos_items:
-        if not isinstance(oos, dict):
+        if not isinstance(oos, dict) or _is_non_gate_type(oos.get("gate_type")):
             continue
         raw_km = to_arabic(str(oos.get("km") or ""))
         km_res = match_km(raw_km, khaeng_gates) if raw_km else {"status": "กม. ไม่ตรงทะเบียน", "matched": False, "diff_m": None}
@@ -1043,15 +1146,15 @@ def generate_proposals_from_ocr_payload(
     for sc in by_scope:
         if not isinstance(sc, dict):
             continue
-        scope_name = to_arabic(str(sc.get("scope") or ""))
-        if scope_name not in ("นอกทางคู่", "ในทางคู่"):
+        scope_name = _normalize_scope_name(sc.get("scope"))
+        if not scope_name:
             continue
         for bt in (sc.get("by_type") or []):
             if not isinstance(bt, dict):
                 continue
             gt = to_arabic(str(bt.get("gate_type") or ""))
             tot = bt.get("total")
-            if gt and isinstance(tot, (int, float)):
+            if gt in CANONICAL_GATE_TYPES and isinstance(tot, (int, float)):
                 line_counts[(scope_name, gt)] = int(tot)
     if line_counts:
         proposals.extend(_build_type_mismatch_proposals(line_counts, khaeng_gates, source_label="รูปรายงาน LINE"))

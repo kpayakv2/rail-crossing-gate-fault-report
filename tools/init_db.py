@@ -179,6 +179,7 @@ CREATE TABLE gate (
     lng REAL,                            -- พิกัดลองจิจูด
     is_active INTEGER NOT NULL DEFAULT 1,-- 1 = อยู่ในทะเบียนใช้งาน, 0 = ยกเลิก/จำหน่ายแล้ว (ไม่ลบแถว)
     posts TEXT,                          -- เสาโทรเลข (เช่น 382/14-15)
+    point_id TEXT,                       -- รหัสจุดในแอปแขวง (เช่น BP-AY-001)
     pending_confirm TEXT,                -- สรุปคำถามที่รอแขวงยืนยัน
     note TEXT,                           -- หมายเหตุ
     updated_at TEXT NOT NULL
@@ -203,13 +204,18 @@ CREATE TABLE fault (
     cancelled_at TEXT,                   -- วันเวลายกเลิกขัดข้อง
     repair_detail TEXT,                  -- รายละเอียดการซ่อมเมื่อปิดงาน
     spare_parts TEXT,                    -- อะไหล่ที่ใช้ (ไม่มีข้อมูล แสดง 'ไม่มีข้อมูล')
+    fixed_by TEXT,                       -- ผู้แก้ไข (คนที่ซ่อมจนใช้การได้)
+    has_damage TEXT,                     -- ความเสียหาย ('มี' / 'ไม่มี')
+    damage_amount TEXT,                  -- มูลค่าความเสียหาย (บาท)
+    notified_at TEXT,                    -- วันเวลาที่แจ้งเสียครั้งแรก (ใช้เทียบเมื่อโทรเลขมาทีหลัง)
     source_channel TEXT NOT NULL,        -- ที่มาตอนเปิดเหตุ ('web' / 'line')
     source_proposal_id INTEGER,          -- อ้างอิงข้อเสนอจาก LINE (ถ้ามี)
     created_by TEXT NOT NULL,            -- ผู้บันทึกเปิดเหตุ
     created_at TEXT NOT NULL,
     updated_by TEXT NOT NULL,            -- ผู้แก้ไขล่าสุด
     updated_at TEXT NOT NULL,
-    account_username TEXT                -- บัญชีแขวงที่บันทึก
+    account_username TEXT,               -- บัญชีแขวงที่บันทึก
+    auto_applied INTEGER NOT NULL DEFAULT 0 -- 1 = ระบบอัตโนมัตินำเข้าจาก LINE
 );
 
 -- ล็อกกติกา: เครื่องกั้นหนึ่งเครื่องเปิดเหตุขัดข้องค้างได้ทีละหนึ่งเหตุ
@@ -313,7 +319,9 @@ CREATE TABLE proposal (
     reviewed_by TEXT,                    -- ผู้ยืนยันหรือปัดตก
     reviewed_at TEXT,                    -- วันเวลาที่ยืนยันหรือปัดตก
     review_note TEXT,                    -- หมายเหตุการแก้ไขก่อนยืนยัน
-    account_username TEXT                -- บัญชีแขวงที่ดำเนินการ
+    account_username TEXT,               -- บัญชีแขวงที่ดำเนินการ
+    auto_applied INTEGER NOT NULL DEFAULT 0, -- 1 = ระบบอัตโนมัติยืนยันจาก LINE
+    undo_snapshot_json TEXT              -- สภาพเดิมก่อนนำเข้าอัตโนมัติสำหรับกดย้อนกลับ
 );
 
 -- 7. ประวัติทะเบียน (จดทุกครั้งที่ทะเบียนเปลี่ยนหลังคนยืนยันข้อเสนอปรับทะเบียน หรือแก้เอง)
@@ -375,7 +383,8 @@ CREATE TABLE IF NOT EXISTS khaeng_setting (
     live_since TEXT,
     initial_confirmed_at TEXT,
     initial_confirmed_by TEXT,
-    initial_confirmed_account TEXT
+    initial_confirmed_account TEXT,
+    auto_apply_enabled INTEGER NOT NULL DEFAULT 1
 );
 
 -- 12. ป้าย "รอแขวงยืนยัน" รายช่องของเครื่องกั้น
@@ -402,6 +411,118 @@ CREATE TABLE IF NOT EXISTS line_sender_binding (
     bound_account TEXT,
     bound_at TEXT NOT NULL
 );
+
+-- 14. ข้อความ LINE ที่บอตกำลังถามกลับ (ขาดหัวข้อ ไม่รู้แขวง เลือกเครื่องกั้น) ไม่ส่งออกเป็น .sql
+CREATE TABLE IF NOT EXISTS line_ask (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    line_message_id INTEGER REFERENCES line_message(id),
+    group_id TEXT,
+    sender_user_id TEXT,
+    report_json TEXT NOT NULL,           -- ข้อความที่อ่านได้ + คำตอบที่ได้แล้ว
+    question_json TEXT,                  -- คำถามที่ส่งไปล่าสุด (คีย์ ตัวเลือก)
+    status TEXT NOT NULL DEFAULT 'asking', -- asking / done / expired / superseded / cancelled
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+
+-- 15. event LINE ที่ใช้ตอบคำถามไปแล้ว (กันกดปุ่มซ้ำหรือ n8n ส่งซ้ำ)
+CREATE TABLE IF NOT EXISTS line_event_seen (
+    webhook_event_id TEXT PRIMARY KEY,
+    seen_at TEXT NOT NULL
+);
+
+-- 16. ข้อรอซ่อมระดับปกติ (แจ้งซ่อม) เลขข้อเรียงต่อกันในแต่ละเครื่องกั้น ไม่ใช้เลขซ้ำ
+CREATE TABLE IF NOT EXISTS repair_item (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    gate_id INTEGER NOT NULL REFERENCES gate(id),
+    item_no INTEGER NOT NULL,            -- เลขข้อของเครื่องนั้น (#1, #2)
+    item_text TEXT NOT NULL,             -- รายการซ่อม
+    status TEXT NOT NULL DEFAULT 'open', -- open / closed / withdrawn (ยกเลิกข้อความ LINE)
+    opened_at TEXT NOT NULL,
+    opened_line_message_id INTEGER REFERENCES line_message(id),
+    closed_at TEXT,
+    repair_detail TEXT,                  -- รายละเอียดการซ่อมตอนแจ้งใช้ได้
+    fixed_by TEXT,                       -- ผู้แก้ไข
+    closed_line_message_id INTEGER REFERENCES line_message(id),
+    UNIQUE (gate_id, item_no)
+);
+
+-- 17. ตะกร้าส่งแอปแขวง (รายการที่ยืนยันแล้ว รอส่งต่อให้แอปแขวงทางเดียว) ไม่ส่งออกเป็น .sql
+CREATE TABLE IF NOT EXISTS app_basket (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    basket_id TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    khaeng TEXT NOT NULL,
+    gate_id INTEGER REFERENCES gate(id),
+    fault_id INTEGER REFERENCES fault(id),
+    repair_item_id INTEGER REFERENCES repair_item(id),
+    station_item_id INTEGER,             -- ข้อรอซ่อมของสถานี (อุปกรณ์อื่น)
+    point_kind TEXT,                     -- barrier | station (แผ่นที่แอปแขวงต้องลง)
+    source_line_message_id INTEGER REFERENCES line_message(id),
+    source_proposal_id INTEGER REFERENCES proposal(id),
+    action TEXT NOT NULL,                -- 'open' | 'progress' | 'close' | 'withdraw'
+    level TEXT NOT NULL,                 -- 'top' | 'n'
+    point_id TEXT,
+    item_ref TEXT,
+    text_body TEXT,
+    cause TEXT,
+    usability TEXT,
+    watchkeeper TEXT,
+    repair_status TEXT,
+    note TEXT,
+    notified_at TEXT,
+    tg1_from TEXT,
+    tg1_no TEXT,
+    tg1_date TEXT,
+    tg2_from TEXT,
+    tg2_no TEXT,
+    tg2_date TEXT,
+    repair_detail TEXT,
+    spare_parts TEXT,
+    police_report_no TEXT,
+    counterparty TEXT,
+    has_damage TEXT,
+    damage_amount TEXT,
+    photo_urls TEXT,
+    status TEXT NOT NULL DEFAULT 'รอหยิบ',
+    sheet_sync_status TEXT NOT NULL DEFAULT 'pending',
+    sheet_synced_at TEXT,
+    processed_at TEXT,
+    error_text TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_app_basket_sync ON app_basket(sheet_sync_status, id);
+
+-- 18. ทะเบียนสถานี (งานสัญญาณของแอปแขวง แผ่น Stations) ใช้ระบุที่ตั้งของอุปกรณ์อื่นนอกจากเครื่องกั้น
+CREATE TABLE IF NOT EXISTS station (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    khaeng TEXT NOT NULL,
+    station_id TEXT NOT NULL UNIQUE,     -- StationID ของแอปแขวง เช่น sg-ay-3
+    name TEXT NOT NULL,
+    km TEXT,
+    ton TEXT,
+    station_type TEXT,
+    status TEXT,
+    abbr TEXT                            -- ตัวย่อสถานี เช่น อย. (แขวงเติมเอง)
+);
+
+-- 19. ข้อรอซ่อมของอุปกรณ์อื่นที่สถานี (ประแจ สัญญาณ แทร็ค) เลขข้อเรียงต่อกันในแต่ละสถานี
+CREATE TABLE IF NOT EXISTS station_item (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    station_ref INTEGER NOT NULL REFERENCES station(id),
+    item_no INTEGER NOT NULL,
+    equipment TEXT NOT NULL,             -- อุปกรณ์ เช่น ประแจ 21
+    item_text TEXT NOT NULL,             -- อาการหรือรายการซ่อม
+    level TEXT NOT NULL,                 -- 'top' (มากับแจ้งเสีย) | 'n' (แจ้งซ่อม)
+    status TEXT NOT NULL DEFAULT 'open', -- open / closed / withdrawn
+    opened_at TEXT NOT NULL,
+    opened_line_message_id INTEGER REFERENCES line_message(id),
+    closed_at TEXT,
+    repair_detail TEXT,
+    fixed_by TEXT,
+    closed_line_message_id INTEGER REFERENCES line_message(id),
+    UNIQUE (station_ref, item_no)
+);
 """
 
 TABLE_EXPORT_ORDER = [
@@ -418,6 +539,9 @@ TABLE_EXPORT_ORDER = [
     "khaeng_setting",
     "gate_pending_flag",
     "line_sender_binding",
+    "repair_item",
+    "station",
+    "station_item",
 ]
 
 DEFAULT_ACCOUNTS = (
@@ -518,7 +642,8 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
             live_since TEXT,
             initial_confirmed_at TEXT,
             initial_confirmed_by TEXT,
-            initial_confirmed_account TEXT
+            initial_confirmed_account TEXT,
+            auto_apply_enabled INTEGER NOT NULL DEFAULT 1
         );
 
         CREATE TABLE IF NOT EXISTS gate_pending_flag (
@@ -543,13 +668,128 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
             bound_account TEXT,
             bound_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS line_ask (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            line_message_id INTEGER REFERENCES line_message(id),
+            group_id TEXT,
+            sender_user_id TEXT,
+            report_json TEXT NOT NULL,
+            question_json TEXT,
+            status TEXT NOT NULL DEFAULT 'asking',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS line_event_seen (
+            webhook_event_id TEXT PRIMARY KEY,
+            seen_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS repair_item (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            gate_id INTEGER NOT NULL REFERENCES gate(id),
+            item_no INTEGER NOT NULL,
+            item_text TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            opened_at TEXT NOT NULL,
+            opened_line_message_id INTEGER REFERENCES line_message(id),
+            closed_at TEXT,
+            repair_detail TEXT,
+            fixed_by TEXT,
+            closed_line_message_id INTEGER REFERENCES line_message(id),
+            UNIQUE (gate_id, item_no)
+        );
+
+        CREATE TABLE IF NOT EXISTS app_basket (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            basket_id TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL,
+            khaeng TEXT NOT NULL,
+            gate_id INTEGER REFERENCES gate(id),
+            fault_id INTEGER REFERENCES fault(id),
+            repair_item_id INTEGER REFERENCES repair_item(id),
+            station_item_id INTEGER,
+            point_kind TEXT,
+            source_line_message_id INTEGER REFERENCES line_message(id),
+            source_proposal_id INTEGER REFERENCES proposal(id),
+            action TEXT NOT NULL,
+            level TEXT NOT NULL,
+            point_id TEXT,
+            item_ref TEXT,
+            text_body TEXT,
+            cause TEXT,
+            usability TEXT,
+            watchkeeper TEXT,
+            repair_status TEXT,
+            note TEXT,
+            notified_at TEXT,
+            tg1_from TEXT,
+            tg1_no TEXT,
+            tg1_date TEXT,
+            tg2_from TEXT,
+            tg2_no TEXT,
+            tg2_date TEXT,
+            repair_detail TEXT,
+            spare_parts TEXT,
+            police_report_no TEXT,
+            counterparty TEXT,
+            has_damage TEXT,
+            damage_amount TEXT,
+            photo_urls TEXT,
+            status TEXT NOT NULL DEFAULT 'รอหยิบ',
+            sheet_sync_status TEXT NOT NULL DEFAULT 'pending',
+            sheet_synced_at TEXT,
+            processed_at TEXT,
+            error_text TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_app_basket_sync ON app_basket(sheet_sync_status, id);
+
+        CREATE TABLE IF NOT EXISTS station (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            khaeng TEXT NOT NULL,
+            station_id TEXT NOT NULL UNIQUE,     -- StationID ของแอปแขวง เช่น sg-ay-3
+            name TEXT NOT NULL,
+            km TEXT,
+            ton TEXT,
+            station_type TEXT,
+            status TEXT,
+            abbr TEXT                            -- ตัวย่อสถานี เช่น อย. (แขวงเติมเอง)
+        );
+
+        CREATE TABLE IF NOT EXISTS station_item (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            station_ref INTEGER NOT NULL REFERENCES station(id),
+            item_no INTEGER NOT NULL,
+            equipment TEXT NOT NULL,             -- อุปกรณ์ เช่น ประแจ 21
+            item_text TEXT NOT NULL,             -- อาการหรือรายการซ่อม
+            level TEXT NOT NULL,                 -- 'top' (มากับแจ้งเสีย) | 'n' (แจ้งซ่อม)
+            status TEXT NOT NULL DEFAULT 'open', -- open / closed / withdrawn
+            opened_at TEXT NOT NULL,
+            opened_line_message_id INTEGER REFERENCES line_message(id),
+            closed_at TEXT,
+            repair_detail TEXT,
+            fixed_by TEXT,
+            closed_line_message_id INTEGER REFERENCES line_message(id),
+            UNIQUE (station_ref, item_no)
+        );
         """
     )
 
     _add_column_if_missing(conn, "gate", "posts", "posts TEXT")
+    _add_column_if_missing(conn, "app_basket", "point_kind", "point_kind TEXT")
+    _add_column_if_missing(conn, "app_basket", "station_item_id", "station_item_id INTEGER")
+    _add_column_if_missing(conn, "gate", "point_id", "point_id TEXT")
     _add_column_if_missing(conn, "gate", "pending_confirm", "pending_confirm TEXT")
+    _add_column_if_missing(conn, "fault", "fixed_by", "fixed_by TEXT")
+    _add_column_if_missing(conn, "fault", "has_damage", "has_damage TEXT")
+    _add_column_if_missing(conn, "fault", "damage_amount", "damage_amount TEXT")
+    _add_column_if_missing(conn, "fault", "notified_at", "notified_at TEXT")
     _add_column_if_missing(conn, "fault", "account_username", "account_username TEXT")
+    _add_column_if_missing(conn, "fault", "auto_applied", "auto_applied INTEGER NOT NULL DEFAULT 0")
     _add_column_if_missing(conn, "fault_progress", "account_username", "account_username TEXT")
+    _add_column_if_missing(conn, "khaeng_setting", "auto_apply_enabled", "auto_apply_enabled INTEGER NOT NULL DEFAULT 1")
     _add_column_if_missing(conn, "line_message", "khaeng_name", "khaeng_name TEXT")
     _add_column_if_missing(conn, "line_message", "khaeng_status", "khaeng_status TEXT NOT NULL DEFAULT 'unknown'")
     _add_column_if_missing(conn, "line_message", "khaeng_note", "khaeng_note TEXT")
@@ -592,7 +832,9 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
                     reviewed_by TEXT,
                     reviewed_at TEXT,
                     review_note TEXT,
-                    account_username TEXT
+                    account_username TEXT,
+                    auto_applied INTEGER NOT NULL DEFAULT 0,
+                    undo_snapshot_json TEXT
                 )
                 """
             )
@@ -601,7 +843,7 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
                 "source_kind", "source_label", "proposal_kind", "registry_change_kind",
                 "gate_id", "fault_id", "raw_km", "km_match_status", "km_diff_meters",
                 "proposed_payload_json", "status", "reviewed_by", "reviewed_at",
-                "review_note", "account_username",
+                "review_note", "account_username", "auto_applied", "undo_snapshot_json",
             }
             copy_cols = [c for c in prop_cols if c in new_cols]
             cols_sql = ", ".join(copy_cols)
@@ -625,6 +867,8 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
         _add_column_if_missing(conn, "proposal", "source_kind", "source_kind TEXT NOT NULL DEFAULT 'line'")
         _add_column_if_missing(conn, "proposal", "source_label", "source_label TEXT")
         _add_column_if_missing(conn, "proposal", "account_username", "account_username TEXT")
+        _add_column_if_missing(conn, "proposal", "auto_applied", "auto_applied INTEGER NOT NULL DEFAULT 0")
+        _add_column_if_missing(conn, "proposal", "undo_snapshot_json", "undo_snapshot_json TEXT")
 
     conn.execute(
         """

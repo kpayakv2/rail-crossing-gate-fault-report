@@ -5,7 +5,7 @@ Tab `2. หน้าแขวง` lets a khaeng user paste a LINE daily report, 
 ## Sub-features
 
 - `line-parse` turns pasted text in `#lineTextarea` into proposals with `#btnParseLine`.
-- `line-sample` loads the 9 Nov 69 sample with `#btnResetLineSample`.
+- `line-sample` loads the [sample report from 9 Nov 69](<../../../../data/source/รายงานประจำวัน-LINE-2569-11-09.txt>) with `#btnResetLineSample`.
 - `prop-confirm` confirms one proposal (`.btn-prop-confirm`), or a batch (`#btnPropConfirmBatch`, `#btnPropConfirmAllMatched`).
 - `prop-dismiss` dismisses one proposal (`.btn-prop-dismiss`).
 - `prop-edit` edits a proposal before confirming (`.btn-prop-edit`, then `#propEdit<id>`).
@@ -28,6 +28,6 @@ Preconditions:
 
 ## Gotchas
 
-- Not yet driven end to end in a verification run. The first run that does should fix any step above that differs and remove this line.
+- The repository sample was loaded and parsed in a disposable run; one proposal was confirmed and another dismissed, with both statuses verified in the database. Daily confirmation, batch actions, and proposal editing remain untested.
 - The LINE webhook (`POST /webhook/line`) and the n8n image endpoints (`/api/internal/line-images*`) are out of scope here. The verification server runs with empty secrets, so they refuse every call. Verifying them needs a separate plan under `docs/adr/0001-n8n-agent-access-rules.md`.
 - Never paste real LINE text from `C:\gate-data` or n8n tables into a run. Use the repo sample (`data/source/รายงานประจำวัน-LINE-2569-11-09.txt`) or text you write.

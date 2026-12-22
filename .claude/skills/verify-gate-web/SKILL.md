@@ -5,7 +5,7 @@ description: Drive the rail crossing gate fault web app (tools/server.py + proto
 
 # Verify the gate fault web app
 
-The app is one Python stdlib server (`tools/server.py`) that serves the SPA `prototype/index.html` and the JSON API `/api/*` over SQLite. Users sign in by account (5 khaeng accounts, `hq` read-only, `superuser` admin) and work through numbered tabs.
+The app is one Python stdlib server (`tools/server.py`) that serves the SPA `prototype/index.html` and the JSON API `/api/*` over SQLite. Users sign in with a khaeng account for their own khaeng, `hq` for read-only access, or `superuser` for admin access, and work through numbered tabs.
 
 **Never drive the live service.** The live site runs on port `8000` with data in `C:\gate-data`, behind a Cloudflare tunnel. It holds real LINE data. The helper refuses port 8000 and that folder. Do not open `http://127.0.0.1:8000` or `localhost:8000` to verify anything, do not run `gate_supervisor.py` or `server.py --reset`, and do not copy files out of `C:\gate-data`.
 
@@ -25,11 +25,11 @@ Every run lives in `%TEMP%\gate-verify\<run_id>\`: `data\` (scratch DB, removed 
 python .claude/skills/verify-gate-web/scripts/verify_gate.py launch --four-khaengs
 ```
 
-- Seeds a fresh DB from the repo seed (Khon Kaen, 180 gates), and with `--four-khaengs` adds the draft registries of ลำชี นครสวรรค์ ลำปาง แก่งคอย the way go-live did (total 567 active gates). Leave the flag off when only Khon Kaen matters.
-- Sets one random test password on all 7 accounts, stored only in `<run>\credentials.json`. `creds` prints that path. Read it to type into the login form. Never paste it into chat, a commit, or an issue.
+- Seeds a fresh DB from the repo seed (Khon Kaen has 180 gates in the [source registry](../../../data/source/ข้อมูลเครื่องกั้นถนน-สสญ.ขอ.xlsx)). With `--four-khaengs`, it also imports draft registries for ลำชี (124, [source](../../../data/source/ข้อมูลเครื่องกั้นถนน-สสญ.ลช.xlsx)), นครสวรรค์ (96, [source](../../../data/source/ข้อมูลเครื่องกั้นถนน-สสญ.นว.xlsx)), ลำปาง (110, [source](../../../data/source/ข้อมูลเครื่องกั้นถนน-สสญ.ลป.xlsx)), and แก่งคอย (57, [source](<../../../data/source/ข้อมูลเครื่องกั้นถนน ในเขตพื้นที่รับผิดช.pdf>)); together these source-backed registries contain 567 active gates. Leave the flag off when only Khon Kaen matters.
+- Sets one random test password for each default account, stored only in `<run>\credentials.json`. `creds` prints that path. Read it to type into the login form. Never paste it into chat, a commit, or an issue.
 - Starts the server on the first free port from `8020`, with empty `LINE_CHANNEL_SECRET` and `GATE_INTERNAL_SECRET`, so no LINE or n8n call can authenticate to it.
-- Ready means `/api/health` answers, a login succeeds, and `/api/bootstrap` returns 200. It prints `[READY] http://127.0.0.1:<port>` and the health counts. Seed starts with 6 open faults.
-- Startup takes about 5 seconds. Code changes need `stop` then `launch`: the server does not reload.
+- Ready means `/api/health` answers, a login succeeds, and `/api/bootstrap` returns 200. It prints `[READY] http://127.0.0.1:<port>` and the health counts. The seed includes synthetic open faults; treat them as test fixtures, not source data.
+- Wait for the readiness output. Code changes need `stop` then `launch`: the server does not reload.
 
 ## Doctor
 

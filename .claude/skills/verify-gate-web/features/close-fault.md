@@ -22,14 +22,14 @@ Preconditions:
 - Signed in as `khonkaen` with `ชื่อผู้บันทึก` filled.
 - An open fault you own, ideally one from report-fault.md (`VERIFY-001`). Save its row first: `verify_gate.py db "SELECT id, repair_status, cancel_telegram FROM fault WHERE report_telegram='VERIFY-001'" --save close-before`.
 
-- **Pick.** Click nav `5. งานค้าง`. Click the list button whose text starts with `กม.153+163.40` (class `btn-pick-close`). The heading `#closeTitle` reads `ข.1 กม.153+163.40`.
+- **Pick.** Click nav `5. งานค้าง`. Click the list button for the open fault created in report-fault.md (class `btn-pick-close`). The heading `#closeTitle` should show the registered marker selected there.
 - **Progress.** Click chip `กำลังดำเนินการ` under `สถานะงานซ่อม`. Fill `หมายเหตุความคืบหน้า` (`#inpCloseNote`), then click `บันทึกความคืบหน้า` (`#btnSaveProgress`). A new line appears under `บันทึกความคืบหน้า:`. Prove it with `verify_gate.py db "SELECT * FROM fault_progress WHERE fault_id=<id>" --save close-progress`.
 - **Close.** Fill `วันที่ใช้การได้ปกติ *` (`#inpCloseDate`, for example `14 ธ.ค. 69`), `เวลา *` (`#inpCloseTime`, `16:30`), `เลขที่โทรเลขยกเลิกขัดข้อง *` (`#inpCloseTel`, `VERIFY-CLOSE-001`), and `รายละเอียดการซ่อม *` (`#inpCloseFix`). Click `ปิดงาน (ยกเลิกขัดข้อง)` (`#btnCloseJob`). The fault leaves the list, and the `5. งานค้าง` badge goes down by one.
 - **Proof.** Copy a screenshot into `evidence\`. Run `verify_gate.py db "SELECT f.cancel_telegram, g.gate_status FROM fault f JOIN gate g ON g.id=f.gate_id WHERE f.report_telegram='VERIFY-001'" --save close-after`: expect `VERIFY-CLOSE-001` and `ปกติ`. Then check that `verify_gate.py api GET api/faults --as hq` no longer lists it as open.
 
 ## Gotchas
 
-- Not yet driven end to end in a verification run. The first run that does should fix any step above that differs and remove this line.
+- Proven end to end in a disposable run: selected an open fault, saved progress, closed it in the UI, verified the closed row and normal gate status in the database, and confirmed the hq open-fault list no longer includes it.
 - `แก้ไขแล้ว` as repair status does not close the fault (hint `#clWorkNote`). Only `#btnCloseJob` closes it.
 - The police report number (`#inpClosePoliceNo`) and damage party (`#inpCloseDamageParty`) show only for the matching สาเหตุ.
 - API: `POST api/faults/<id>/progress` and `POST api/faults/<id>/close`. A second close returns `409 เหตุขัดข้องนี้ปิดงานไปแล้ว`.

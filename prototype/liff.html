@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>แจ้งเหตุเครื่องกั้น</title>
+<style>
+  :root {
+    --navy: #1D3557; --navy-dark: #122640; --bg: #F4F6F8; --card: #FFFFFF;
+    --border: #D5DBE3; --line: #E6EAF0; --text: #14202E; --muted: #55606E;
+    --red: #B42318; --red-bg: #FEF3F2; --red-border: #FECDCA;
+    --amber: #B54708; --amber-bg: #FFFAEB; --amber-border: #F5C15C;
+    --green: #067647; --green-bg: #ECFDF3; --green-border: #ABEFC6;
+    --line-green: #06C755; --line-green-dark: #05A548; --focus: #1D4E89;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: "IBM Plex Sans Thai", "Noto Sans Thai", "Sarabun", "Tahoma", system-ui, sans-serif;
+    font-size: 16px; line-height: 1.55; }
+  .app { max-width: 480px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); }
+  header.bar { position: sticky; top: 0; z-index: 5; background: var(--navy-dark); color: #fff;
+    display: flex; align-items: center; gap: 8px; padding: 12px 14px; min-height: 56px; }
+  header.bar h1 { font-size: 18px; margin: 0; flex: 1; font-weight: 700; letter-spacing: .2px; }
+  header.bar .sub { display: block; font-size: 13px; font-weight: 400; opacity: .85; }
+  .btn-bar { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.35);
+    border-radius: 8px; min-height: 40px; padding: 4px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+  main { flex: 1; padding: 14px 14px 120px; }
+  .demo-flag { background: #EEF2FF; color: #3730A3; border: 1px dashed #A5B4FC; border-radius: 8px;
+    padding: 6px 10px; font-size: 13px; margin-bottom: 12px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .card.form { background: var(--amber-bg); border: 2px solid var(--amber-border); }
+  .card.close { background: #F6FEF9; border: 2px solid var(--green-border); }
+  .k-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--muted); margin-bottom: 10px; }
+  .link-btn { background: none; border: none; color: var(--focus); font: inherit; font-size: 14px; text-decoration: underline;
+    min-height: 44px; padding: 0 4px; cursor: pointer; }
+  label.lbl, .lbl { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px; font-weight: 600; }
+  .req::after { content: " *"; color: var(--red); }
+  input[type=text], input[type=search], input[type=date], input[type=time], input[type=number], textarea, select {
+    width: 100%; font: inherit; color: var(--text); background: #fff; border: 1.5px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; min-height: 46px; }
+  textarea { min-height: 72px; resize: vertical; }
+  input:focus, textarea:focus, select:focus, button:focus-visible, .chip:focus-visible, .row-btn:focus-visible {
+    outline: 3px solid var(--focus); outline-offset: 2px; }
+  .invalid { border-color: var(--red) !important; background: var(--red-bg) !important; }
+  .err { color: var(--red); font-size: 14px; margin-top: 4px; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1.5px solid var(--border); background: #fff; color: var(--text); border-radius: 999px;
+    padding: 8px 14px; min-height: 44px; font: inherit; font-size: 15px; cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .chip.red[aria-pressed="true"] { background: var(--red); border-color: var(--red); }
+  .chip.amber[aria-pressed="true"] { background: var(--amber); border-color: var(--amber); }
+  .chip.small { font-size: 14px; padding: 6px 12px; }
+  .level { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .level .chip { border-radius: 12px; font-weight: 700; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 8px; }
+  .badge.red { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-border); }
+  .badge.amber { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-border); }
+  .menu-btn { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: #fff;
+    border: 1.5px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 10px; font: inherit; cursor: pointer; min-height: 72px; }
+  .menu-btn .ico { font-size: 28px; width: 40px; text-align: center; }
+  .menu-btn b { display: block; font-size: 18px; }
+  .menu-btn span { color: var(--muted); font-size: 14px; }
+  .list { background: #fff; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .row-btn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: #fff; border: none;
+    border-bottom: 1px solid var(--line); padding: 12px 14px; font: inherit; cursor: pointer; min-height: 60px; }
+  .row-btn:last-child { border-bottom: none; }
+  .row-btn .main { flex: 1; }
+  .row-btn b { font-size: 16px; }
+  .row-btn .meta { display: block; color: var(--muted); font-size: 13px; }
+  .warn { background: var(--red-bg); border: 1.5px solid var(--red-border); color: #7A271A; border-radius: 12px; padding: 12px; margin: 10px 0; }
+  .info { background: #EFF8FF; border: 1px solid #B2DDFF; color: #194185; border-radius: 12px; padding: 10px 12px; font-size: 14px; margin: 10px 0; }
+  .summary-box { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 15px; }
+  .duration { margin-top: 10px; font-size: 14px; color: var(--green); font-weight: 600; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--focus); font-weight: 600; }
+  footer.actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: #fff; border-top: 1px solid var(--border);
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  footer.actions .inner { max-width: 452px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; }
+  footer.actions .inner.single { grid-template-columns: 1fr; }
+  .btn { min-height: 50px; border-radius: 12px; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; padding: 6px 12px; }
+  .btn.ghost { background: #fff; color: var(--text); border: 2px solid var(--text); }
+  .btn.dark { background: var(--navy-dark); color: #fff; border: 2px solid var(--navy-dark); }
+  .btn.line { background: var(--line-green); color: #fff; border: 2px solid var(--line-green); width: 100%; }
+  .btn.line:hover { background: var(--line-green-dark); }
+  .btn:disabled { opacity: .55; cursor: wait; }
+  .sheet-back { position: fixed; inset: 0; background: rgba(20,32,46,.55); z-index: 10; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { background: #fff; width: 100%; max-width: 480px; border-radius: 18px 18px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); max-height: 92vh; overflow: auto; }
+  .sheet h2 { font-size: 17px; margin: 0 0 10px; color: var(--green); }
+  .preview { white-space: pre-wrap; border: 1.5px dashed #98A2B3; border-radius: 10px; padding: 12px; font-size: 15px; background: #FCFCFD; margin-bottom: 12px; }
+  .sheet .note { color: var(--muted); font-size: 13px; margin: 8px 0 12px; }
+  .center { text-align: center; }
+  .done-ico { font-size: 48px; color: var(--green); }
+  .chat { background: #8CABD9; border-radius: 14px; padding: 12px; margin-top: 14px; }
+  .chat .who { text-align: right; font-size: 12px; color: #fff; margin-bottom: 4px; }
+  .bubble { background: #A6E88A; border-radius: 14px 4px 14px 14px; padding: 10px 12px; white-space: pre-wrap; font-size: 14px; margin-left: 32px; }
+  .bot { background: #fff; border-radius: 4px 14px 14px 14px; padding: 10px 12px; font-size: 14px; margin: 10px 32px 0 0; }
+  .bot b { color: #0F766E; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <h1 id="title">แจ้งเหตุเครื่องกั้น<span class="sub" id="subtitle"></span></h1>
+    <button class="btn-bar" id="btnClose" type="button">ปิด</button>
+  </header>
+  <main id="view" aria-live="polite"></main>
+  <footer class="actions" id="actions" hidden>
+    <div class="inner">
+      <button class="btn ghost" id="btnBack" type="button">ยกเลิก</button>
+      <button class="btn dark" id="btnNext" type="button">ตรวจข้อความ</button>
+    </div>
+  </footer>
+</div>
+<div id="sheet" hidden></div>
+
+<script>
+"use strict";
+/* ================= ค่าคงที่ (ตรงกับ CONTEXT.md และ docs/requirements.md) ================= */
+const USABILITY = ["ใช้งานได้ปกติ", "ใช้ได้บางส่วน", "ใช้ไม่ได้"];
+const WATCH = ["จัดแล้ว", "ยังไม่จัด", "จัดไม่ได้", "ไม่ต้องจัด"];
+const SYMPTOMS = ["คานลงแล้วไม่ขึ้น", "คานลงช้า", "คานไม่ลง", "ไฟวาบไม่ติด", "ไม่ทำงานด้านขบวนขึ้นหรือลง"];
+const CAUSES = ["โจรกรรม/ทำลายทรัพย์สิน", "ระบบไฟฟ้า", "ระบบควบคุม", "กลไกคาน", "อุบัติเหตุ", "อุทกภัย", "งานก่อสร้างภายนอก", "ไม่ทราบสาเหตุ"];
+const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+const FUTURE_SLACK_MS = 5 * 60 * 1000;
+
+const params = new URLSearchParams(location.search);
+/* demo = เปิดไฟล์ตรง (ไม่ใช่ http/https) หรือใส่ ?demo=1 · dev = ?dev=1 บนเครื่อง · live = เปิดผ่าน LIFF */
+const MODE = (params.get("demo") === "1" || !/^https?:$/.test(location.protocol)) ? "demo"
+           : (params.get("dev") === "1" ? "dev" : "live");
+
+/* ================= วันเวลา ================= */
+function pad(n) { return String(n).padStart(2, "0"); }
+function localDate(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function localTime(d) { return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function toIso(dateStr, timeStr) { return dateStr && timeStr ? `${dateStr}T${timeStr}:00+07:00` : ""; }
+function thaiDateTime(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso || "");
+  if (!m) return "";
+  const yy = String(Number(m[1]) + 543).slice(-2);
+  return `${Number(m[3])} ${TH_MON[Number(m[2]) - 1]}${yy} ${m[4]}.${m[5]} น.`;
+}
+function durationText(fromIso, toIsoStr) {
+  const ms = new Date(toIsoStr) - new Date(fromIso);
+  if (!(ms >= 0)) return "";
+  const mins = Math.round(ms / 60000), d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), mi = mins % 60;
+  return [d ? `${d} วัน` : "", h ? `${h} ชม.` : "", (!d && mi) || (!d && !h) ? `${mi} นาที` : ""].filter(Boolean).join(" ");
+}
+
+/* ================= เรียงข้อความ (ต้องตรงกับ tools/line_form.py) ================= */
+function telegramText(t) {
+  if (!t || !t.station || !t.no) return "";
+  return `${t.station.replace(/\.$/, "")}.${t.no} ลว.${thaiDateTime(toIso(t.date, t.time))}`.trim();
+}
+function composeMessage(kind, khaeng, km, v, itemNo) {
+  const L = [];
+  const add = (h, val) => { if (val) L.push(`${h} ${val}`); };
+  if (kind === "open_fault") {
+    L.push(`แจ้งเสีย แขวง${khaeng} กม.${km}`);
+    add("อาการ", v.symptom); add("สภาพการใช้งาน", v.usability);
+    add("จัดคนเฝ้า", v.watchkeeper ? v.watchkeeper + (v.note ? ` (${v.note})` : "") : "");
+    add("สาเหตุ", v.cause); add("รับแจ้ง", thaiDateTime(v.reported_at)); add("โทรเลข", v.telegram);
+  } else if (kind === "open_repair") {
+    L.push(`แจ้งซ่อม แขวง${khaeng} กม.${km}`);
+    add("รายการ", v.item_text); add("รับแจ้ง", thaiDateTime(v.reported_at));
+  } else {
+    L.push(`แจ้งใช้ได้ แขวง${khaeng} กม.${km}${itemNo ? ` #${itemNo}` : ""}`);
+    add("การซ่อม", v.repair_detail); add("สภาพการใช้งาน", v.usability);
+    add("ซ่อมเสร็จ", thaiDateTime(v.repaired_at)); add("โทรเลข", v.telegram);
+    add("อะไหล่", v.spare_parts); add("ผู้แก้ไข", v.fixed_by); add("แจ้งความ", v.police_report_no);
+    add("คู่กรณี", v.counterparty); add("ความเสียหาย", v.damage);
+  }
+  return L.join("\n");
+}
+function validateForm(kind, v, isFaultClose, openedAt) {
+  const bad = [];
+  const need = kind === "open_fault" ? ["symptom", "usability", "watchkeeper", "reported_at"]
+             : kind === "open_repair" ? ["item_text", "reported_at"]
+             : ["repair_detail", "repaired_at"].concat(isFaultClose ? ["telegram"] : []);
+  need.forEach(k => { if (!v[k]) bad.push(k); });
+  ["usability", "watchkeeper"].forEach(k => {
+    const allowed = k === "usability" ? USABILITY : WATCH;
+    if (v[k] && !allowed.includes(v[k]) && !bad.includes(k)) bad.push(k);
+  });
+  const limit = Date.now() + FUTURE_SLACK_MS;
+  ["reported_at", "repaired_at"].forEach(k => {
+    if (v[k] && new Date(v[k]).getTime() > limit && !bad.includes(k)) bad.push(k);
+  });
+  if (kind === "close" && openedAt && v.repaired_at && new Date(v.repaired_at) < new Date(openedAt) && !bad.includes("repaired_at")) bad.push("repaired_at");
+  return bad;
+}
+
+/* ================= ช่องทางหลังบ้าน ================= */
+const DEMO_KHAENG = "อยุธยา";
+/* 12 เครื่องแรกจาก data/registry_ayutthaya_proto.json (ทะเบียนร่าง) */
+const DEMO_GATES = [
+  {"id":1,"km":"069+582.00","gate_type":"ข.1","between_stations":"บ้านโพ - อยุธยา"},
+  {"id":2,"km":"070+578.25","gate_type":"ก.1","between_stations":"บ้านโพ - อยุธยา"},
+  {"id":3,"km":"070+628.65","gate_type":"ก.1","between_stations":"บ้านโพ - อยุธยา"},
+  {"id":4,"km":"074+434.00","gate_type":"ก.1","between_stations":"อยุธยา - บ้านม้า"},
+  {"id":5,"km":"082+343.00","gate_type":"ข.1","between_stations":"*บ้านดอนกลาง - พระแก้ว"},
+  {"id":6,"km":"084+964.00","gate_type":"ข.1","between_stations":"*บ้านดอนกลาง - พระแก้ว"},
+  {"id":7,"km":"093+556.56","gate_type":"ข.1","between_stations":"ชท.บ้านภาชี - **ดอนหญ้านาง"},
+  {"id":8,"km":"093+629.10","gate_type":"ก.1","between_stations":"ชท.บ้านภาชี - หนองกวย"},
+  {"id":9,"km":"093+711.90","gate_type":"ก.1","between_stations":"ชท.บ้านภาชี - หนองกวย"},
+  {"id":10,"km":"097+974.70","gate_type":"ข.1","between_stations":"หนองวิวัฒน์ - *บ้านปลักแรด"},
+  {"id":11,"km":"099+132.00","gate_type":"ก.1","between_stations":"หนองวิวัฒน์ - *บ้านปลักแรด"},
+  {"id":12,"km":"101+715.00","gate_type":"ก.1","between_stations":"*บ้านปลักแรด - ท่าเรือ"}
+];
+
+function demoBackend() {
+  const now = new Date();
+  const ago = h => new Date(now.getTime() - h * 3600000);
+  const isoOf = d => toIso(localDate(d), localTime(d));
+  const openItems = [
+    {"gate_id": 4, "km": "074+434.00", "ref": "fault", "level": "ด่วนที่สุด", "text": "คานไม่ลง (ตัวอย่าง)", "opened_at": isoOf(ago(3.4))},
+    {"gate_id": 8, "km": "093+629.10", "ref": 1, "level": "ปกติ", "text": "หลอดไฟวาบด้าน A ดับ 1 ดวง (ตัวอย่าง)", "opened_at": isoOf(ago(30))}
+  ];
+  let bound = params.get("new") === "1" ? null : DEMO_KHAENG;
+  const gates = () => DEMO_GATES.map(g => ({...g, has_open_fault: openItems.some(o => o.gate_id === g.id && o.ref === "fault")}));
+  return {
+    async session() {
+      return {khaeng: bound, khaengs: bound ? [] : [DEMO_KHAENG, "ขอนแก่น", "ลำชี"], gates: gates(),
+              open_items: openItems.slice(), form: params.get("f") || "menu", target: null};
+    },
+    async bind(k) { bound = k; return {khaeng: k}; },
+    async submit(p) {
+      const g = DEMO_GATES.find(x => x.id === p.gate_id);
+      if (!g) return {status: 409, body: {error: "ไม่พบเครื่องกั้นนี้ในทะเบียนแขวง"}};
+      const item = p.kind === "close" ? openItems.find(o => o.gate_id === p.gate_id && String(o.ref) === String(p.item_ref || "fault")) : null;
+      if (p.kind === "open_fault" && gates().find(x => x.id === g.id).has_open_fault) return {status: 409, body: {error: "has_open_fault"}};
+      const missing = validateForm(p.kind, p.values, item && item.ref === "fault", item && item.opened_at);
+      if (missing.length) return {status: 400, body: {error: "กรอกไม่ครบ", missing}};
+      return {status: 200, body: {submission_id: 1, text: composeMessage(p.kind, p.khaeng || bound, g.km, p.values, item && item.ref !== "fault" ? item.ref : null)}};
+    },
+    async send() { await new Promise(r => setTimeout(r, 500)); return true; },
+    close() { location.reload(); }
+  };
+}
+
+function apiBackend(getToken) {
+  const t = params.get("t") || "";
+  async function call(name, body) {
+    const res = await fetch(`/api/liff/${name}`, {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({id_token: await getToken(), t, ...body})});
+    let json = {};
+    try { json = await res.json(); } catch (_) { /* ว่าง */ }
+    return {status: res.status, body: json};
+  }
+  return {
+    async session(khaeng) {
+      const r = await call("session", khaeng ? {khaeng} : {});
+      if (r.status !== 200) throw new Error(r.body.error || "เปิดฟอร์มไม่ได้");
+      return r.body;
+    },
+    async bind(k) {
+      const r = await call("bind-khaeng", {khaeng: k});
+      if (r.status !== 200) throw new Error(r.body.error || "ผูกแขวงไม่ได้");
+      return r.body;
+    },
+    submit: p => call("submit", p),
+    async send(text) {
+      if (MODE === "dev") {
+        const r = await fetch("/api/proto/simulate", {method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({kind: "text", text, user_id: "Uproto-tester-01", group_id: "Cproto-group-01"})});
+        return r.ok;
+      }
+      await window.liff.sendMessages([{type: "text", text}]);
+      return true;
+    },
+    close() { if (MODE === "live") window.liff.closeWindow(); else location.reload(); }
+  };
+}
+
+function loadScript(src) {
+  return new Promise((ok, fail) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = fail; document.head.appendChild(s); });
+}
+
+async function connect() {
+  if (MODE === "demo") return demoBackend();
+  if (MODE === "dev") return apiBackend(async () => "dev:Uproto-tester-01");
+  const cfg = await (await fetch("/api/liff/config")).json();
+  if (!cfg.liff_id) throw new Error("ยังไม่ได้ตั้งค่า LIFF");
+  await loadScript("https://static.line-scdn.net/liff/edge/2/sdk.js");
+  await window.liff.init({liffId: cfg.liff_id});
+  if (!window.liff.isLoggedIn()) { window.liff.login(); return new Promise(() => {}); }
+  const ctxType = (window.liff.getContext() || {}).type;
+  if (ctxType !== "group") throw new Error("เปิดฟอร์มนี้จากปุ่มของบอทในกลุ่มแจ้งเหตุเท่านั้น");
+  return apiBackend(async () => window.liff.getIDToken());
+}
+
+/* ================= สถานะหน้าจอ ================= */
+const S = { be: null, session: null, khaeng: null, kind: null, gate: null, item: null, values: {}, bad: [], text: "", sending: false };
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+function setHeader(title, sub) {
+  $("title").innerHTML = `${esc(title)}<span class="sub">${esc(sub || "")}</span>`;
+}
+function setActions(show, backLabel, nextLabel) {
+  $("actions").hidden = !show;
+  if (show) {
+    $("btnBack").textContent = backLabel; $("btnNext").textContent = nextLabel;
+    $("btnNext").hidden = !nextLabel;
+    $("actions").querySelector(".inner").classList.toggle("single", !nextLabel);
+  }
+}
+function demoFlag() {
+  return MODE === "demo" ? `<div class="demo-flag">โหมดตัวอย่าง: ข้อมูลปลอม ไม่บันทึกและไม่ส่งเข้า LINE จริง</div>` : "";
+}
+function gateLabel(g) { return `${g.km} · ${g.gate_type || ""}`.replace(/ · $/, ""); }
+
+function render() {
+  const v = $("view");
+  const k = S.khaeng;
+  if (!S.session) { v.innerHTML = `<p class="center">กำลังเปิดฟอร์ม…</p>`; return; }
+  if (!k) return renderBind();
+  if (!S.kind) return renderMenu();
+  if (S.kind === "close" && !S.item) return renderClosePick();
+  if (S.kind !== "close" && !S.gate) return renderGatePick();
+  if (S.kind === "close") return renderCloseForm();
+  return renderFaultForm();
+}
+
+function renderBind() {
+  setHeader("เลือกแขวงของคุณ", "ครั้งแรกครั้งเดียว");
+  setActions(false);
+  $("view").innerHTML = demoFlag() + `
+    <div class="card"><p>ระบบยังไม่รู้ว่าคุณอยู่แขวงไหน เลือกครั้งเดียว ครั้งต่อไปไม่ต้องเลือกอีก</p>
+    <div class="list">${S.session.khaengs.map(x => `<button class="row-btn" data-k="${esc(x)}"><span class="main"><b>แขวง${esc(x)}</b></span>›</button>`).join("")}</div></div>`;
+  $("view").querySelectorAll("[data-k]").forEach(b => b.onclick = async () => {
+    await S.be.bind(b.dataset.k); S.khaeng = b.dataset.k; S.session.khaeng = b.dataset.k; render();
+  });
+}
+
+function renderMenu() {
+  setHeader("แจ้งเหตุเครื่องกั้น", `แขวง${S.khaeng}`);
+  setActions(false);
+  $("view").innerHTML = demoFlag() + `
+    <button class="menu-btn" data-kind="open_fault"><span class="ico" aria-hidden="true">🔴</span><span><b>แจ้งเสีย</b><span>เครื่องกั้นชำรุด ด่วนที่สุด</span></span></button>
+    <button class="menu-btn" data-kind="open_repair"><span class="ico" aria-hidden="true">🟡</span><span><b>แจ้งซ่อม</b><span>งานซ่อมระดับปกติ ยังใช้งานได้</span></span></button>
+    <button class="menu-btn" data-kind="close"><span class="ico" aria-hidden="true">✅</span><span><b>แจ้งใช้ได้</b><span>ซ่อมเสร็จ ปิดงานที่ค้างอยู่</span></span></button>`;
+  $("view").querySelectorAll("[data-kind]").forEach(b => b.onclick = () => startKind(b.dataset.kind));
+}
+
+function startKind(kind) {
+  S.kind = kind; S.gate = null; S.item = null; S.bad = [];
+  const now = new Date();
+  S.values = kind === "close"
+    ? {usability: "ใช้งานได้ปกติ", _date: localDate(now), _time: localTime(now), _tg: null}
+    : {_date: localDate(now), _time: localTime(now), _tg: null};
+  render();
+}
+
+function khaengLine() {
+  return `<div class="k-line"><span>แขวง${esc(S.khaeng)}</span><button class="link-btn" id="chgK" type="button">ส่งแทนแขวงอื่น</button></div>`;
+}
+function bindKhaengLine() {
+  const b = $("chgK"); if (!b) return;
+  b.onclick = async () => {
+    const all = Array.from(new Set([S.session.khaeng, ...(S.session.khaengs || []), "ขอนแก่น", "ลำชี", "อยุธยา"].filter(Boolean)));
+    const pick = prompt(`พิมพ์ชื่อแขวงที่ส่งแทน (เฉพาะข้อความนี้)\n${all.join(" / ")}`, S.khaeng);
+    if (!pick || pick === S.khaeng) return;
+    try { S.session = {...await S.be.session(pick), khaeng: S.session.khaeng}; S.khaeng = pick; S.gate = null; S.item = null; render(); }
+    catch (e) { alert(e.message); }
+  };
+}
+
+function renderGatePick() {
+  const title = S.kind === "open_fault" ? "แจ้งเสีย · เลือกเครื่องกั้น" : "แจ้งซ่อม · เลือกเครื่องกั้น";
+  setHeader(title, `แขวง${S.khaeng}`);
+  setActions(true, "ย้อนกลับ", "");
+  $("view").innerHTML = demoFlag() + khaengLine() + `
+    <label class="lbl" for="q">ค้นด้วย กม. หรือชื่อสถานี</label>
+    <input id="q" type="search" inputmode="search" placeholder="เช่น 093 หรือ ภาชี" autocomplete="off">
+    <p class="hint">เลือกจากรายชื่อในทะเบียน ไม่ต้องพิมพ์ กม. เอง</p>
+    <div class="list" id="glist"></div>
+    <div id="gwarn"></div>`;
+  bindKhaengLine();
+  const draw = () => {
+    const q = $("q").value.replace(/\s+/g, "").toLowerCase();
+    const rows = S.session.gates.filter(g => !q || (g.km + g.between_stations + (g.gate_type || "")).replace(/\s+/g, "").toLowerCase().includes(q));
+    $("glist").innerHTML = rows.length ? rows.map(g => `
+      <button class="row-btn" data-id="${g.id}"><span class="main"><b>${esc(gateLabel(g))}</b>
+      <span class="meta">${esc(g.between_stations || "")}</span></span>
+      ${g.has_open_fault ? `<span class="badge red">มีเหตุค้าง</span>` : ""}<span aria-hidden="true">›</span></button>`).join("")
+      : `<p class="center hint" style="padding:12px">ไม่พบเครื่องกั้นที่ตรงคำค้น</p>`;
+    $("glist").querySelectorAll("[data-id]").forEach(b => b.onclick = () => pickGate(Number(b.dataset.id)));
+  };
+  $("q").oninput = draw; draw();
+}
+
+function pickGate(id) {
+  const g = S.session.gates.find(x => x.id === id);
+  if (S.kind === "open_fault" && g.has_open_fault) {
+    $("gwarn").innerHTML = `<div class="warn" role="alert"><b>${esc(gateLabel(g))} มีเหตุขัดข้องค้างอยู่</b><br>
+      เครื่องหนึ่งเปิดเหตุขัดข้องได้ทีละเหตุ ถ้าซ่อมเสร็จแล้วให้แจ้งใช้ได้ ถ้ายังไม่เสร็จให้พิมพ์ความคืบหน้าในกลุ่ม
+      <div class="two" style="margin-top:10px"><button class="btn ghost" id="wOther" type="button">เลือกเครื่องอื่น</button>
+      <button class="btn dark" id="wClose" type="button">ไปแจ้งใช้ได้</button></div></div>`;
+    $("wOther").onclick = () => { $("gwarn").innerHTML = ""; $("q").focus(); };
+    $("wClose").onclick = () => { startKind("close"); S.item = S.session.open_items.find(o => o.gate_id === id && o.ref === "fault") || null; render(); };
+    $("gwarn").scrollIntoView({behavior: "smooth"});
+    return;
+  }
+  S.gate = g; render(); window.scrollTo(0, 0);
+}
+
+function fieldErr(k, msg) { return S.bad.includes(k) ? `<div class="err" id="err-${k}">${msg}</div>` : ""; }
+function cls(k) { return S.bad.includes(k) ? "invalid" : ""; }
+function chipGroup(name, opts, value, color) {
+  return `<div class="chips" role="group" aria-labelledby="lbl-${name}">${opts.map(o =>
+    `<button type="button" class="chip ${color || ""}" data-group="${name}" data-val="${esc(o)}" aria-pressed="${o === value}">${esc(o)}</button>`).join("")}</div>`;
+}
+function bindChips(onPick) {
+  $("view").querySelectorAll("[data-group]").forEach(b => b.onclick = () => {
+    const name = b.dataset.group;
+    S.values[name] = b.dataset.val;
+    $("view").querySelectorAll(`[data-group="${name}"]`).forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    if (onPick) onPick(name, b.dataset.val);
+  });
+}
+function telegramBlock(title) {
+  const t = S.values._tg;
+  return `<details ${t ? "open" : ""} id="tgBox"><summary>${esc(title)}</summary>
+    <div class="three"><div><label class="lbl" for="tgSt">สถานี</label><input id="tgSt" type="text" class="${cls("telegram")}" placeholder="อง" value="${esc(t && t.station)}"></div>
+    <div><label class="lbl" for="tgNo">เลขที่</label><input id="tgNo" type="number" class="${cls("telegram")}" inputmode="numeric" placeholder="91" value="${esc(t && t.no)}"></div>
+    <div><label class="lbl" for="tgTime">เวลา</label><input id="tgTime" type="time" value="${esc((t && t.time) || S.values._time)}"></div></div>
+    <label class="lbl" for="tgDate">ลงวันที่</label><input id="tgDate" type="date" value="${esc((t && t.date) || S.values._date)}">
+  </details>`;
+}
+function readTelegram() {
+  const st = ($("tgSt") || {}).value, no = ($("tgNo") || {}).value;
+  if (!st || !no) { S.values._tg = null; return ""; }
+  S.values._tg = {station: st.trim(), no: no.trim(), date: $("tgDate").value, time: $("tgTime").value};
+  return telegramText(S.values._tg);
+}
+
+function renderFaultForm() {
+  const isFault = S.kind === "open_fault";
+  const v = S.values;
+  setHeader(gateLabel(S.gate), `${S.gate.between_stations || ""} · แขวง${S.khaeng}`);
+  setActions(true, "ยกเลิก", "ตรวจข้อความ");
+  $("view").innerHTML = demoFlag() + `
+  <div class="card form">
+    <div class="level" role="group" aria-label="ระดับ">
+      <button type="button" class="chip red" id="lvF" aria-pressed="${isFault}">🔴 ด่วนที่สุด<br><small>แจ้งเสีย</small></button>
+      <button type="button" class="chip amber" id="lvR" aria-pressed="${!isFault}">🟡 ปกติ<br><small>แจ้งซ่อม</small></button>
+    </div>
+    ${isFault ? `
+      <label class="lbl req" for="symptom">อาการ</label>
+      <div class="chips" style="margin-bottom:8px">${SYMPTOMS.map(s => `<button type="button" class="chip small" data-sym="${esc(s)}">${esc(s)}</button>`).join("")}</div>
+      <textarea id="symptom" class="${cls("symptom")}" placeholder="เช่น คานด้าน B ไม่ทำงานตอนลงปิดกั้น">${esc(v.symptom)}</textarea>
+      ${fieldErr("symptom", "กรอกอาการ")}
+      <span class="lbl req" id="lbl-usability">สภาพการใช้งาน</span>${chipGroup("usability", USABILITY, v.usability)}${fieldErr("usability", "เลือกสภาพการใช้งาน")}
+      <span class="lbl req" id="lbl-watchkeeper">จัดคนเฝ้า</span>${chipGroup("watchkeeper", WATCH, v.watchkeeper)}${fieldErr("watchkeeper", "เลือกเรื่องคนเฝ้า")}
+      <input id="note" type="text" style="margin-top:8px" placeholder="รายละเอียด (ไม่บังคับ) เช่น เข็นแผงกั้นแล้ว" value="${esc(v.note)}" aria-label="รายละเอียดเรื่องคนเฝ้า">
+      <label class="lbl" for="cause">สาเหตุ (ถ้ารู้แล้ว)</label>
+      <select id="cause"><option value="">ยังไม่ทราบ / อยู่ระหว่างตรวจสอบ</option>${CAUSES.map(c => `<option ${c === v.cause ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+    ` : `
+      <label class="lbl req" for="item_text">รายการที่ต้องซ่อม</label>
+      <textarea id="item_text" class="${cls("item_text")}" placeholder="เช่น หลอดไฟวาบด้าน A ดับ 1 ดวง">${esc(v.item_text)}</textarea>
+      ${fieldErr("item_text", "กรอกรายการที่ต้องซ่อม")}
+    `}
+    <div class="two"><div><label class="lbl req" for="d">วันที่รับแจ้ง</label><input id="d" type="date" class="${cls("reported_at")}" value="${esc(v._date)}"></div>
+      <div><label class="lbl req" for="t">เวลา</label><input id="t" type="time" class="${cls("reported_at")}" value="${esc(v._time)}"></div></div>
+    ${fieldErr("reported_at", "วันเวลาต้องไม่เลยเวลาปัจจุบัน")}
+    ${isFault ? telegramBlock("มีโทรเลขแจ้งขัดข้อง ① แล้ว (ไม่บังคับ)") + `<p class="hint">ยังไม่มีก็ส่งได้ ระบบรอโทรเลขตามมาทีหลัง</p>` : ""}
+  </div>
+  <div class="info">📷 ส่งรูปเครื่องกั้นต่อในกลุ่มหลังส่งข้อความ ระบบจะผูกรูปกับเรื่องนี้ให้</div>`;
+  $("lvF").onclick = () => { collectFault(); S.kind = "open_fault"; if (S.gate.has_open_fault) { S.gate = null; } S.bad = []; render(); };
+  $("lvR").onclick = () => { collectFault(); S.kind = "open_repair"; S.bad = []; render(); };
+  $("view").querySelectorAll("[data-sym]").forEach(b => b.onclick = () => { $("symptom").value = b.dataset.sym; $("symptom").focus(); });
+  bindChips();
+}
+
+function collectFault() {
+  const v = S.values;
+  ["symptom", "note", "cause", "item_text"].forEach(k => { const el = $(k); if (el) v[k] = el.value.trim(); });
+  v._date = $("d").value; v._time = $("t").value;
+  v.reported_at = toIso(v._date, v._time);
+  if (S.kind === "open_fault") v.telegram = readTelegram();
+}
+
+function renderClosePick() {
+  setHeader("แจ้งใช้ได้ · เลือกเรื่อง", `แขวง${S.khaeng}`);
+  setActions(true, "ย้อนกลับ", "");
+  const items = S.session.open_items;
+  $("view").innerHTML = demoFlag() + khaengLine() + (items.length ? `
+    <p class="hint">เรื่องที่ยังค้างในแขวง เลือกเรื่องที่ซ่อมเสร็จ</p>
+    <div class="list">${items.map((o, i) => `<button class="row-btn" data-i="${i}">
+      <span class="main"><b>${o.ref === "fault" ? "🔴" : "🟡"} ${esc(o.km)}${o.ref === "fault" ? "" : ` #${o.ref}`}</b>
+      <span class="meta">${esc(o.text)} · ค้าง ${esc(durationText(o.opened_at, new Date().toISOString()))}</span></span>
+      <span class="badge ${o.ref === "fault" ? "red" : "amber"}">${esc(o.level)}</span></button>`).join("")}</div>`
+    : `<div class="card center">แขวง${esc(S.khaeng)}ไม่มีเรื่องค้าง</div>`);
+  bindKhaengLine();
+  $("view").querySelectorAll("[data-i]").forEach(b => b.onclick = () => { S.item = items[Number(b.dataset.i)]; render(); window.scrollTo(0, 0); });
+}
+
+function renderCloseForm() {
+  const o = S.item, v = S.values, isFault = o.ref === "fault";
+  const g = S.session.gates.find(x => x.id === o.gate_id) || {km: o.km};
+  setHeader(gateLabel(g), `แจ้งใช้ได้ · แขวง${S.khaeng}`);
+  setActions(true, "ยกเลิก", "ตรวจข้อความ");
+  $("view").innerHTML = demoFlag() + `
+  <div class="card close">
+    <div class="summary-box"><span class="badge ${isFault ? "red" : "amber"}">${isFault ? "🔴 ด่วนที่สุด" : `🟡 ปกติ #${esc(o.ref)}`}</span>
+      <div style="margin-top:6px">${esc(o.text)}</div><div class="hint">เปิดเมื่อ ${esc(thaiDateTime(o.opened_at))}</div></div>
+    <label class="lbl req" for="repair_detail">การซ่อม</label>
+    <textarea id="repair_detail" class="${cls("repair_detail")}" placeholder="เช่น เปลี่ยนมอเตอร์ด้าน B ทดสอบขึ้นลงปกติ">${esc(v.repair_detail)}</textarea>
+    ${fieldErr("repair_detail", "กรอกสิ่งที่ซ่อม")}
+    <div class="two"><div><label class="lbl req" for="d">วันที่ซ่อมเสร็จ</label><input id="d" type="date" class="${cls("repaired_at")}" value="${esc(v._date)}"></div>
+      <div><label class="lbl req" for="t">เวลา</label><input id="t" type="time" class="${cls("repaired_at")}" value="${esc(v._time)}"></div></div>
+    ${fieldErr("repaired_at", "เวลาซ่อมเสร็จต้องอยู่หลังเวลาเปิดเรื่อง และไม่เลยเวลาปัจจุบัน")}
+    <div class="duration" id="dur"></div>
+    <span class="lbl" id="lbl-usability">สภาพการใช้งานหลังซ่อม</span>${chipGroup("usability", USABILITY, v.usability)}
+    ${isFault ? `<span class="lbl req">โทรเลขยกเลิกขัดข้อง ②</span>${telegramBlock("กรอกโทรเลข ②")}${fieldErr("telegram", "เหตุขัดข้องต้องมีโทรเลขยกเลิก ② ถึงจะปิดได้")}` : ""}
+    <details><summary>ข้อมูลเพิ่มเติม (ไม่บังคับ)</summary>
+      <label class="lbl" for="spare_parts">อะไหล่ที่ใช้</label><input id="spare_parts" type="text" value="${esc(v.spare_parts)}">
+      <label class="lbl" for="fixed_by">ผู้แก้ไข</label><input id="fixed_by" type="text" value="${esc(v.fixed_by)}">
+      <label class="lbl" for="police_report_no">เลขที่แจ้งความ</label><input id="police_report_no" type="text" value="${esc(v.police_report_no)}">
+      <label class="lbl" for="counterparty">คู่กรณี</label><input id="counterparty" type="text" value="${esc(v.counterparty)}">
+      <label class="lbl" for="damage">ความเสียหาย</label><input id="damage" type="text" value="${esc(v.damage)}">
+    </details>
+  </div>`;
+  if (isFault) { const box = $("tgBox"); box.open = true; }
+  const upd = () => {
+    const t = toIso($("d").value, $("t").value), d = durationText(o.opened_at, t);
+    $("dur").textContent = d ? `เสีย ${thaiDateTime(o.opened_at)} → เสร็จ ${thaiDateTime(t)} (${d})` : "";
+  };
+  $("d").oninput = upd; $("t").oninput = upd; upd();
+  bindChips();
+}
+
+function collectClose() {
+  const v = S.values;
+  ["repair_detail", "spare_parts", "fixed_by", "police_report_no", "counterparty", "damage"].forEach(k => { const el = $(k); if (el) v[k] = el.value.trim(); });
+  v._date = $("d").value; v._time = $("t").value;
+  v.repaired_at = toIso(v._date, v._time);
+  v.telegram = S.item.ref === "fault" ? readTelegram() : "";
+}
+
+function cleanValues() {
+  const out = {};
+  Object.entries(S.values).forEach(([k, val]) => { if (!k.startsWith("_") && val) out[k] = val; });
+  return out;
+}
+
+async function review() {
+  if (S.kind === "close") collectClose(); else collectFault();
+  const payload = {kind: S.kind, values: cleanValues(), khaeng: S.khaeng};
+  if (S.kind === "close") { payload.gate_id = S.item.gate_id; if (S.item.ref !== "fault") payload.item_ref = S.item.ref; }
+  else payload.gate_id = S.gate.id;
+  $("btnNext").disabled = true;
+  let r;
+  try { r = await S.be.submit(payload); } catch (e) { r = {status: 0, body: {error: "ติดต่อระบบไม่ได้ ลองใหม่"}}; }
+  $("btnNext").disabled = false;
+  if (r.status === 400 && r.body.missing) {
+    S.bad = r.body.missing; render();
+    const first = document.querySelector(".invalid, .err");
+    if (first) first.scrollIntoView({behavior: "smooth", block: "center"});
+    return;
+  }
+  if (r.status !== 200) {
+    const msg = r.body.error === "has_open_fault" ? "เครื่องนี้มีเหตุขัดข้องค้างอยู่ ใช้แจ้งใช้ได้หรือพิมพ์ความคืบหน้าแทน" : (r.body.error || "บันทึกไม่ได้");
+    alert(msg); return;
+  }
+  S.bad = []; S.text = r.body.text; openSheet();
+}
+
+function openSheet(failed) {
+  const sh = $("sheet");
+  sh.hidden = false;
+  sh.innerHTML = `<div class="sheet-back" role="dialog" aria-modal="true" aria-labelledby="shTitle"><div class="sheet">
+    <h2 id="shTitle">${failed ? "⚠️ ยังไม่ได้ส่งเข้ากลุ่ม" : "ตรวจข้อความก่อนส่งเข้ากลุ่ม LINE"}</h2>
+    <div class="preview">${esc(S.text)}</div>
+    <button class="btn line" id="shSend" type="button">ส่งข้อความเข้ากลุ่ม</button>
+    <p class="note">ข้อความจะขึ้นในกลุ่มในชื่อของคุณ ระบบบันทึกเมื่อข้อความขึ้นในกลุ่มแล้ว</p>
+    <button class="btn ghost" id="shEdit" type="button" style="width:100%">แก้ไขก่อน</button>
+  </div></div>`;
+  $("shEdit").onclick = () => { sh.hidden = true; };
+  $("shSend").onclick = async () => {
+    const b = $("shSend"); b.disabled = true; b.textContent = "กำลังส่ง…";
+    let ok = false;
+    try { ok = await S.be.send(S.text); } catch (_) { ok = false; }
+    if (!ok) return openSheet(true);
+    sh.hidden = true; renderSent();
+  };
+  $("shSend").focus();
+}
+
+function renderSent() {
+  setHeader("ส่งเข้ากลุ่มแล้ว", `แขวง${S.khaeng}`);
+  setActions(false);
+  $("view").innerHTML = demoFlag() + `
+    <div class="card center"><div class="done-ico" aria-hidden="true">✓</div>
+      <p><b>ส่งข้อความเข้ากลุ่มแล้ว</b></p>
+      <p class="hint">${S.kind === "close" ? "บอทจะตอบการ์ดยืนยันว่าปิดงานแล้ว" : "ส่งรูปเครื่องกั้นต่อในกลุ่มได้เลย ภายใน 15 นาทีระบบผูกรูปกับเรื่องนี้ให้"}</p>
+      <button class="btn dark" id="btnDone" type="button" style="width:100%">ปิดหน้านี้</button></div>
+    ${MODE === "demo" ? `<div class="chat" aria-label="ตัวอย่างในกลุ่ม LINE"><div class="who">คุณ</div><div class="bubble">${esc(S.text)}</div>
+      <div class="bot"><b>บันทึกแล้ว</b>: ${S.kind === "close" ? "แจ้งใช้ได้" : S.kind === "open_fault" ? "เปิดเหตุขัดข้อง" : "ข้อรอซ่อม"}<br>แขวง${esc(S.khaeng)}
+      ${S.kind !== "close" ? `<div style="margin-top:8px"><span class="chip small" style="display:inline-block">แจ้งใช้ได้</span></div>` : ""}</div></div>` : ""}`;
+  $("btnDone").onclick = () => S.be.close();
+  if (MODE === "live") setTimeout(() => S.be.close(), 1500);
+}
+
+function goBack() {
+  if (S.kind === "close" && S.item) { S.item = null; S.bad = []; return render(); }
+  if (S.kind !== "close" && S.gate) { S.gate = null; S.bad = []; return render(); }
+  S.kind = null; S.bad = []; render();
+}
+
+$("btnBack").onclick = goBack;
+$("btnNext").onclick = review;
+$("btnClose").onclick = () => S.be ? S.be.close() : location.reload();
+
+(async function main() {
+  render();
+  try {
+    S.be = await connect();
+    S.session = await S.be.session();
+    S.khaeng = S.session.khaeng;
+    const f = S.session.form;
+    if (S.khaeng && f && f !== "menu") {
+      startKind(f);
+      if (f === "close" && S.session.target) {
+        S.item = S.session.open_items.find(o => o.gate_id === S.session.target.gate_id && String(o.ref) === String(S.session.target.ref)) || null;
+      }
+    }
+    render();
+  } catch (e) {
+    setActions(false);
+    $("view").innerHTML = `<div class="warn" role="alert"><b>เปิดฟอร์มไม่ได้</b><br>${esc(e.message)}<br><br>พิมพ์คำว่า <b>แจ้ง</b> ในกลุ่มแจ้งเหตุ แล้วกดปุ่มที่บอทตอบอีกครั้ง</div>`;
+  }
+})();
+</script>
+</body>
+</html>

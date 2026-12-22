@@ -60,6 +60,12 @@ class TestInitDb(unittest.TestCase):
             "khaeng_setting",
             "gate_pending_flag",
             "line_sender_binding",
+            "line_ask",
+            "line_event_seen",
+            "repair_item",
+            "app_basket",
+            "station",
+            "station_item",
         }
         self.assertEqual(tables, expected)
 

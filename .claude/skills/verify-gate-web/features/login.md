@@ -32,4 +32,4 @@ Preconditions:
 
 - Fill the password with `form_input`. The form keeps it in app state, and a re-render after selecting the account can clear a value typed before the selection. Select the account first.
 - Sessions are cookies on the pane's browser profile. Switching accounts needs `ออกจากระบบ` first.
-- With `--four-khaengs`, overview totals match go-live (567 active gates). Without it, only Khon Kaen has gates.
+- With `--four-khaengs`, overview totals include the draft registries. Without it, only Khon Kaen has gates.
