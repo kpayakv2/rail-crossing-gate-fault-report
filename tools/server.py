@@ -8,6 +8,7 @@ import base64
 import datetime as dt
 import hashlib
 import hmac
+import html as htmlmod
 import json
 import mimetypes
 import os
@@ -17,7 +18,9 @@ import secrets
 import sqlite3
 import sys
 import threading
+import urllib.error
 import urllib.parse
+import urllib.request
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -34,7 +37,10 @@ if str(ROOT / "tools") not in sys.path:
 
 import init_db
 import normalize_registry as nr
+import line_pattern as lp
 import parse_line_report as plr
+import basket as bsk
+import build_ayutthaya_proto as bap
 
 THAI_MONTH_MAP = nr.THAI_MONTHS
 
@@ -172,7 +178,7 @@ def parse_date_to_iso(raw: str | None) -> str | None:
     """แปลงวันที่รูปแบบ YYYY-MM-DD หรือวันที่ไทย (เช่น '10 พ.ย. 69', '10/11/2569') เป็น YYYY-MM-DD"""
     if not raw:
         return None
-    s = plr.normalize_thai_date(str(raw))
+    s = plr._strip_thai_date_prefix(plr.normalize_thai_date(str(raw)))
     if not s:
         return None
     m_iso = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", s)
@@ -237,7 +243,12 @@ def classify_line_text(text: str) -> str:
     s = plr.to_arabic(text)
     if any(k in s for k in ("แจ้งสถานะเครื่องกั้น", "ประจำวันที่", "นอกทางโครงการทางคู่", "ในเขตโครงการทางคู่")):
         return "daily_report"
-    if any(k in s for k in ("กม.", "กม ", "สทบ.", "โทรเลข", "ขัดข้อง", "เครื่องกั้น", "คานลง", "ไฟวาบ")):
+    if (
+        re.search(r"(?:กม\.?|สทบ\.?)\s*\d+(?:\+\d+(?:\.\d+)?|/\d+(?:-\d+)?)", s)
+        or "โทรเลข" in s
+        or re.search(r"ตาม\s+ท\.", s)
+        or any(k in s for k in ("ขัดข้อง", "ชำรุด", "คานลง", "คานไม่", "ไฟวาบ", "โจรกรรม", "งัดตู้"))
+    ):
         return "incident"
     return "other"
 
@@ -277,8 +288,27 @@ class AppContext:
         channel_secret: str | None = None,
         internal_secret: str | None = None,
         allow_reset: bool = False,
+        line_sender: Any = None,
+        use_flex: bool = False,
+        channel_access_token: str | None = None,
+        basket_webhook_url: str | None = None,
+        basket_webhook_secret: str | None = None,
+        is_proto: bool = False,
+        proto_ctx: AppContext | None = None,
+        public_base_url: str | None = None,
+        view_link_key: str | None = None,
     ) -> None:
         self.root = root
+        self.public_base_url = public_base_url
+        self.view_link_key = view_link_key
+        self.line_sender = line_sender or _default_line_sender
+        self._custom_sender = line_sender is not None
+        self.use_flex = bool(use_flex)
+        self.channel_access_token = channel_access_token
+        self.basket_webhook_url = basket_webhook_url
+        self.basket_webhook_secret = basket_webhook_secret
+        self.is_proto = bool(is_proto)
+        self._proto_ctx = proto_ctx
         self.data_dir = pathlib.Path(data_dir) if data_dir is not None else default_data_dir()
         self.db_path = pathlib.Path(db_path) if db_path is not None else (self.data_dir / "khonkaen.db")
         self.images_dir = pathlib.Path(images_dir) if images_dir is not None else (self.data_dir / "images")
@@ -289,12 +319,125 @@ class AppContext:
         self.allow_reset = bool(allow_reset)
         self.lock = threading.Lock()
         self._last_cleanup_ts = 0.0
+        self._basket_sync_state = threading.Lock()
+        self._basket_sync_running = False
+        self._basket_sync_wanted = False
         self.ensure_db()
 
     def get_secret(self) -> str:
         if self.channel_secret is not None:
             return self.channel_secret
         return os.environ.get("LINE_CHANNEL_SECRET", "")
+
+    def get_channel_access_token(self) -> str:
+        if self.channel_access_token is not None:
+            return self.channel_access_token.strip()
+        return os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
+
+    def get_basket_webhook_url(self) -> str:
+        if self.basket_webhook_url is not None:
+            return self.basket_webhook_url.strip()
+        if self.is_proto:
+            return os.environ.get("PROTO_GSHEET_WEBHOOK_URL", "").strip()
+        return ""
+
+    def get_basket_webhook_secret(self) -> str:
+        if self.basket_webhook_secret is not None:
+            return self.basket_webhook_secret.strip()
+        if self.is_proto:
+            return os.environ.get("PROTO_GSHEET_WEBHOOK_SECRET", "").strip()
+        return ""
+
+    def get_public_base_url(self) -> str:
+        """ที่อยู่เว็บที่คนนอกเปิดได้ (เช่น https://gate.smilesboo.com) ใช้ทำลิงก์ในการ์ด LINE ว่าง = ไม่ใส่ลิงก์"""
+        raw = self.public_base_url if self.public_base_url is not None else os.environ.get("GATE_PUBLIC_BASE_URL", "")
+        return raw.strip().rstrip("/")
+
+    def get_view_link_key(self) -> bytes:
+        """กุญแจลงนามลิงก์ดูผลรายข้อความ: ค่าที่ส่งมา > PROTO_VIEW_LINK_SECRET > ไฟล์สุ่มใน data_dir (สร้างครั้งแรก)"""
+        if not self.view_link_key:
+            env_key = os.environ.get("PROTO_VIEW_LINK_SECRET", "").strip()
+            if env_key:
+                self.view_link_key = env_key
+            else:
+                key_file = self.data_dir / "view_link.key"
+                if not key_file.is_file():
+                    key_file.parent.mkdir(parents=True, exist_ok=True)
+                    key_file.write_text(secrets.token_hex(32), encoding="ascii")
+                self.view_link_key = key_file.read_text(encoding="ascii").strip()
+        return self.view_link_key.encode("utf-8")
+
+    def _message_view_sig(self, row: sqlite3.Row) -> str:
+        # ผูกกับเวลารับและไอดี event ด้วย ลิงก์เก่าจึงไม่ชี้ไปข้อความใหม่หลังล้างฐานทดสอบ
+        payload = f"{row['id']}|{row['received_at']}|{row['webhook_event_id'] or ''}".encode("utf-8")
+        digest = hmac.new(self.get_view_link_key(), payload, hashlib.sha256).digest()
+        return base64.urlsafe_b64encode(digest[:16]).decode("ascii").rstrip("=")
+
+    def message_view_url(self, conn: sqlite3.Connection, line_message_id: int) -> str | None:
+        """ลิงก์หน้าดูผลของข้อความเดียว (เฉพาะโปรโตไทป์ และเมื่อตั้งที่อยู่เว็บไว้)"""
+        base = self.get_public_base_url()
+        if not self.is_proto or not base:
+            return None
+        row = conn.execute(
+            "SELECT id, received_at, webhook_event_id FROM line_message WHERE id = ?", (line_message_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        return f"{base}/proto/m/{row['id']}-{self._message_view_sig(row)}"
+
+    def resolve_message_view_token(self, conn: sqlite3.Connection, token: str) -> int | None:
+        """ตรวจรหัสในลิงก์ คืนเลขข้อความถ้าถูกต้อง"""
+        m = re.fullmatch(r"(\d{1,12})-([A-Za-z0-9_-]{16,64})", token or "")
+        if not m:
+            return None
+        row = conn.execute(
+            "SELECT id, received_at, webhook_event_id FROM line_message WHERE id = ?", (int(m.group(1)),)
+        ).fetchone()
+        if row is None or not hmac.compare_digest(self._message_view_sig(row), m.group(2)):
+            return None
+        return int(row["id"])
+
+    def send_line(self, reply_token: str | None, messages: list[dict[str, Any]], push_to: str | None) -> str:
+        if self._custom_sender:
+            return self.line_sender(reply_token, messages, push_to)
+        return _default_line_sender(reply_token, messages, push_to, token=self.get_channel_access_token())
+
+    def get_proto_ctx(self, *, allow_without_secret: bool = False) -> AppContext | None:
+        """คืน AppContext แยกต่างหากสำหรับโปรโตไทป์อยุธยา (ไม่ยุ่งกับฐานขอนแก่น)"""
+        if self.is_proto:
+            return self
+        if self._proto_ctx is not None:
+            return self._proto_ctx
+        secret = os.environ.get("LINE_PROTO_CHANNEL_SECRET", "").strip()
+        if not secret and not allow_without_secret:
+            return None
+        with self.lock:
+            if self._proto_ctx is not None:
+                return self._proto_ctx
+            proto_dir = self.data_dir / "proto"
+            proto_db = proto_dir / "ayutthaya_proto.db"
+            if not proto_db.is_file():
+                bap.init_ayutthaya_proto_db(proto_db)
+            self._proto_ctx = AppContext(
+                root=self.root,
+                data_dir=proto_dir,
+                db_path=proto_db,
+                images_dir=proto_dir / "images",
+                sql_path=None,
+                channel_secret=secret or "proto-local-dev",
+                internal_secret=self.get_internal_secret(),
+                allow_reset=True,
+                use_flex=True,
+                channel_access_token=os.environ.get("LINE_PROTO_CHANNEL_ACCESS_TOKEN", "").strip(),
+                basket_webhook_url=os.environ.get("PROTO_GSHEET_WEBHOOK_URL", "").strip(),
+                basket_webhook_secret=os.environ.get("PROTO_GSHEET_WEBHOOK_SECRET", "").strip(),
+                is_proto=True,
+            )
+            return self._proto_ctx
+
+    def can_ask_back(self) -> bool:
+        """ถามกลับได้เมื่อมีช่องทางตอบ LINE (ไม่มี token = ทำแบบเดิม: ข้อความไม่ครบเป็นข้อเสนอรอคนตรวจทันที)"""
+        return self._custom_sender or bool(self.get_channel_access_token())
 
     def get_internal_secret(self) -> str:
         if self.internal_secret is not None:
@@ -332,6 +475,38 @@ class AppContext:
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
+    def schedule_basket_sync(self) -> None:
+        """ส่งตะกร้าเข้า Sheet ในเธรดพื้นหลัง ให้การตอบ LINE ไม่ต้องรอ Apps Script (ส่งได้ทีละเธรด)"""
+        if not self.get_basket_webhook_url():
+            return
+        with self._basket_sync_state:
+            self._basket_sync_wanted = True
+            if self._basket_sync_running:
+                return
+            self._basket_sync_running = True
+        threading.Thread(target=self._basket_sync_worker, name="basket-sync", daemon=True).start()
+
+    def _basket_sync_worker(self) -> None:
+        while True:
+            with self._basket_sync_state:
+                if not self._basket_sync_wanted:
+                    self._basket_sync_running = False
+                    return
+                self._basket_sync_wanted = False
+            try:
+                conn = self.connect()
+                try:
+                    while True:
+                        res = bsk.push_pending_basket_to_webhook(
+                            conn, self.get_basket_webhook_url(), self.get_basket_webhook_secret()
+                        )
+                        if res["failed"] or res["attempted"] < 50:
+                            break
+                finally:
+                    conn.close()
+            except Exception as exc:  # เธรดพื้นหลังต้องไม่ล้มเงียบจนรอบถัดไปไม่ทำงาน
+                sys.stderr.write(f"[basket-sync] {type(exc).__name__}: {exc}\n")
+
     def commit_and_export(self, conn: sqlite3.Connection) -> None:
         conn.commit()
         if self.sql_path is not None:
@@ -346,7 +521,8 @@ class AppContext:
             conn = self.connect()
             try:
                 res = run_image_retention_cleanup(conn, self.images_dir)
-                if res["deleted_other_24h"] or res["deleted_expired_90d"]:
+                expired = expire_line_asks(conn, now_iso())
+                if res["deleted_other_24h"] or res["deleted_expired_90d"] or expired:
                     self.commit_and_export(conn)
             finally:
                 conn.close()
@@ -490,6 +666,31 @@ def _refresh_gate_pending_confirm(conn: sqlite3.Connection, gate_id: int) -> str
     return summary
 
 
+def _registry_dismissed_key(
+    rkind: str | None,
+    gate_id: int | None,
+    payload: dict[str, Any],
+    khaeng_name: str | None,
+) -> tuple[Any, ...]:
+    if rkind == "type_count_mismatch":
+        reg_bt = payload.get("registry_by_double_track") or {}
+        line_bt = payload.get("line_by_double_track") or {}
+        fp: tuple[Any, ...] = (
+            payload.get("gate_type"),
+            payload.get("registry_total"),
+            reg_bt.get("นอกทางคู่"),
+            reg_bt.get("ในทางคู่"),
+            payload.get("line_total"),
+            line_bt.get("นอกทางคู่"),
+            line_bt.get("ในทางคู่"),
+        )
+    elif rkind == "status_change":
+        fp = (payload.get("old_value"), payload.get("new_value"))
+    else:
+        fp = (payload.get("field"), payload.get("new_value"), payload.get("question_code"))
+    return ("registry_change", rkind, gate_id, khaeng_name, fp)
+
+
 def _dedup_and_insert_proposals(
     conn: sqlite3.Connection,
     line_message_id: int | None,
@@ -502,7 +703,7 @@ def _dedup_and_insert_proposals(
     source_label: str | None = None,
     account_username: str | None = None,
 ) -> list[dict[str, Any]]:
-    """บันทึกข้อเสนอใหม่ลงตาราง proposal โดยกันซ้ำกับข้อเสนอสถานะ pending เดิม"""
+    """บันทึกข้อเสนอใหม่ลงตาราง proposal โดยกันซ้ำ ข้ามความคืบหน้าที่ไม่มีอะไรเปลี่ยน และไม่สร้างปรับทะเบียนเดิมที่ปัดตกแล้ว"""
     existing_pending = conn.execute(
         "SELECT proposal_kind, registry_change_kind, gate_id, raw_km, khaeng_name, proposed_payload_json FROM proposal WHERE status = 'pending'"
     ).fetchall()
@@ -525,11 +726,29 @@ def _dedup_and_insert_proposals(
         else:
             seen_keys.add((p_kind, row["gate_id"], row["raw_km"], row["khaeng_name"]))
 
+    dismissed_registry_keys: set[tuple[Any, ...]] = set()
+    for row in conn.execute(
+        "SELECT registry_change_kind, gate_id, khaeng_name, proposed_payload_json FROM proposal WHERE proposal_kind = 'registry_change' AND status = 'dismissed'"
+    ).fetchall():
+        payload_obj = _safe_json_loads(row["proposed_payload_json"]) or {}
+        dismissed_registry_keys.add(
+            _registry_dismissed_key(row["registry_change_kind"], row["gate_id"], payload_obj, row["khaeng_name"])
+        )
+
     created: list[dict[str, Any]] = []
     for p in proposals:
         p_kind = p["proposal_kind"]
         p_payload = p["proposed_payload"]
+        if (
+            p_kind == "fault_progress"
+            and not p_payload.get("is_closed_today")
+            and p_payload.get("has_change") is False
+        ):
+            continue
         if p_kind == "registry_change":
+            d_key = _registry_dismissed_key(p.get("registry_change_kind"), p.get("gate_id"), p_payload, khaeng_name)
+            if d_key in dismissed_registry_keys:
+                continue
             key: tuple[Any, ...] = (
                 p_kind,
                 p["registry_change_kind"],
@@ -603,16 +822,17 @@ def ingest_daily_report_into_db(
     received_at: str | None = None,
     source_kind: str = "line",
     source_label: str | None = None,
+    auto_apply: bool = False,
 ) -> dict[str, Any]:
-    """อ่านรายงานประจำวัน LINE เทียบกับฐานข้อมูลเฉพาะแขวงที่ระบุ แล้วบันทึกข้อเสนอรอคนยืนยัน (ไม่แก้ fault/gate เอง)"""
+    """อ่านรายงานประจำวัน LINE เทียบกับฐานข้อมูลเฉพาะแขวงที่ระบุ แล้วบันทึกข้อเสนอ (และนำเข้าอัตโนมัติเมื่อเปิดใช้งาน)"""
     if not khaeng_name:
-        return {"report_date": "", "items_count": 0, "created_proposals": [], "has_registry": False}
+        return {"report_date": "", "items_count": 0, "created_proposals": [], "auto_applied_count": 0, "has_registry": False}
     if is_before_live_since(conn, khaeng_name, received_at):
-        return {"report_date": "", "items_count": 0, "created_proposals": [], "skipped_before_live": True, "has_registry": True}
+        return {"report_date": "", "items_count": 0, "created_proposals": [], "auto_applied_count": 0, "skipped_before_live": True, "has_registry": True}
 
     gates, retired_gates, open_faults = _load_khaeng_scope_data(conn, khaeng_name)
     if not gates:
-        return {"report_date": "", "items_count": 0, "created_proposals": [], "has_registry": False}
+        return {"report_date": "", "items_count": 0, "created_proposals": [], "auto_applied_count": 0, "has_registry": False}
 
     generated = plr.generate_proposals_from_daily_report(raw_text, gates, open_faults, retired_gates=retired_gates)
     created = _dedup_and_insert_proposals(
@@ -623,10 +843,21 @@ def ingest_daily_report_into_db(
         source_kind=source_kind,
         source_label=source_label,
     )
+    auto_applied_count = 0
+    if auto_apply:
+        created, auto_applied_count = _auto_apply_proposals(conn, created)
+        _record_auto_daily_confirmation(
+            conn,
+            khaeng_name=khaeng_name,
+            report_date=generated["report_date"],
+            received_at=received_at,
+            line_message_id=line_message_id,
+        )
     return {
         "report_date": generated["report_date"],
         "items_count": generated["items_count"],
         "created_proposals": created,
+        "auto_applied_count": auto_applied_count,
         "has_registry": True,
     }
 
@@ -638,12 +869,13 @@ def ingest_incident_text_into_db(
     *,
     khaeng_name: str,
     received_at: str | None = None,
+    auto_apply: bool = True,
 ) -> dict[str, Any]:
     """สร้างข้อเสนอจากข้อความแจ้งเหตุระหว่างวันของแขวงที่ระบุ (รองรับทั้งแบบมีเลขข้อและแบบข้อความสั้น)"""
     if not khaeng_name:
-        return {"created_proposals": [], "has_registry": False}
+        return {"created_proposals": [], "auto_applied_count": 0, "has_registry": False}
     if is_before_live_since(conn, khaeng_name, received_at):
-        return {"created_proposals": [], "skipped_before_live": True, "has_registry": True}
+        return {"created_proposals": [], "auto_applied_count": 0, "skipped_before_live": True, "has_registry": True}
 
     gates, retired_gates, open_faults = _load_khaeng_scope_data(conn, khaeng_name)
     if not gates:
@@ -694,7 +926,10 @@ def ingest_incident_text_into_db(
         khaeng_name=khaeng_name,
         source_kind="line",
     )
-    return {"created_proposals": created, "has_registry": True}
+    auto_applied_count = 0
+    if auto_apply:
+        created, auto_applied_count = _auto_apply_proposals(conn, created)
+    return {"created_proposals": created, "auto_applied_count": auto_applied_count, "has_registry": True}
 
 
 def _generate_and_store_ocr_proposals(
@@ -705,6 +940,8 @@ def _generate_and_store_ocr_proposals(
     image_set_id: str | None,
     ocr_obj: dict[str, Any],
     khaeng_override: str | None = None,
+    auto_apply: bool = True,
+    received_at: str | None = None,
 ) -> dict[str, Any]:
     gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE is_active = 1 ORDER BY seq, id").fetchall())
     retired_gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE is_active = 0 ORDER BY seq, id").fetchall())
@@ -722,6 +959,7 @@ def _generate_and_store_ocr_proposals(
         retired_gates=retired_gates,
     )
     created: list[dict[str, Any]] = []
+    auto_applied_count = 0
     if generated["has_registry"] and generated["proposals"]:
         created = _dedup_and_insert_proposals(
             conn,
@@ -732,7 +970,22 @@ def _generate_and_store_ocr_proposals(
             khaeng_name=generated["khaeng"] or None,
             source_kind="line",
         )
-    return {"generated": generated, "created_proposals": created}
+        if auto_apply:
+            created, auto_applied_count = _auto_apply_proposals(conn, created)
+    if (
+        auto_apply
+        and generated.get("has_registry")
+        and generated.get("image_category") == "daily_report"
+        and generated.get("khaeng")
+    ):
+        _record_auto_daily_confirmation(
+            conn,
+            khaeng_name=generated["khaeng"],
+            report_date=generated.get("report_date"),
+            received_at=received_at,
+            line_message_id=line_message_id,
+        )
+    return {"generated": generated, "created_proposals": created, "auto_applied_count": auto_applied_count}
 
 
 def _serialize_line_message(
@@ -764,65 +1017,14 @@ def _serialize_line_image(
     return d
 
 
-def ingest_line_image_into_db(
+def _classify_ocr_image(
     conn: sqlite3.Connection,
-    images_dir: pathlib.Path,
-    data: dict[str, Any],
+    *,
+    ocr_obj: dict[str, Any] | None,
+    ocr_status: str,
+    sender_user_id: str | None,
+    received_at: str,
 ) -> dict[str, Any]:
-    """รับรูปและผลอ่าน JSON จาก n8n บันทึกไฟล์ลงนอกรีโป แยกตามแขวง และสร้างข้อเสนอหรือพักไว้ใน 'รูปอื่น'/'ไม่รู้แขวง'"""
-    msg_key = str(data.get("messageId") or "").strip()
-    ev_id = str(data.get("webhookEventId") or "").strip() or (f"img-{msg_key}" if msg_key else "")
-    if not msg_key and not ev_id:
-        raise ValueError("ต้องระบุ messageId หรือ webhookEventId")
-
-    if msg_key:
-        tomb = conn.execute("SELECT 1 FROM line_unsent_tombstone WHERE line_message_key = ?", (msg_key,)).fetchone()
-        unsent_existing = conn.execute(
-            "SELECT 1 FROM line_image WHERE line_message_key = ? AND is_unsent = 1", (msg_key,)
-        ).fetchone()
-        if tomb or unsent_existing:
-            return {"ok": True, "ignored_unsent": True, "created_proposals": []}
-
-    bindings = _sender_bindings_map(conn)
-    if ev_id:
-        dup = conn.execute("SELECT * FROM line_image WHERE webhook_event_id = ?", (ev_id,)).fetchone()
-        if dup:
-            return {
-                "ok": True,
-                "duplicate": True,
-                "line_image": _serialize_line_image(dup, bindings),
-                "created_proposals": [],
-                "khaeng": dup["khaeng_name"] or "",
-            }
-
-    received_at = str(data.get("receivedAt") or now_iso()).strip()
-    image_set_id = str(data.get("imageSetId") or "").strip() or None
-    image_set_index = int(data.get("imageSetIndex") or 0)
-    image_set_total = int(data.get("imageSetTotal") or 0)
-    inbox_id = data.get("inboxId")
-    inbox_id_val = int(inbox_id) if isinstance(inbox_id, (int, float)) else None
-    sender_user_id = str(data.get("senderUserId") or "").strip() or None
-
-    rel_path = ""
-    sha = ""
-    byte_size = int(data.get("byteSize") or 0)
-    clean_mime = str(data.get("mimeType") or "image/jpeg").split(";")[0].strip().lower()
-    image_b64 = str(data.get("imageBase64") or "").strip()
-    if image_b64:
-        rel_path, sha, byte_size, clean_mime = _decode_and_save_image(
-            images_dir, image_b64, clean_mime, msg_key or ev_id, received_at
-        )
-
-    ocr_obj = _parse_ocr_result(data.get("ocrResult"))
-    raw_ocr_status = str(data.get("ocrStatus") or "").strip().lower()
-    ocr_engine = str(data.get("ocrEngine") or "").strip() or None
-    if ocr_obj is not None and raw_ocr_status != "failed":
-        ocr_status = "done"
-    elif raw_ocr_status == "skipped":
-        ocr_status = "skipped"
-    else:
-        ocr_status = "failed"
-
     raw_cat = ""
     report_date = ""
     ocr_khaeng = ""
@@ -850,6 +1052,191 @@ def ingest_line_image_into_db(
 
     msg_kind = "daily_report" if image_category == "daily_report" else ("incident" if image_category == "fault_notice" else "other")
     summary_txt = f"[รูปรายงาน {eff_khaeng or 'ไม่ระบุแขวง'} {report_date}]".strip()
+    triage_status = "other_pending"
+    expires_at: str | None = None if (is_report_like or ocr_status == "failed") else add_hours_iso(received_at, 24)
+    if is_report_like:
+        triage_status = "report_ready" if khaeng_status == "resolved" else "unknown_khaeng"
+
+    return {
+        "image_category": image_category,
+        "report_date": report_date,
+        "eff_khaeng": eff_khaeng,
+        "khaeng_status": khaeng_status,
+        "khaeng_note": khaeng_note,
+        "is_report_like": is_report_like,
+        "before_live": before_live,
+        "msg_kind": msg_kind,
+        "summary_txt": summary_txt,
+        "triage_status": triage_status,
+        "expires_at": expires_at,
+    }
+
+
+def ingest_line_image_into_db(
+    conn: sqlite3.Connection,
+    images_dir: pathlib.Path,
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    """รับรูปและผลอ่าน JSON จาก n8n บันทึกไฟล์ลงนอกรีโป แยกตามแขวง และสร้างข้อเสนอหรือพักไว้ใน 'รูปอื่น'/'ไม่รู้แขวง'"""
+    msg_key = str(data.get("messageId") or "").strip()
+    ev_id = str(data.get("webhookEventId") or "").strip() or (f"img-{msg_key}" if msg_key else "")
+    if not msg_key and not ev_id:
+        raise ValueError("ต้องระบุ messageId หรือ webhookEventId")
+
+    if msg_key:
+        tomb = conn.execute("SELECT 1 FROM line_unsent_tombstone WHERE line_message_key = ?", (msg_key,)).fetchone()
+        unsent_existing = conn.execute(
+            "SELECT 1 FROM line_image WHERE line_message_key = ? AND is_unsent = 1", (msg_key,)
+        ).fetchone()
+        if tomb or unsent_existing:
+            return {"ok": True, "ignored_unsent": True, "created_proposals": []}
+
+    received_at = str(data.get("receivedAt") or now_iso()).strip()
+    sender_user_id = str(data.get("senderUserId") or "").strip() or None
+    ocr_obj = _parse_ocr_result(data.get("ocrResult"))
+    raw_ocr_status = str(data.get("ocrStatus") or "").strip().lower()
+    ocr_engine = str(data.get("ocrEngine") or "").strip() or None
+    if ocr_obj is not None and raw_ocr_status != "failed":
+        ocr_status = "done"
+    elif raw_ocr_status == "skipped":
+        ocr_status = "skipped"
+    else:
+        ocr_status = "failed"
+
+    bindings = _sender_bindings_map(conn)
+    if ev_id:
+        dup = conn.execute("SELECT * FROM line_image WHERE webhook_event_id = ?", (ev_id,)).fetchone()
+        if dup:
+            can_upgrade_ocr = (
+                dup["ocr_status"] != "done"
+                and ocr_status == "done"
+                and dup["is_unsent"] == 0
+                and dup["deleted_at"] is None
+            )
+            if can_upgrade_ocr:
+                cls_info = _classify_ocr_image(
+                    conn,
+                    ocr_obj=ocr_obj,
+                    ocr_status=ocr_status,
+                    sender_user_id=sender_user_id or dup["sender_user_id"],
+                    received_at=dup["received_at"] or received_at,
+                )
+                eff_khaeng = cls_info["eff_khaeng"]
+                khaeng_status = cls_info["khaeng_status"]
+                conn.execute(
+                    """
+                    UPDATE line_image
+                    SET image_category = ?, khaeng_name = ?, report_date = ?,
+                        ocr_engine = ?, ocr_status = ?, ocr_json = ?,
+                        triage_status = ?, expires_at = ?, khaeng_status = ?, khaeng_note = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        cls_info["image_category"],
+                        eff_khaeng,
+                        cls_info["report_date"] or None,
+                        ocr_engine,
+                        ocr_status,
+                        json.dumps(ocr_obj, ensure_ascii=False) if ocr_obj is not None else None,
+                        cls_info["triage_status"],
+                        cls_info["expires_at"],
+                        khaeng_status,
+                        cls_info["khaeng_note"],
+                        dup["id"],
+                    ),
+                )
+                if dup["line_message_id"]:
+                    conn.execute(
+                        """
+                        UPDATE line_message
+                        SET message_kind = ?, raw_text = ?, khaeng_name = ?, khaeng_status = ?, khaeng_note = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            cls_info["msg_kind"],
+                            cls_info["summary_txt"],
+                            eff_khaeng,
+                            khaeng_status,
+                            cls_info["khaeng_note"],
+                            dup["line_message_id"],
+                        ),
+                    )
+                created_proposals: list[dict[str, Any]] = []
+                auto_applied_count = 0
+                has_registry = False
+                if cls_info["is_report_like"] and ocr_obj is not None and khaeng_status == "resolved":
+                    if cls_info["before_live"]:
+                        has_registry = bool(conn.execute("SELECT 1 FROM gate WHERE khaeng = ? LIMIT 1", (eff_khaeng,)).fetchone())
+                    else:
+                        res_prop = _generate_and_store_ocr_proposals(
+                            conn,
+                            line_message_id=dup["line_message_id"],
+                            line_image_id=dup["id"],
+                            image_set_id=dup["image_set_id"],
+                            ocr_obj=ocr_obj,
+                            khaeng_override=eff_khaeng,
+                            received_at=dup["received_at"] or received_at,
+                        )
+                        created_proposals = res_prop["created_proposals"]
+                        auto_applied_count = res_prop["auto_applied_count"]
+                        has_registry = bool(res_prop["generated"]["has_registry"])
+                        if not has_registry:
+                            conn.execute("UPDATE line_image SET triage_status = 'other_district' WHERE id = ?", (dup["id"],))
+                updated_row = conn.execute("SELECT * FROM line_image WHERE id = ?", (dup["id"],)).fetchone()
+                return {
+                    "ok": True,
+                    "duplicate": False,
+                    "updated_from_ocr": True,
+                    "line_image": _serialize_line_image(updated_row, bindings),
+                    "created_proposals": created_proposals,
+                    "auto_applied_count": auto_applied_count,
+                    "has_registry": has_registry,
+                    "khaeng": eff_khaeng or "",
+                    "khaeng_status": khaeng_status,
+                }
+            return {
+                "ok": True,
+                "duplicate": True,
+                "line_image": _serialize_line_image(dup, bindings),
+                "created_proposals": [],
+                "khaeng": dup["khaeng_name"] or "",
+            }
+
+    image_set_id = str(data.get("imageSetId") or "").strip() or None
+    image_set_index = int(data.get("imageSetIndex") or 0)
+    image_set_total = int(data.get("imageSetTotal") or 0)
+    inbox_id = data.get("inboxId")
+    inbox_id_val = int(inbox_id) if isinstance(inbox_id, (int, float)) else None
+
+    rel_path = ""
+    sha = ""
+    byte_size = int(data.get("byteSize") or 0)
+    clean_mime = str(data.get("mimeType") or "image/jpeg").split(";")[0].strip().lower()
+    image_b64 = str(data.get("imageBase64") or "").strip()
+    if image_b64:
+        rel_path, sha, byte_size, clean_mime = _decode_and_save_image(
+            images_dir, image_b64, clean_mime, msg_key or ev_id, received_at
+        )
+
+    cls_info = _classify_ocr_image(
+        conn,
+        ocr_obj=ocr_obj,
+        ocr_status=ocr_status,
+        sender_user_id=sender_user_id,
+        received_at=received_at,
+    )
+    eff_khaeng = cls_info["eff_khaeng"]
+    khaeng_status = cls_info["khaeng_status"]
+    khaeng_note = cls_info["khaeng_note"]
+    image_category = cls_info["image_category"]
+    report_date = cls_info["report_date"]
+    is_report_like = cls_info["is_report_like"]
+    before_live = cls_info["before_live"]
+    msg_kind = cls_info["msg_kind"]
+    summary_txt = cls_info["summary_txt"]
+    triage_status = cls_info["triage_status"]
+    expires_at = cls_info["expires_at"]
+
     msg_ev_id = f"imgmsg:{ev_id}" if ev_id else None
     cur_msg = conn.execute(
         """
@@ -874,12 +1261,6 @@ def ingest_line_image_into_db(
         ),
     )
     line_msg_id = cur_msg.lastrowid
-
-    triage_status = "other_pending"
-    expires_at: str | None = add_hours_iso(received_at, 24)
-    if is_report_like:
-        expires_at = None
-        triage_status = "report_ready" if khaeng_status == "resolved" else "unknown_khaeng"
 
     cur_img = conn.execute(
         """
@@ -922,6 +1303,7 @@ def ingest_line_image_into_db(
     img_id = cur_img.lastrowid
 
     created_proposals: list[dict[str, Any]] = []
+    auto_applied_count = 0
     has_registry = False
     if is_report_like and ocr_obj is not None and khaeng_status == "resolved":
         if before_live:
@@ -934,8 +1316,10 @@ def ingest_line_image_into_db(
                 image_set_id=image_set_id,
                 ocr_obj=ocr_obj,
                 khaeng_override=eff_khaeng,
+                received_at=received_at,
             )
             created_proposals = res_prop["created_proposals"]
+            auto_applied_count = res_prop["auto_applied_count"]
             has_registry = bool(res_prop["generated"]["has_registry"])
             if not has_registry:
                 conn.execute("UPDATE line_image SET triage_status = 'other_district' WHERE id = ?", (img_id,))
@@ -945,6 +1329,7 @@ def ingest_line_image_into_db(
         "ok": True,
         "line_image": _serialize_line_image(img_row, bindings),
         "created_proposals": created_proposals,
+        "auto_applied_count": auto_applied_count,
         "has_registry": has_registry,
         "khaeng": eff_khaeng or "",
         "khaeng_status": khaeng_status,
@@ -957,7 +1342,7 @@ def apply_line_unsend(
     message_key: str,
     unsent_at: str | None = None,
 ) -> dict[str, Any]:
-    """จัดการ unsend ทั้งข้อความและรูป: ถอนเฉพาะข้อเสนอ pending, คง confirmed ไว้, และเก็บบันทึกกัน OCR ที่มาช้า"""
+    """จัดการ unsend ทั้งข้อความและรูป: ย้อนกลับ auto_applied ที่คนยังไม่แก้, ถอน pending, คง confirmed/edited ไว้"""
     ts = unsent_at or now_iso()
     conn.execute(
         """
@@ -968,10 +1353,32 @@ def apply_line_unsend(
         (message_key, ts),
     )
 
+    def _try_revert_auto(where_sql: str, params: tuple[Any, ...]) -> None:
+        auto_rows = conn.execute(
+            f"SELECT id FROM proposal WHERE {where_sql} AND status = 'auto_applied' ORDER BY id DESC",
+            params,
+        ).fetchall()
+        for ar in auto_rows:
+            conn.execute("SAVEPOINT sp_unsend_undo")
+            try:
+                _undo_auto_applied_proposal(
+                    conn,
+                    ar["id"],
+                    actor="ยกเลิกข้อความ LINE",
+                    account_username="system",
+                    session_khaeng=None,
+                    after_status="withdrawn",
+                )
+                conn.execute("RELEASE sp_unsend_undo")
+            except _ApiError:
+                conn.execute("ROLLBACK TO sp_unsend_undo")
+                conn.execute("RELEASE sp_unsend_undo")
+
     msg_rows = conn.execute("SELECT id FROM line_message WHERE line_message_id = ?", (message_key,)).fetchall()
     msg_ids = [r["id"] for r in msg_rows]
     if msg_ids:
         placeholders = ",".join("?" for _ in msg_ids)
+        _try_revert_auto(f"line_message_id IN ({placeholders})", tuple(msg_ids))
         conn.execute(
             f"UPDATE line_message SET is_unsent = 1, raw_text = '[ยกเลิกข้อความ]', raw_webhook_json = NULL WHERE id IN ({placeholders})",
             msg_ids,
@@ -988,17 +1395,18 @@ def apply_line_unsend(
     withdrawn_imgs = 0
     deleted_files = 0
     for img in img_rows:
+        _try_revert_auto("line_image_id = ?", (img["id"],))
         conn.execute(
             "UPDATE proposal SET status = 'withdrawn' WHERE line_image_id = ? AND status = 'pending'",
             (img["id"],),
         )
-        has_confirmed = conn.execute(
-            "SELECT 1 FROM proposal WHERE (line_image_id = ? OR line_message_id = ?) AND status = 'confirmed' LIMIT 1",
+        has_kept = conn.execute(
+            "SELECT 1 FROM proposal WHERE (line_image_id = ? OR line_message_id = ?) AND status IN ('confirmed', 'auto_applied') LIMIT 1",
             (img["id"], img["line_message_id"]),
         ).fetchone()
         has_fault = bool(img["attached_fault_id"])
         conn.execute("UPDATE line_image SET is_unsent = 1 WHERE id = ?", (img["id"],))
-        if not has_confirmed and not has_fault:
+        if not has_kept and not has_fault:
             _safe_delete_image_file(images_dir, img["file_path"])
             conn.execute(
                 "UPDATE line_image SET triage_status = 'unsent', deleted_at = COALESCE(deleted_at, ?) WHERE id = ?",
@@ -1343,6 +1751,372 @@ def _apply_gate_field_update(
     )
 
 
+def _has_real_telegram(val: Any) -> bool:
+    s = str(val or "").strip()
+    return bool(s) and s not in ("—", "-", "ไม่มี", "ไม่มีข้อมูล")
+
+
+def _is_auto_apply_enabled(conn: sqlite3.Connection, khaeng_name: str | None) -> bool:
+    if not khaeng_name:
+        return False
+    row = conn.execute("SELECT auto_apply_enabled FROM khaeng_setting WHERE khaeng = ?", (khaeng_name,)).fetchone()
+    if not row:
+        return True
+    val = row["auto_apply_enabled"]
+    return True if val is None else bool(val)
+
+
+def _record_auto_daily_confirmation(
+    conn: sqlite3.Connection,
+    *,
+    khaeng_name: str,
+    report_date: str | None,
+    received_at: str | None,
+    line_message_id: int | None,
+) -> None:
+    if not khaeng_name:
+        return
+    confirm_date = (
+        parse_date_to_iso(report_date)
+        or (received_at[:10] if received_at and len(received_at) >= 10 else None)
+        or now_iso()[:10]
+    )
+    ts = now_iso()
+    conn.execute(
+        """
+        INSERT INTO daily_confirmation (khaeng, confirm_date, method, line_message_id, confirmed_by, confirmed_at, account_username)
+        VALUES (?, ?, 'line_auto', ?, 'ระบบอัตโนมัติ (LINE)', ?, 'system')
+        ON CONFLICT(khaeng, confirm_date) DO NOTHING
+        """,
+        (khaeng_name, confirm_date, line_message_id, ts),
+    )
+
+
+def _is_proposal_auto_applicable(conn: sqlite3.Connection, prop: dict[str, Any]) -> bool:
+    if prop.get("status") != "pending" or prop.get("source_kind") != "line":
+        return False
+    pkind = prop.get("proposal_kind")
+    if pkind not in ("open_fault", "fault_progress"):
+        return False
+    khaeng = prop.get("khaeng_name") or ""
+    if not _is_auto_apply_enabled(conn, khaeng):
+        return False
+    gid = prop.get("gate_id")
+    if not gid or prop.get("km_match_status") != "จับคู่ได้":
+        return False
+    diff_m = prop.get("km_diff_meters")
+    if diff_m is None or float(diff_m) > 50.0:
+        return False
+    g_row = conn.execute("SELECT * FROM gate WHERE id = ?", (gid,)).fetchone()
+    if not g_row or g_row["is_active"] == 0 or g_row["khaeng"] != khaeng or g_row["gate_status"] == "ยกเลิกแล้ว":
+        return False
+
+    payload = _safe_json_loads(prop.get("proposed_payload_json")) or {}
+    if payload.get("open_date_missing"):
+        return False
+
+    is_closed_today = bool(payload.get("is_closed_today"))
+    if pkind == "open_fault":
+        if is_closed_today:
+            has_tel = _has_real_telegram(payload.get("cancel_telegram") or payload.get("close_telegram") or payload.get("report_telegram"))
+            close_iso = parse_date_to_iso(payload.get("cancelled_at") or payload.get("close_date"))
+            if not (has_tel or close_iso):
+                return False
+            rep_iso = parse_date_to_iso(payload.get("reported_at"))
+            if rep_iso and close_iso and close_iso < rep_iso:
+                return False
+            return True
+        if not _has_real_telegram(payload.get("report_telegram")):
+            return False
+        existing = conn.execute("SELECT 1 FROM fault WHERE gate_id = ? AND cancel_telegram IS NULL", (gid,)).fetchone()
+        return existing is None
+
+    fid = prop.get("fault_id")
+    if not fid:
+        return False
+    f_row = conn.execute("SELECT * FROM fault WHERE id = ?", (fid,)).fetchone()
+    if not f_row or f_row["cancel_telegram"] is not None:
+        return False
+    if is_closed_today:
+        has_tel = _has_real_telegram(payload.get("cancel_telegram") or payload.get("close_telegram") or payload.get("related_telegram"))
+        close_iso = parse_date_to_iso(payload.get("cancelled_at") or payload.get("close_date"))
+        if not (has_tel or close_iso):
+            return False
+        rep_iso = parse_date_to_iso(f_row["reported_at"])
+        if rep_iso and close_iso and close_iso < rep_iso:
+            return False
+        return True
+    return payload.get("has_change") is True and _has_real_telegram(payload.get("related_telegram"))
+
+
+def _apply_line_extras(conn: sqlite3.Connection, fault_id: int, merged: dict[str, Any]) -> None:
+    """เลขที่แจ้งความ คู่กรณี ผู้แก้ไข และความเสียหายที่ส่งมาใน LINE ลงช่องของเหตุขัดข้อง (ไม่ทับค่าที่คนแขวงกรอกไว้แล้ว)"""
+    police = (merged.get("police_report_no") or "").strip() or None
+    party = (merged.get("damage_party") or "").strip() or None
+    fixed_by = (merged.get("fixed_by") or "").strip() or None
+    hd_raw, da_raw = bsk.parse_damage(merged.get("damage"))
+    has_dmg = hd_raw or None
+    dmg_amt = da_raw or None
+    if police or party or fixed_by or has_dmg or dmg_amt:
+        conn.execute(
+            """
+            UPDATE fault
+            SET police_report_no = COALESCE(police_report_no, ?),
+                damage_party = COALESCE(damage_party, ?),
+                fixed_by = COALESCE(fixed_by, ?),
+                has_damage = COALESCE(has_damage, ?),
+                damage_amount = COALESCE(damage_amount, ?)
+            WHERE id = ?
+            """,
+            (police, party, fixed_by, has_dmg, dmg_amt, fault_id),
+        )
+
+
+def _auto_apply_proposals(
+    conn: sqlite3.Connection,
+    created: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    out: list[dict[str, Any]] = []
+    applied_count = 0
+    for prop in created:
+        if not _is_proposal_auto_applicable(conn, prop):
+            out.append(prop)
+            continue
+        conn.execute("SAVEPOINT sp_auto_apply")
+        try:
+            updated = _apply_proposal_review(
+                conn,
+                prop["id"],
+                action="confirm",
+                actor="ระบบอัตโนมัติ (LINE)",
+                account_username="system",
+                session_khaeng=prop["khaeng_name"] or "",
+                review_note="นำเข้าอัตโนมัติจาก LINE (ความมั่นใจสูง)",
+                auto_apply=True,
+            )
+            conn.execute("RELEASE sp_auto_apply")
+            out.append(updated)
+            applied_count += 1
+        except _ApiError:
+            conn.execute("ROLLBACK TO sp_auto_apply")
+            conn.execute("RELEASE sp_auto_apply")
+            out.append(prop)
+    return out, applied_count
+
+
+def _enqueue_fault_basket(
+    conn: sqlite3.Connection,
+    *,
+    action: str,
+    fault_id: int,
+    khaeng: str,
+    gate_id: int,
+    source_line_message_id: int | None = None,
+    source_proposal_id: int | None = None,
+    created_at: str | None = None,
+    note_override: str | None = None,
+    tg_override: str | None = None,
+    tg_date_override: str | None = None,
+    damage_raw: str | None = None,
+) -> dict[str, Any]:
+    """ใส่รายการเหตุขัดข้องที่ยืนยันแล้วลงตะกร้าส่งแอปแขวง (level='top')"""
+    f_row = conn.execute("SELECT * FROM fault WHERE id = ?", (fault_id,)).fetchone()
+    if not f_row:
+        return {}
+    hd = f_row["has_damage"]
+    da = f_row["damage_amount"]
+    if (not hd and not da) and damage_raw:
+        hd, da = bsk.parse_damage(damage_raw)
+    tg1_raw = f_row["report_telegram"]
+    tg1_date = f_row["reported_at"]
+    if action == "progress" and tg_override:
+        tg1_raw = tg_override
+        tg1_date = tg_date_override or tg1_date
+    return bsk.enqueue_basket(
+        conn,
+        khaeng=khaeng,
+        action=action,
+        level="top",
+        gate_id=gate_id,
+        fault_id=fault_id,
+        source_line_message_id=source_line_message_id,
+        source_proposal_id=source_proposal_id,
+        item_ref=f"F{fault_id}",
+        text_body=f_row["symptom_detail"] or f_row["symptom"],
+        cause=f_row["cause"],
+        usability=f_row["usability"],
+        watchkeeper=f_row["watchkeeper_status"],
+        repair_status=f_row["repair_status"],
+        note=note_override,
+        notified_at=f_row["notified_at"] or f_row["created_at"],
+        tg1_raw=tg1_raw,
+        tg1_date=tg1_date,
+        tg2_raw=f_row["cancel_telegram"],
+        tg2_date=f_row["cancelled_at"],
+        repair_detail=f_row["repair_detail"],
+        spare_parts=f_row["spare_parts"],
+        police_report_no=f_row["police_report_no"],
+        counterparty=f_row["damage_party"],
+        has_damage=hd,
+        damage_amount=da,
+        photo_urls=f_row["photo_path"],
+        created_at=created_at,
+    )
+
+
+def _undo_auto_applied_proposal(
+    conn: sqlite3.Connection,
+    proposal_id: int,
+    *,
+    actor: str,
+    account_username: str | None,
+    session_khaeng: str | None,
+    after_status: str = "pending",
+) -> dict[str, Any]:
+    if after_status not in ("pending", "dismissed", "withdrawn"):
+        raise _ApiError(HTTPStatus.BAD_REQUEST, "after_status ไม่ถูกต้อง")
+    ts = now_iso()
+    prop = conn.execute("SELECT * FROM proposal WHERE id = ?", (proposal_id,)).fetchone()
+    if not prop:
+        raise _ApiError(HTTPStatus.NOT_FOUND, "ไม่พบข้อเสนอที่ระบุ")
+    if session_khaeng is not None and (prop["khaeng_name"] or "") != session_khaeng:
+        raise _ApiError(HTTPStatus.FORBIDDEN, "ไม่มีสิทธิ์จัดการข้อเสนอของแขวงอื่น")
+    if prop["status"] != "auto_applied" or not prop["auto_applied"]:
+        raise _ApiError(HTTPStatus.CONFLICT, "ข้อเสนอนี้ไม่ได้อยู่ในสถานะนำเข้าอัตโนมัติ")
+    snap = _safe_json_loads(prop["undo_snapshot_json"])
+    if not isinstance(snap, dict) or not snap.get("action"):
+        raise _ApiError(HTTPStatus.CONFLICT, "ไม่พบข้อมูลสภาพเดิมสำหรับย้อนกลับ")
+
+    action_kind = snap["action"]
+    if action_kind == "open_fault":
+        fid = snap.get("created_fault_id")
+        f_row = conn.execute("SELECT * FROM fault WHERE id = ?", (fid,)).fetchone()
+        if not f_row:
+            raise _ApiError(HTTPStatus.NOT_FOUND, "ไม่พบเหตุขัดข้องที่ระบบนำเข้าไว้")
+        if f_row["auto_applied"] == 0 or f_row["updated_at"] != snap.get("applied_at"):
+            raise _ApiError(HTTPStatus.CONFLICT, "เหตุขัดข้องนี้ถูกแก้ไขโดยเจ้าหน้าที่แล้ว กรุณาแก้ไขจากหน้าเหตุขัดข้อง")
+        extra_prog = conn.execute(
+            "SELECT 1 FROM fault_progress WHERE fault_id = ? AND (source_proposal_id IS NULL OR source_proposal_id != ?) LIMIT 1",
+            (fid, proposal_id),
+        ).fetchone()
+        if extra_prog:
+            raise _ApiError(HTTPStatus.CONFLICT, "เหตุขัดข้องนี้มีความคืบหน้าเพิ่มเติมจากเจ้าหน้าที่แล้ว กรุณาแก้ไขจากหน้าเหตุขัดข้อง")
+        conn.execute("UPDATE line_image SET attached_fault_id = NULL WHERE attached_fault_id = ?", (fid,))
+        conn.execute("UPDATE proposal SET fault_id = NULL WHERE fault_id = ?", (fid,))
+        conn.execute("UPDATE app_basket SET fault_id = NULL WHERE fault_id = ?", (fid,))
+        conn.execute("DELETE FROM fault_progress WHERE fault_id = ?", (fid,))
+        conn.execute("DELETE FROM fault WHERE id = ?", (fid,))
+        bsk.enqueue_basket(
+            conn,
+            khaeng=prop["khaeng_name"] or "",
+            action="withdraw",
+            level="top",
+            gate_id=snap.get("gate_id"),
+            fault_id=None,
+            source_line_message_id=prop["line_message_id"],
+            source_proposal_id=proposal_id,
+            item_ref=f"F{fid}",
+            note=f"ถอนรายการ ({actor})",
+            created_at=ts,
+        )
+        if not snap.get("is_closed_today") and snap.get("gate_id") and snap.get("prev_gate_status"):
+            has_other_open = conn.execute(
+                "SELECT 1 FROM fault WHERE gate_id = ? AND cancel_telegram IS NULL LIMIT 1",
+                (snap["gate_id"],),
+            ).fetchone()
+            if not has_other_open:
+                conn.execute(
+                    "UPDATE gate SET gate_status = ?, updated_at = ? WHERE id = ?",
+                    (snap["prev_gate_status"], ts, snap["gate_id"]),
+                )
+
+    elif action_kind in ("fault_progress", "fault_progress_close"):
+        fid = snap.get("fault_id")
+        f_row = conn.execute("SELECT * FROM fault WHERE id = ?", (fid,)).fetchone()
+        if not f_row:
+            raise _ApiError(HTTPStatus.NOT_FOUND, "ไม่พบเหตุขัดข้องเดิม")
+        if f_row["auto_applied"] == 0 or f_row["updated_at"] != snap.get("applied_at"):
+            raise _ApiError(HTTPStatus.CONFLICT, "เหตุขัดข้องนี้ถูกแก้ไขโดยเจ้าหน้าที่แล้ว กรุณาแก้ไขจากหน้าเหตุขัดข้อง")
+        prog_id = snap.get("created_progress_id")
+        newer_prog = conn.execute(
+            "SELECT 1 FROM fault_progress WHERE fault_id = ? AND id > ? LIMIT 1",
+            (fid, prog_id or 0),
+        ).fetchone()
+        if newer_prog:
+            raise _ApiError(HTTPStatus.CONFLICT, "มีบันทึกความคืบหน้าใหม่กว่าแล้ว ไม่สามารถย้อนกลับอัตโนมัติได้")
+        if action_kind == "fault_progress_close":
+            other_open = conn.execute(
+                "SELECT 1 FROM fault WHERE gate_id = ? AND id != ? AND cancel_telegram IS NULL LIMIT 1",
+                (f_row["gate_id"], fid),
+            ).fetchone()
+            if other_open:
+                raise _ApiError(HTTPStatus.CONFLICT, "เครื่องกั้นนี้มีเหตุขัดข้องใหม่เปิดอยู่แล้ว จึงย้อนกลับสถานะเดิมไม่ได้")
+        if prog_id:
+            conn.execute("DELETE FROM fault_progress WHERE id = ?", (prog_id,))
+        pf = snap.get("prev_fault") or {}
+        conn.execute(
+            """
+            UPDATE fault
+            SET repair_status = ?, usability = ?, watchkeeper_status = ?,
+                cancel_telegram = ?, cancelled_at = ?, repair_detail = ?, spare_parts = ?,
+                police_report_no = ?, damage_party = ?, fixed_by = ?, has_damage = ?, damage_amount = ?,
+                updated_by = ?, updated_at = ?, account_username = ?, auto_applied = ?
+            WHERE id = ?
+            """,
+            (
+                pf.get("repair_status"),
+                pf.get("usability"),
+                pf.get("watchkeeper_status"),
+                pf.get("cancel_telegram"),
+                pf.get("cancelled_at"),
+                pf.get("repair_detail"),
+                pf.get("spare_parts"),
+                pf.get("police_report_no"),
+                pf.get("damage_party"),
+                pf.get("fixed_by"),
+                pf.get("has_damage"),
+                pf.get("damage_amount"),
+                pf.get("updated_by"),
+                pf.get("updated_at"),
+                pf.get("account_username"),
+                int(pf.get("auto_applied") or 0),
+                fid,
+            ),
+        )
+        bsk.enqueue_basket(
+            conn,
+            khaeng=prop["khaeng_name"] or "",
+            action="withdraw",
+            level="top",
+            gate_id=f_row["gate_id"],
+            fault_id=fid,
+            source_line_message_id=prop["line_message_id"],
+            source_proposal_id=proposal_id,
+            item_ref=f"F{fid}",
+            note=f"ถอนความคืบหน้า/ปิดงาน ({actor})",
+            created_at=ts,
+        )
+        if action_kind == "fault_progress_close" and snap.get("gate_id") and snap.get("prev_gate_status"):
+            conn.execute(
+                "UPDATE gate SET gate_status = ?, updated_at = ? WHERE id = ?",
+                (snap["prev_gate_status"], ts, snap["gate_id"]),
+            )
+    else:
+        raise _ApiError(HTTPStatus.CONFLICT, f"ไม่รองรับการย้อนกลับชนิด {action_kind}")
+
+    note_txt = f"ย้อนกลับโดย {actor}" if after_status != "withdrawn" else f"ถอนและย้อนกลับโดย {actor}"
+    conn.execute(
+        """
+        UPDATE proposal
+        SET status = ?, auto_applied = 0, undo_snapshot_json = NULL,
+            reviewed_by = ?, reviewed_at = ?, review_note = ?, account_username = ?
+        WHERE id = ?
+        """,
+        (after_status, actor, ts, note_txt, account_username, proposal_id),
+    )
+    return dict(conn.execute("SELECT * FROM proposal WHERE id = ?", (proposal_id,)).fetchone())
+
+
 def _apply_proposal_review(
     conn: sqlite3.Connection,
     proposal_id: int,
@@ -1354,6 +2128,7 @@ def _apply_proposal_review(
     review_note: str | None = None,
     edits: dict[str, Any] | None = None,
     choice: str = "",
+    auto_apply: bool = False,
 ) -> dict[str, Any]:
     edits = dict(edits or {})
     ts = now_iso()
@@ -1409,6 +2184,8 @@ def _apply_proposal_review(
         if g_row["khaeng"] != session_khaeng:
             raise _ApiError(HTTPStatus.FORBIDDEN, "ไม่มีสิทธิ์จัดการเครื่องกั้นของแขวงอื่น")
         return g_row
+
+    undo_snapshot: dict[str, Any] | None = None
 
     if pkind == "registry_change":
         rkind = prop["registry_change_kind"]
@@ -1515,16 +2292,23 @@ def _apply_proposal_review(
             raise _ApiError(HTTPStatus.CONFLICT, "เครื่องกั้นนี้มีเหตุขัดข้องเปิดค้างอยู่แล้ว")
         rep_iso = parse_date_to_iso(merged.get("reported_at")) or merged.get("reported_at") or source_date
         source_ch = "web" if prop["source_kind"] == "report_151" else "line"
+        prev_gate_status = g_row["gate_status"]
         if is_closed_today:
-            cancel_tel = merged.get("cancel_telegram") or merged.get("report_telegram") or "แก้ไขแล้วในวันเดียว"
-            conn.execute(
+            cancel_tel = merged.get("cancel_telegram") or merged.get("close_telegram") or merged.get("report_telegram") or "แก้ไขแล้วในวันเดียว"
+            cancel_iso = (
+                parse_date_to_iso(merged.get("cancelled_at") or merged.get("close_date"))
+                or merged.get("cancelled_at")
+                or merged.get("close_date")
+                or rep_iso
+            )
+            cur_f = conn.execute(
                 """
                 INSERT INTO fault (
                     gate_id, report_telegram, reported_at, symptom, cause,
                     usability, watchkeeper_status, repair_status, photo_path,
                     cancel_telegram, cancelled_at, repair_detail, spare_parts,
-                    source_channel, source_proposal_id, created_by, created_at, updated_by, updated_at, account_username
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'แก้ไขแล้ว', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    source_channel, source_proposal_id, created_by, created_at, updated_by, updated_at, account_username, auto_applied
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'แก้ไขแล้ว', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     g_row["id"],
@@ -1532,11 +2316,11 @@ def _apply_proposal_review(
                     rep_iso,
                     merged.get("symptom") or "ยังไม่ระบุ",
                     merged.get("cause") or "ไม่ทราบสาเหตุ",
-                    merged.get("usability") or "ใช้ไม่ได้",
+                    merged.get("usability") or "ใช้งานได้ปกติ",
                     merged.get("watchkeeper_status") or "ไม่ต้องจัด",
                     merged.get("photo_path") or img_photo_url,
                     cancel_tel,
-                    rep_iso,
+                    cancel_iso,
                     merged.get("repair_detail") or merged.get("note") or "แก้ไขแล้วภายในวัน",
                     merged.get("spare_parts") or "ไม่มีข้อมูล",
                     source_ch,
@@ -1546,16 +2330,52 @@ def _apply_proposal_review(
                     actor,
                     ts,
                     account_username,
+                    1 if auto_apply else 0,
                 ),
             )
+            _apply_line_extras(conn, int(cur_f.lastrowid), merged)
+            notified_ts = (msg_row["received_at"] if msg_row else None) or ts
+            conn.execute("UPDATE fault SET notified_at = COALESCE(notified_at, ?) WHERE id = ?", (notified_ts, cur_f.lastrowid))
+            _enqueue_fault_basket(
+                conn,
+                action="open",
+                fault_id=int(cur_f.lastrowid),
+                khaeng=prop_khaeng,
+                gate_id=g_row["id"],
+                source_line_message_id=prop["line_message_id"],
+                source_proposal_id=proposal_id,
+                created_at=ts,
+                note_override=merged.get("note"),
+                damage_raw=merged.get("damage"),
+            )
+            _enqueue_fault_basket(
+                conn,
+                action="close",
+                fault_id=int(cur_f.lastrowid),
+                khaeng=prop_khaeng,
+                gate_id=g_row["id"],
+                source_line_message_id=prop["line_message_id"],
+                source_proposal_id=proposal_id,
+                created_at=ts,
+                note_override=merged.get("note"),
+                damage_raw=merged.get("damage"),
+            )
+            undo_snapshot = {
+                "action": "open_fault",
+                "created_fault_id": cur_f.lastrowid,
+                "gate_id": g_row["id"],
+                "prev_gate_status": prev_gate_status,
+                "is_closed_today": True,
+                "applied_at": ts,
+            }
         else:
             cur_f = conn.execute(
                 """
                 INSERT INTO fault (
                     gate_id, report_telegram, reported_at, symptom, cause,
                     usability, watchkeeper_status, repair_status, photo_path,
-                    source_channel, source_proposal_id, created_by, created_at, updated_by, updated_at, account_username
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    notified_at, source_channel, source_proposal_id, created_by, created_at, updated_by, updated_at, account_username, auto_applied
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     g_row["id"],
@@ -1567,6 +2387,7 @@ def _apply_proposal_review(
                     merged.get("watchkeeper_status") or "ยังไม่ระบุ",
                     merged.get("repair_status") or "รอดำเนินการ",
                     merged.get("photo_path") or img_photo_url,
+                    (msg_row["received_at"] if msg_row else None) or ts,
                     source_ch,
                     proposal_id,
                     actor,
@@ -1574,8 +2395,10 @@ def _apply_proposal_review(
                     actor,
                     ts,
                     account_username,
+                    1 if auto_apply else 0,
                 ),
             )
+            _apply_line_extras(conn, int(cur_f.lastrowid), merged)
             conn.execute(
                 """
                 INSERT INTO fault_progress (
@@ -1598,42 +2421,184 @@ def _apply_proposal_review(
                 ),
             )
             conn.execute("UPDATE gate SET gate_status = 'ชำรุด', updated_at = ? WHERE id = ?", (ts, g_row["id"]))
+            _enqueue_fault_basket(
+                conn,
+                action="open",
+                fault_id=int(cur_f.lastrowid),
+                khaeng=prop_khaeng,
+                gate_id=g_row["id"],
+                source_line_message_id=prop["line_message_id"],
+                source_proposal_id=proposal_id,
+                created_at=ts,
+                note_override=merged.get("note"),
+                damage_raw=merged.get("damage"),
+            )
+            undo_snapshot = {
+                "action": "open_fault",
+                "created_fault_id": cur_f.lastrowid,
+                "gate_id": g_row["id"],
+                "prev_gate_status": prev_gate_status,
+                "is_closed_today": False,
+                "applied_at": ts,
+            }
 
     elif pkind == "fault_progress":
         fid = edits.get("fault_id") or prop["fault_id"]
         if not fid:
             raise _ApiError(HTTPStatus.BAD_REQUEST, "ไม่พบ fault_id ของความคืบหน้า")
         f_row = conn.execute(
-            "SELECT f.*, g.khaeng AS gate_khaeng FROM fault f JOIN gate g ON g.id = f.gate_id WHERE f.id = ?",
+            "SELECT f.*, g.khaeng AS gate_khaeng, g.gate_status AS gate_status FROM fault f JOIN gate g ON g.id = f.gate_id WHERE f.id = ?",
             (fid,),
         ).fetchone()
         if not f_row:
             raise _ApiError(HTTPStatus.NOT_FOUND, "ไม่พบเหตุขัดข้องเดิม")
         if f_row["gate_khaeng"] != session_khaeng:
             raise _ApiError(HTTPStatus.FORBIDDEN, "ไม่มีสิทธิ์อัปเดตเหตุขัดข้องของแขวงอื่น")
+        if f_row["cancel_telegram"] is not None:
+            raise _ApiError(HTTPStatus.CONFLICT, "เหตุขัดข้องนี้ปิดงานไปแล้ว")
         merged = {**payload, **edits}
-        r_stat = merged.get("repair_status") or f_row["repair_status"]
-        u_stat = merged.get("usability") or f_row["usability"]
-        w_stat = merged.get("watchkeeper_status") or f_row["watchkeeper_status"]
-        conn.execute(
-            """
-            INSERT INTO fault_progress (
-                fault_id, repair_status, usability, watchkeeper_status,
-                related_telegram, note, source_channel, source_proposal_id, recorded_by, recorded_at, account_username
-            ) VALUES (?, ?, ?, ?, ?, ?, 'line', ?, ?, ?, ?)
-            """,
-            (fid, r_stat, u_stat, w_stat, merged.get("related_telegram"), merged.get("note"), proposal_id, actor, ts, account_username),
-        )
-        conn.execute(
-            "UPDATE fault SET repair_status = ?, usability = ?, watchkeeper_status = ?, updated_by = ?, updated_at = ?, account_username = ? WHERE id = ?",
-            (r_stat, u_stat, w_stat, actor, ts, account_username, fid),
-        )
+        prev_fault = {
+            "repair_status": f_row["repair_status"],
+            "usability": f_row["usability"],
+            "watchkeeper_status": f_row["watchkeeper_status"],
+            "cancel_telegram": f_row["cancel_telegram"],
+            "cancelled_at": f_row["cancelled_at"],
+            "repair_detail": f_row["repair_detail"],
+            "spare_parts": f_row["spare_parts"],
+            "police_report_no": f_row["police_report_no"],
+            "damage_party": f_row["damage_party"],
+            "fixed_by": f_row["fixed_by"],
+            "has_damage": f_row["has_damage"],
+            "damage_amount": f_row["damage_amount"],
+            "updated_by": f_row["updated_by"],
+            "updated_at": f_row["updated_at"],
+            "account_username": f_row["account_username"],
+            "auto_applied": f_row["auto_applied"],
+        }
+        prev_gate_status = f_row["gate_status"]
+        if bool(merged.get("is_closed_today")):
+            cancel_tel = (
+                merged.get("cancel_telegram")
+                or merged.get("close_telegram")
+                or merged.get("related_telegram")
+                or "แก้ไขแล้วตามรายงาน LINE"
+            )
+            cancel_iso = (
+                parse_date_to_iso(merged.get("cancelled_at") or merged.get("close_date"))
+                or merged.get("cancelled_at")
+                or merged.get("close_date")
+                or source_date
+            )
+            rep_chk = parse_date_to_iso(f_row["reported_at"])
+            can_chk = parse_date_to_iso(cancel_iso)
+            if rep_chk and can_chk and can_chk < rep_chk:
+                raise _ApiError(HTTPStatus.BAD_REQUEST, "วันที่ยกเลิกขัดข้องต้องไม่ก่อนวันที่แจ้งขัดข้อง")
+            repair_detail = merged.get("repair_detail") or merged.get("note") or "แก้ไขแล้วตามรายงาน LINE"
+            spare_parts = merged.get("spare_parts") or f_row["spare_parts"] or "ไม่มีข้อมูล"
+            cur_p = conn.execute(
+                """
+                INSERT INTO fault_progress (
+                    fault_id, repair_status, usability, watchkeeper_status,
+                    related_telegram, note, source_channel, source_proposal_id, recorded_by, recorded_at, account_username
+                ) VALUES (?, 'แก้ไขแล้ว', 'ใช้งานได้ปกติ', 'ไม่ต้องจัด', ?, ?, 'line', ?, ?, ?, ?)
+                """,
+                (fid, cancel_tel, repair_detail, proposal_id, actor, ts, account_username),
+            )
+            conn.execute(
+                """
+                UPDATE fault
+                SET cancel_telegram = ?, cancelled_at = ?, repair_detail = ?, spare_parts = ?,
+                    repair_status = 'แก้ไขแล้ว', usability = 'ใช้งานได้ปกติ', watchkeeper_status = 'ไม่ต้องจัด',
+                    updated_by = ?, updated_at = ?, account_username = ?, auto_applied = ?
+                WHERE id = ?
+                """,
+                (cancel_tel, cancel_iso, repair_detail, spare_parts, actor, ts, account_username, 1 if auto_apply else 0, fid),
+            )
+            conn.execute("UPDATE gate SET gate_status = 'ปกติ', updated_at = ? WHERE id = ?", (ts, f_row["gate_id"]))
+            _apply_line_extras(conn, fid, merged)
+            _enqueue_fault_basket(
+                conn,
+                action="close",
+                fault_id=fid,
+                khaeng=prop_khaeng,
+                gate_id=f_row["gate_id"],
+                source_line_message_id=prop["line_message_id"],
+                source_proposal_id=proposal_id,
+                created_at=ts,
+                note_override=merged.get("note"),
+                damage_raw=merged.get("damage"),
+            )
+            undo_snapshot = {
+                "action": "fault_progress_close",
+                "fault_id": fid,
+                "created_progress_id": cur_p.lastrowid,
+                "gate_id": f_row["gate_id"],
+                "prev_gate_status": prev_gate_status,
+                "prev_fault": prev_fault,
+                "applied_at": ts,
+            }
+        else:
+            r_stat = merged.get("repair_status") or f_row["repair_status"]
+            u_stat = merged.get("usability") or f_row["usability"]
+            w_stat = merged.get("watchkeeper_status") or f_row["watchkeeper_status"]
+            cur_p = conn.execute(
+                """
+                INSERT INTO fault_progress (
+                    fault_id, repair_status, usability, watchkeeper_status,
+                    related_telegram, note, source_channel, source_proposal_id, recorded_by, recorded_at, account_username
+                ) VALUES (?, ?, ?, ?, ?, ?, 'line', ?, ?, ?, ?)
+                """,
+                (fid, r_stat, u_stat, w_stat, merged.get("related_telegram"), merged.get("note"), proposal_id, actor, ts, account_username),
+            )
+            rel_tg = (merged.get("related_telegram") or "").strip()
+            tg_line_date = parse_date_to_iso(merged.get("reported_at") or merged.get("reported_at_line"))
+            if rel_tg and f_row["report_telegram"] in ("—", "-", "", None):
+                rep_dt = tg_line_date or f_row["reported_at"]
+                conn.execute(
+                    "UPDATE fault SET report_telegram = ?, reported_at = ? WHERE id = ?",
+                    (rel_tg, rep_dt, fid),
+                )
+            conn.execute(
+                "UPDATE fault SET repair_status = ?, usability = ?, watchkeeper_status = ?, updated_by = ?, updated_at = ?, account_username = ?, auto_applied = ? WHERE id = ?",
+                (r_stat, u_stat, w_stat, actor, ts, account_username, 1 if auto_apply else 0, fid),
+            )
+            _apply_line_extras(conn, fid, merged)
+            _enqueue_fault_basket(
+                conn,
+                action="progress",
+                fault_id=fid,
+                khaeng=prop_khaeng,
+                gate_id=f_row["gate_id"],
+                source_line_message_id=prop["line_message_id"],
+                source_proposal_id=proposal_id,
+                created_at=ts,
+                note_override=merged.get("note"),
+                tg_override=rel_tg or None,
+                tg_date_override=tg_line_date,
+                damage_raw=merged.get("damage"),
+            )
+            undo_snapshot = {
+                "action": "fault_progress",
+                "fault_id": fid,
+                "created_progress_id": cur_p.lastrowid,
+                "gate_id": f_row["gate_id"],
+                "prev_gate_status": prev_gate_status,
+                "prev_fault": prev_fault,
+                "applied_at": ts,
+            }
 
+    target_status = "auto_applied" if auto_apply else "confirmed"
+    snap_json = json.dumps(undo_snapshot, ensure_ascii=False) if (auto_apply and undo_snapshot) else None
     conn.execute(
-        "UPDATE proposal SET status = 'confirmed', reviewed_by = ?, reviewed_at = ?, review_note = ?, account_username = ? WHERE id = ?",
-        (actor, ts, review_note, account_username, proposal_id),
+        """
+        UPDATE proposal
+        SET status = ?, auto_applied = ?, undo_snapshot_json = ?,
+            reviewed_by = ?, reviewed_at = ?, review_note = ?, account_username = ?
+        WHERE id = ?
+        """,
+        (target_status, 1 if auto_apply else 0, snap_json, actor, ts, review_note, account_username, proposal_id),
     )
-    if msg_row and msg_row["message_kind"] == "daily_report":
+    if not auto_apply and msg_row and msg_row["message_kind"] == "daily_report":
         confirm_khaeng = prop_khaeng
         ks_row = conn.execute("SELECT initial_confirmed_at FROM khaeng_setting WHERE khaeng = ?", (confirm_khaeng,)).fetchone()
         if not ks_row or ks_row["initial_confirmed_at"] is not None:
@@ -1868,6 +2833,912 @@ def _build_answer_proposals(
         })
 
     return proposals, skipped_general
+
+
+ASK_TTL_MINUTES = 15
+
+
+def _ask_now(received_at: str | None) -> dt.datetime:
+    return parse_iso_datetime(received_at) or dt.datetime.now(TZ_BKK)
+
+
+def _station_key(text: str | None) -> str:
+    """ชื่อสถานีหรือตอนสำหรับเทียบ: ตัดคำนำหน้า (สถานี ชท. ป้ายหยุด) ช่องว่าง และจุดท้าย"""
+    t = re.sub(r"\s+", "", str(text or ""))
+    for head in ("สถานี", "ชท.", "ชุมทาง", "ป้ายหยุดรถ", "ป้ายหยุด"):
+        if t.startswith(head):
+            t = t[len(head):]
+    return t.rstrip(".")
+
+
+def _station_km_order(row: Any) -> float:
+    m = re.match(r"\s*(\d+)\s*\+\s*(\d+(?:\.\d+)?)", str(row["km"] or ""))
+    return int(m.group(1)) * 1000 + float(m.group(2)) if m else float("inf")
+
+
+def _match_stations(rows: list[Any], asset: dict[str, Any]) -> tuple[list[Any], list[Any]]:
+    """คืน (สถานีที่ตรงกับที่พิมพ์, สถานีในตอนที่พิมพ์) จากทะเบียนสถานี"""
+    raw = re.sub(r"\s+", "", str(asset.get("station_text") or ""))
+    st = _station_key(raw)
+    hits: list[Any] = []
+    if st:
+        hits = [r for r in rows if _station_key(r["name"]) == st or (r["abbr"] and _station_key(r["abbr"]) == st)]
+        # ตัวย่อ (ลงท้ายด้วยจุด เช่น บพ.) ต้องตรงช่อง abbr เท่านั้น ห้ามเดาจากส่วนหนึ่งของชื่อ
+        if not hits and not raw.endswith("."):
+            hits = [r for r in rows if st in _station_key(r["name"])]
+    ton = _station_key(asset.get("ton_text"))
+    in_ton = [r for r in rows if ton and _station_key(r["ton"]) == ton] if ton else []
+    if hits and in_ton:
+        hits = [r for r in hits if r in in_ton] or hits
+    return hits, in_ton
+
+
+def _station_ask_context(conn: sqlite3.Connection, report: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
+    """เติมบริบทสถานีของอุปกรณ์อื่น: แขวง (เดาจากสถานี/ตอนถ้ายังไม่รู้) สถานี ตัวเลือก และข้อที่ค้าง"""
+    asset = report.get("asset") or {}
+    out.update({"station": None, "station_candidates": [], "ton_candidates": [], "open_station_items": []})
+    all_rows = conn.execute("SELECT * FROM station").fetchall()
+    khaeng = out.get("khaeng")
+    if not khaeng:
+        hits, in_ton = _match_stations(all_rows, asset)
+        found = {r["khaeng"] for r in (hits or in_ton)}
+        if len(found) == 1:
+            khaeng = out["khaeng"] = found.pop()
+            out["khaeng_conflict"] = None
+        else:
+            return out
+    rows = [r for r in all_rows if r["khaeng"] == khaeng]
+    station = None
+    if report.get("station_ref"):
+        station = next((r for r in rows if r["id"] == int(report["station_ref"])), None)
+    hits, in_ton = _match_stations(rows, asset)
+    if station is None and len(hits) == 1:
+        station = hits[0]
+    pool = hits if len(hits) > 1 else (in_ton or rows)
+    out["station_candidates"] = [{"id": r["id"], "name": r["name"]} for r in sorted(pool, key=_station_km_order)]
+    out["ton_candidates"] = sorted({r["ton"] for r in rows if r["ton"]})
+    if station is None:
+        return out
+    out["station"] = {"id": station["id"], "station_id": station["station_id"], "name": station["name"]}
+    out["open_station_items"] = [
+        {"ref": r["item_no"], "equipment": r["equipment"], "text": r["item_text"]}
+        for r in conn.execute(
+            "SELECT item_no, equipment, item_text FROM station_item WHERE station_ref = ? AND status = 'open' ORDER BY item_no",
+            (station["id"],),
+        ).fetchall()
+    ]
+    return out
+
+
+def _ask_context(
+    conn: sqlite3.Connection,
+    report: dict[str, Any],
+    sender_user_id: str | None,
+) -> dict[str, Any]:
+    """บริบทที่ line_pattern ใช้ตัดสินคำถามถัดไป: แขวง เครื่องกั้น เหตุที่เปิดอยู่"""
+    out: dict[str, Any] = {"khaeng": None, "khaeng_candidates": [], "khaeng_conflict": None,
+                           "gate_id": None, "gate_label": None, "gate_candidates": [],
+                           "has_open_fault": False, "open_fault": None, "open_repair_items": []}
+    khaeng = report.get("khaeng_answer")
+    if not khaeng:
+        khaeng, k_status, _note = resolve_khaeng_for_incoming(conn, report.get("khaeng_text"), sender_user_id)
+        if k_status == "conflict":
+            bound = conn.execute(
+                "SELECT khaeng FROM line_sender_binding WHERE sender_user_id = ?", ((sender_user_id or "").strip(),)
+            ).fetchone()
+            out["khaeng_conflict"] = [k for k in (report.get("khaeng_text"), bound["khaeng"] if bound else None) if k]
+    if report.get("asset"):
+        out["khaeng"] = khaeng
+        return _station_ask_context(conn, report, out)
+    raw_km = report.get("raw_km")
+    if not khaeng:
+        if raw_km and not out["khaeng_conflict"]:
+            # เสนอเฉพาะแขวงที่มีเครื่องกั้นอยู่ใกล้ กม. นี้ ไม่ต้องให้คนเลื่อนหาจากทุกแขวง
+            all_gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE is_active = 1").fetchall())
+            seen: list[str] = []
+            m = plr.match_km(raw_km, all_gates, max_dist_m=50.0)
+            for g in ([m["matched_gate"]] if m.get("matched") else []) + [
+                c for c in m.get("candidates", []) if (c.get("diff_m") or 0) <= 50.0
+            ]:
+                row = conn.execute("SELECT khaeng FROM gate WHERE id = ?", (g.get("id") or g.get("gate_id"),)).fetchone()
+                if row and row["khaeng"] not in seen:
+                    seen.append(row["khaeng"])
+            out["khaeng_candidates"] = seen
+        return out
+    out["khaeng"] = khaeng
+
+    gate_row = None
+    if report.get("gate_id"):
+        gate_row = conn.execute("SELECT * FROM gate WHERE id = ? AND khaeng = ?", (report["gate_id"], khaeng)).fetchone()
+    elif raw_km:
+        gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE khaeng = ? AND is_active = 1", (khaeng,)).fetchall())
+        m = plr.match_km(raw_km, gates)
+        if m.get("matched"):
+            gate_row = conn.execute("SELECT * FROM gate WHERE id = ?", (m["matched_gate"]["id"],)).fetchone()
+        else:
+            out["gate_candidates"] = [
+                {"gate_id": c["gate_id"], "km": c["km"], "type": c.get("type", "")}
+                for c in m.get("candidates", []) if c.get("gate_id") and (c.get("diff_m") or 0) <= 50.0
+            ]
+    if gate_row is None:
+        return out
+    out["gate_id"] = gate_row["id"]
+    out["gate_label"] = f"{gate_row['gate_type']} กม.{gate_row['km']} {gate_row['between_stations']}".strip()
+    f_row = conn.execute(
+        "SELECT * FROM fault WHERE gate_id = ? AND cancel_telegram IS NULL", (gate_row["id"],)
+    ).fetchone()
+    if f_row:
+        out["has_open_fault"] = True
+        out["open_fault"] = dict(f_row)
+    out["open_repair_items"] = [
+        {"ref": r["item_no"], "text": r["item_text"]}
+        for r in conn.execute(
+            "SELECT item_no, item_text FROM repair_item WHERE gate_id = ? AND status = 'open' ORDER BY item_no",
+            (gate_row["id"],),
+        ).fetchall()
+    ]
+    return out
+
+
+def _pattern_report_to_proposal(
+    conn: sqlite3.Connection,
+    report: dict[str, Any],
+    ctx: dict[str, Any],
+    received_at: str | None,
+) -> dict[str, Any]:
+    """แปลงข้อความแพทเทิร์นที่ครบแล้วเป็นข้อเสนอแบบเดียวกับที่ตัวอ่านข้อความเดิมสร้าง"""
+    gate = dict(conn.execute("SELECT * FROM gate WHERE id = ?", (ctx["gate_id"],)).fetchone())
+    fields = report.get("fields", {})
+    kind = report.get("kind")
+    tel_raw = (fields.get("telegram") or "").strip()
+    tel_in = plr.to_arabic(tel_raw)
+    if tel_in and not (tel_in.startswith("โทรเลข") or tel_in.startswith("ตาม")):
+        tel_in = f"โทรเลข {tel_in}"
+    tel, tel_date = plr.extract_telegram_and_date(tel_in) if tel_in else ("", "")
+    tel = tel or tel_raw
+    fault_date = tel_date or (plr.iso_to_thai_short((received_at or now_iso())[:10]))
+    open_by_km = {gate["km"]: {**ctx["open_fault"], "km": gate["km"]}} if ctx.get("open_fault") else {}
+    is_close = kind == "close"
+    extra: dict[str, Any] = {"source": "line_pattern", "line_prefix": report.get("prefix")}
+    for key, out_key in (
+        ("note", "note_text"), ("repair_detail", "repair_detail"), ("spare_parts", "spare_parts"),
+        ("fixed_by", "fixed_by"), ("police_report_no", "police_report_no"),
+        ("counterparty", "damage_party"), ("damage", "damage"),
+    ):
+        if fields.get(key):
+            extra[out_key] = fields[key]
+    if is_close and tel:
+        extra["cancel_telegram"] = tel
+        extra["cancelled_at"] = fault_date
+    work = fields.get("repair_status") or "—"
+    return plr._build_item_proposal(
+        gate["km"],
+        [gate],
+        open_by_km,
+        {gate["km"]: gate["id"]},
+        symptom=plr._normalize_symptom(fields.get("symptom")) if fields.get("symptom") else "",
+        cause=plr._normalize_cause(fields.get("cause")) if fields.get("cause") else "ไม่ทราบสาเหตุ",
+        work_status=work,
+        usability=fields.get("usability") or "",
+        watchkeeper_status=fields.get("watchkeeper") or "",
+        telegram=tel or "—",
+        fault_date=fault_date,
+        is_closed_today=is_close,
+        raw_text=report.get("raw_text") or "",
+        note_prefix=f"อ่านจากข้อความ {report.get('prefix') or 'LINE'}",
+        extra_payload=extra,
+    )
+
+
+def _telegram_parts(raw: str | None) -> tuple[str | None, str | None]:
+    """โทรเลขที่พิมพ์ -> (เลขโทรเลข เช่น บม.03, วันที่ ISO)"""
+    tel_raw = (raw or "").strip()
+    if not tel_raw:
+        return None, None
+    tel_in = plr.to_arabic(tel_raw)
+    if not (tel_in.startswith("โทรเลข") or tel_in.startswith("ตาม")):
+        tel_in = f"โทรเลข {tel_in}"
+    tel, tel_date = plr.extract_telegram_and_date(tel_in)
+    return (tel or tel_raw), (parse_date_to_iso(tel_date) if tel_date else None)
+
+
+def _finalize_station_report(
+    conn: sqlite3.Connection,
+    line_message_id: int,
+    report: dict[str, Any],
+    ctx: dict[str, Any],
+    received_at: str | None,
+) -> dict[str, Any]:
+    """อุปกรณ์อื่นที่สถานี: เปิด ปิด หรือความคืบหน้าของข้อรอซ่อมสถานี แล้วลงตะกร้าเป็นแถว PointKind=station"""
+    station = ctx.get("station")
+    if not ctx.get("khaeng") or not station:
+        return {"created": [], "result": "รอคนแขวงตรวจ"}
+    if is_before_live_since(conn, ctx["khaeng"], received_at):
+        return {"created": [], "result": "รับไว้ก่อนวันเริ่มใช้เว็บของแขวง"}
+    fields = report.get("fields", {})
+    ts = received_at or now_iso()
+    equip = lp.equipment_label(report["asset"])
+    tel, tel_date = _telegram_parts(fields.get("telegram"))
+    kind = report.get("kind")
+    if kind in ("open_fault", "open_repair"):
+        text = fields.get("symptom") or fields.get("item_text") or ""
+        level = "top" if kind == "open_fault" else "n"
+        n = conn.execute(
+            "SELECT COALESCE(MAX(item_no), 0) + 1 AS n FROM station_item WHERE station_ref = ?", (station["id"],)
+        ).fetchone()["n"]
+        cur = conn.execute(
+            """INSERT INTO station_item (station_ref, item_no, equipment, item_text, level, status, opened_at, opened_line_message_id)
+               VALUES (?, ?, ?, ?, ?, 'open', ?, ?)""",
+            (station["id"], n, equip, text, level, ts, line_message_id),
+        )
+        bsk.enqueue_basket(
+            conn, khaeng=ctx["khaeng"], action="open", level=level, station_item_id=int(cur.lastrowid),
+            source_line_message_id=line_message_id, item_ref=f"#{n}", text_body=f"{equip} {text}".strip(),
+            cause=fields.get("cause"), usability=fields.get("usability"), repair_status=fields.get("repair_status"),
+            note=fields.get("note"), notified_at=ts, tg1_raw=tel, tg1_date=tel_date, created_at=ts,
+        )
+        return {"created": [], "result": f"บันทึกแล้ว: ข้อรอซ่อม #{n} สถานี{station['name']}"}
+    target = lp.station_close_target(report, ctx)
+    item = conn.execute(
+        "SELECT * FROM station_item WHERE station_ref = ? AND item_no = ? AND status = 'open'", (station["id"], target)
+    ).fetchone() if target is not None else None
+    if item is None:
+        return {"created": [], "result": f"ไม่พบข้อรอซ่อมของ {equip} ที่ค้างอยู่ที่สถานี{station['name']}"}
+    common = dict(
+        khaeng=ctx["khaeng"], level=item["level"], station_item_id=int(item["id"]),
+        source_line_message_id=line_message_id, item_ref=f"#{item['item_no']}",
+        text_body=f"{item['equipment']} {item['item_text']}".strip(), notified_at=ts, created_at=ts,
+    )
+    if kind == "close":
+        conn.execute(
+            """UPDATE station_item SET status = 'closed', closed_at = ?, repair_detail = ?, fixed_by = ?, closed_line_message_id = ?
+               WHERE id = ?""",
+            (ts, fields.get("repair_detail"), fields.get("fixed_by"), line_message_id, item["id"]),
+        )
+        hd, da = bsk.parse_damage(fields.get("damage"))
+        bsk.enqueue_basket(
+            conn, action="close", tg2_raw=tel, tg2_date=tel_date, repair_detail=fields.get("repair_detail"),
+            spare_parts=fields.get("spare_parts"), police_report_no=fields.get("police_report_no"),
+            counterparty=fields.get("counterparty"), has_damage=hd or None, damage_amount=da or None,
+            cause=fields.get("cause"), note=fields.get("note"), **common,
+        )
+        return {"created": [], "result": f"บันทึกแล้ว: ปิดข้อรอซ่อม #{item['item_no']} สถานี{station['name']}"}
+    bsk.enqueue_basket(
+        conn, action="progress", repair_status=fields.get("repair_status"), usability=fields.get("usability"),
+        note=fields.get("note"), cause=fields.get("cause"), tg1_raw=tel, tg1_date=tel_date, **common,
+    )
+    return {"created": [], "result": f"บันทึกแล้ว: ความคืบหน้าข้อ #{item['item_no']} สถานี{station['name']}"}
+
+
+def _finalize_pattern_report(
+    conn: sqlite3.Connection,
+    line_message_id: int,
+    report: dict[str, Any],
+    ctx: dict[str, Any],
+    received_at: str | None,
+    *,
+    auto_apply: bool = True,
+) -> dict[str, Any]:
+    """บันทึกข้อความที่ครบแล้ว คืน {"created": ข้อเสนอ, "result": ข้อความผลสำหรับการ์ด}"""
+    if report.get("asset"):
+        return _finalize_station_report(conn, line_message_id, report, ctx, received_at)
+    if not ctx.get("khaeng") or not ctx.get("gate_id"):
+        return {"created": [], "result": "รอคนแขวงตรวจ"}
+    if is_before_live_since(conn, ctx["khaeng"], received_at):
+        return {"created": [], "result": "รับไว้ก่อนวันเริ่มใช้เว็บของแขวง"}
+    fields = report.get("fields", {})
+    ts = received_at or now_iso()
+    if report.get("kind") == "open_repair":
+        if not fields.get("item_text"):
+            return {"created": [], "result": "รอคนแขวงตรวจ"}
+        row = conn.execute("SELECT COALESCE(MAX(item_no), 0) + 1 AS n FROM repair_item WHERE gate_id = ?", (ctx["gate_id"],)).fetchone()
+        cur_ri = conn.execute(
+            "INSERT INTO repair_item (gate_id, item_no, item_text, status, opened_at, opened_line_message_id) VALUES (?, ?, ?, 'open', ?, ?)",
+            (ctx["gate_id"], row["n"], fields["item_text"], ts, line_message_id),
+        )
+        bsk.enqueue_basket(
+            conn,
+            khaeng=ctx["khaeng"],
+            action="open",
+            level="n",
+            gate_id=ctx["gate_id"],
+            repair_item_id=int(cur_ri.lastrowid),
+            source_line_message_id=line_message_id,
+            item_ref=f"#{row['n']}",
+            text_body=fields["item_text"],
+            notified_at=ts,
+            created_at=ts,
+        )
+        return {"created": [], "result": f"บันทึกแล้ว: ข้อรอซ่อม #{row['n']}"}
+    target = lp.close_target(report, ctx) if report.get("kind") == "close" else None
+    if isinstance(target, int):
+        ri_row = conn.execute(
+            "SELECT id, item_text FROM repair_item WHERE gate_id = ? AND item_no = ? AND status = 'open'",
+            (ctx["gate_id"], target),
+        ).fetchone()
+        cur = conn.execute(
+            """UPDATE repair_item SET status = 'closed', closed_at = ?, repair_detail = ?, fixed_by = ?, closed_line_message_id = ?
+               WHERE gate_id = ? AND item_no = ? AND status = 'open'""",
+            (ts, fields.get("repair_detail"), fields.get("fixed_by"), line_message_id, ctx["gate_id"], target),
+        )
+        if cur.rowcount and ri_row:
+            hd, da = bsk.parse_damage(fields.get("damage"))
+            bsk.enqueue_basket(
+                conn,
+                khaeng=ctx["khaeng"],
+                action="close",
+                level="n",
+                gate_id=ctx["gate_id"],
+                repair_item_id=int(ri_row["id"]),
+                source_line_message_id=line_message_id,
+                item_ref=f"#{target}",
+                text_body=ri_row["item_text"],
+                repair_detail=fields.get("repair_detail"),
+                spare_parts=fields.get("spare_parts"),
+                police_report_no=fields.get("police_report_no"),
+                counterparty=fields.get("counterparty"),
+                has_damage=hd or None,
+                damage_amount=da or None,
+                notified_at=ts,
+                created_at=ts,
+            )
+            return {"created": [], "result": f"บันทึกแล้ว: ปิดข้อรอซ่อม #{target}"}
+        return {"created": [], "result": f"ไม่พบข้อรอซ่อม #{target} ที่ค้างอยู่"}
+    prop = _pattern_report_to_proposal(conn, report, ctx, received_at)
+    created = _dedup_and_insert_proposals(conn, line_message_id, [prop], khaeng_name=ctx["khaeng"], source_kind="line")
+    if auto_apply:
+        created, _n = _auto_apply_proposals(conn, created)
+    what = {"open_fault": "เปิดเหตุขัดข้อง", "progress": "ความคืบหน้า", "close": "แจ้งใช้ได้"}.get(report.get("kind") or "", "")
+    applied = any(p.get("status") == "auto_applied" for p in created)
+    return {"created": created, "result": f"{'บันทึกแล้ว' if applied else 'รอคนแขวงตรวจ'}: {what}".rstrip(": ")}
+
+
+def _set_message_khaeng(conn: sqlite3.Connection, line_message_id: int, khaeng: str | None, note: str) -> None:
+    if khaeng:
+        conn.execute(
+            "UPDATE line_message SET khaeng_name = ?, khaeng_status = 'resolved', khaeng_note = ? WHERE id = ?",
+            (khaeng, note, line_message_id),
+        )
+
+
+def _advance_ask(
+    conn: sqlite3.Connection,
+    *,
+    ask_id: int | None,
+    line_message_id: int,
+    report: dict[str, Any],
+    group_id: str | None,
+    sender_user_id: str | None,
+    received_at: str,
+    can_ask: bool = True,
+    use_flex: bool = False,
+) -> dict[str, Any]:
+    """ถามข้อถัดไป หรือบันทึกเมื่อครบ คืนข้อความ LINE ที่ต้องตอบกลับ (None = ไม่ต้องตอบ)"""
+    ctx = _ask_context(conn, report, sender_user_id)
+    if ctx.get("khaeng"):
+        _set_message_khaeng(conn, line_message_id, ctx["khaeng"], "ระบุแขวงจากการถามกลับ" if report.get("khaeng_answer") else None)
+    question = lp.next_question(report, ctx)
+    if question is not None and not can_ask:
+        fin = _finalize_pattern_report(conn, line_message_id, report, ctx, received_at, auto_apply=False)
+        return {"done": False, "ask_id": None, "created": fin["created"], "message": None}
+    ts = received_at
+    expires = (_ask_now(received_at) + dt.timedelta(minutes=ASK_TTL_MINUTES)).isoformat(timespec="seconds")
+    if question is not None:
+        if ask_id is None:
+            conn.execute(
+                "UPDATE line_ask SET status = 'superseded', updated_at = ? WHERE status = 'asking' AND IFNULL(group_id,'') = IFNULL(?,'') AND IFNULL(sender_user_id,'') = IFNULL(?,'')",
+                (ts, group_id, sender_user_id),
+            )
+            cur = conn.execute(
+                """INSERT INTO line_ask (line_message_id, group_id, sender_user_id, report_json, question_json,
+                       status, created_at, updated_at, expires_at)
+                   VALUES (?, ?, ?, ?, ?, 'asking', ?, ?, ?)""",
+                (line_message_id, group_id, sender_user_id, json.dumps(report, ensure_ascii=False),
+                 json.dumps(question, ensure_ascii=False), ts, ts, expires),
+            )
+            ask_id = int(cur.lastrowid)
+        else:
+            conn.execute(
+                "UPDATE line_ask SET report_json = ?, question_json = ?, updated_at = ?, expires_at = ? WHERE id = ?",
+                (json.dumps(report, ensure_ascii=False), json.dumps(question, ensure_ascii=False), ts, expires, ask_id),
+            )
+        return {"done": False, "ask_id": ask_id, "message": lp.question_message(question, ask_id)}
+    fin = _finalize_pattern_report(conn, line_message_id, report, ctx, received_at)
+    if ask_id is not None:
+        conn.execute(
+            "UPDATE line_ask SET report_json = ?, question_json = NULL, status = 'done', updated_at = ? WHERE id = ?",
+            (json.dumps(report, ensure_ascii=False), ts, ask_id),
+        )
+    msg_fn = lp.summary_flex_message if use_flex else lp.summary_message
+    return {"done": True, "ask_id": ask_id, "created": fin["created"], "line_message_id": line_message_id,
+            "message": msg_fn(report, ctx, result=fin["result"])}
+
+
+def withdraw_line_repair_items(conn: sqlite3.Connection, message_key: str) -> None:
+    """ยกเลิกข้อความ LINE: ข้อรอซ่อมที่ข้อความนั้นเปิดถูกถอน ที่ข้อความนั้นปิดกลับมาค้าง (เลขข้อไม่ถูกใช้ซ้ำ)"""
+    sub = "(SELECT id FROM line_message WHERE line_message_id = ?)"
+    to_withdraw = conn.execute(
+        f"""SELECT ri.id, ri.gate_id, ri.item_no, ri.item_text, g.khaeng
+            FROM repair_item ri JOIN gate g ON g.id = ri.gate_id
+            WHERE ri.status = 'open' AND ri.opened_line_message_id IN {sub}""",
+        (message_key,),
+    ).fetchall()
+    conn.execute(f"UPDATE repair_item SET status = 'withdrawn' WHERE status = 'open' AND opened_line_message_id IN {sub}", (message_key,))
+    for r in to_withdraw:
+        bsk.enqueue_basket(
+            conn,
+            khaeng=r["khaeng"],
+            action="withdraw",
+            level="n",
+            gate_id=r["gate_id"],
+            repair_item_id=r["id"],
+            item_ref=f"#{r['item_no']}",
+            text_body=r["item_text"],
+            note="ยกเลิกข้อความ LINE",
+        )
+    reopened = conn.execute(
+        f"""SELECT ri.id, ri.gate_id, ri.item_no, ri.item_text, g.khaeng
+            FROM repair_item ri JOIN gate g ON g.id = ri.gate_id
+            WHERE ri.status = 'closed' AND ri.closed_line_message_id IN {sub}""",
+        (message_key,),
+    ).fetchall()
+    conn.execute(
+        f"""UPDATE repair_item SET status = 'open', closed_at = NULL, repair_detail = NULL, fixed_by = NULL, closed_line_message_id = NULL
+            WHERE status = 'closed' AND closed_line_message_id IN {sub}""",
+        (message_key,),
+    )
+    for r in reopened:
+        bsk.enqueue_basket(
+            conn,
+            khaeng=r["khaeng"],
+            action="withdraw",
+            level="n",
+            gate_id=r["gate_id"],
+            repair_item_id=r["id"],
+            item_ref=f"#{r['item_no']}",
+            text_body=r["item_text"],
+            note="ยกเลิกข้อความแจ้งใช้ได้ LINE (เปิดข้อรอซ่อมคืน)",
+        )
+    for col, new_status, note in (
+        ("opened_line_message_id", "withdrawn", "ยกเลิกข้อความ LINE"),
+        ("closed_line_message_id", "open", "ยกเลิกข้อความแจ้งใช้ได้ LINE (เปิดข้อรอซ่อมคืน)"),
+    ):
+        old_status = "open" if new_status == "withdrawn" else "closed"
+        rows = conn.execute(
+            f"""SELECT si.*, s.khaeng FROM station_item si JOIN station s ON s.id = si.station_ref
+                WHERE si.status = ? AND si.{col} IN {sub}""",
+            (old_status, message_key),
+        ).fetchall()
+        for r in rows:
+            if new_status == "open":
+                conn.execute(
+                    "UPDATE station_item SET status = 'open', closed_at = NULL, repair_detail = NULL, fixed_by = NULL, closed_line_message_id = NULL WHERE id = ?",
+                    (r["id"],),
+                )
+            else:
+                conn.execute("UPDATE station_item SET status = 'withdrawn' WHERE id = ?", (r["id"],))
+            bsk.enqueue_basket(
+                conn, khaeng=r["khaeng"], action="withdraw", level=r["level"], station_item_id=r["id"],
+                item_ref=f"#{r['item_no']}", text_body=f"{r['equipment']} {r['item_text']}".strip(), note=note,
+            )
+
+
+def _active_ask(
+    conn: sqlite3.Connection, group_id: str | None, sender_user_id: str | None, received_at: str
+) -> sqlite3.Row | None:
+    return conn.execute(
+        """SELECT * FROM line_ask WHERE status = 'asking' AND expires_at > ?
+             AND IFNULL(group_id,'') = IFNULL(?,'') AND IFNULL(sender_user_id,'') = IFNULL(?,'')
+           ORDER BY id DESC LIMIT 1""",
+        (received_at, group_id, sender_user_id),
+    ).fetchone()
+
+
+def expire_line_asks(conn: sqlite3.Connection, now_at: str) -> int:
+    """คำถามที่หมดเวลา: บันทึกเท่าที่ได้เป็นข้อเสนอรอคนแขวงตรวจ (ไม่นำเข้าอัตโนมัติ)"""
+    rows = conn.execute("SELECT * FROM line_ask WHERE status = 'asking' AND expires_at <= ?", (now_at,)).fetchall()
+    for row in rows:
+        report = _safe_json_loads(row["report_json"]) or {}
+        ctx = _ask_context(conn, report, row["sender_user_id"])
+        _finalize_pattern_report(conn, row["line_message_id"], report, ctx, row["created_at"], auto_apply=False)
+        conn.execute("UPDATE line_ask SET status = 'expired', updated_at = ? WHERE id = ?", (now_at, row["id"]))
+    return len(rows)
+
+
+def handle_line_postback(
+    conn: sqlite3.Connection, data: str, sender_user_id: str | None, received_at: str, *, use_flex: bool = False
+) -> dict[str, Any] | None:
+    """คนกดปุ่มตอบคำถาม คืนข้อความตอบกลับ หรือ None ถ้าปุ่มนั้นใช้ไม่ได้แล้ว"""
+    parsed = lp.parse_postback(data)
+    if not parsed:
+        return None
+    ask_id, key, idx = parsed
+    row = conn.execute("SELECT * FROM line_ask WHERE id = ?", (ask_id,)).fetchone()
+    if not row or row["status"] != "asking" or row["expires_at"] <= received_at:
+        return {"done": False, "message": {"type": "text", "text": "ปุ่มนี้หมดอายุแล้ว ส่งข้อความใหม่ได้เลย"}}
+    if row["sender_user_id"] and sender_user_id and row["sender_user_id"] != sender_user_id:
+        return None
+    question = _safe_json_loads(row["question_json"]) or {}
+    options = question.get("options") or []
+    if question.get("key") != key or not (0 <= idx < len(options)):
+        return None
+    report = lp.apply_answer(_safe_json_loads(row["report_json"]) or {}, key, options[idx]["value"])
+    return _advance_ask(
+        conn, ask_id=row["id"], line_message_id=row["line_message_id"], report=report,
+        group_id=row["group_id"], sender_user_id=row["sender_user_id"], received_at=received_at,
+        use_flex=use_flex,
+    )
+
+
+def _default_line_sender(
+    reply_token: str | None, messages: list[dict[str, Any]], push_to: str | None, *, token: str | None = None
+) -> str:
+    """ส่งข้อความตอบกลับด้วย LINE Messaging API (reply ก่อน ถ้า token หมดอายุค่อย push)"""
+    tok = (token if token is not None else os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "")).strip()
+    if not tok or not messages:
+        return "skipped"
+
+    def _post(url: str, body: dict[str, Any]) -> bool:
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {tok}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return 200 <= resp.status < 300
+        except (urllib.error.URLError, TimeoutError):
+            return False
+
+    if reply_token and _post("https://api.line.me/v2/bot/message/reply", {"replyToken": reply_token, "messages": messages[:5]}):
+        return "replied"
+    if push_to and _post("https://api.line.me/v2/bot/message/push", {"to": push_to, "messages": messages[:5]}):
+        return "pushed"
+    return "failed"
+
+
+def _build_proto_state(proto_ctx: AppContext) -> dict[str, Any]:
+    """สถานะทั้งหมดของฐานทดสอบอยุธยา (สำหรับหน้าดูโปรโตไทป์)"""
+    with proto_ctx.lock:
+        conn = proto_ctx.connect()
+        try:
+            gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE khaeng = 'อยุธยา' AND is_active = 1 ORDER BY seq, id").fetchall())
+            faults = rows_to_dicts(
+                conn.execute(
+                    """SELECT f.*, g.km, g.point_id, g.gate_type, g.between_stations
+                       FROM fault f JOIN gate g ON g.id = f.gate_id
+                       ORDER BY f.id DESC"""
+                ).fetchall()
+            )
+            repair_items = rows_to_dicts(
+                conn.execute(
+                    """SELECT ri.*, g.km, g.point_id, g.gate_type, g.between_stations
+                       FROM repair_item ri JOIN gate g ON g.id = ri.gate_id
+                       ORDER BY ri.id DESC"""
+                ).fetchall()
+            )
+            basket_rows = rows_to_dicts(conn.execute("SELECT * FROM app_basket ORDER BY id DESC").fetchall())
+            line_messages = rows_to_dicts(
+                conn.execute("SELECT id, line_message_id, message_kind, raw_text, received_at, is_unsent, khaeng_name FROM line_message ORDER BY id DESC LIMIT 30").fetchall()
+            )
+            pending_asks = rows_to_dicts(
+                conn.execute("SELECT id, status, question_json, expires_at FROM line_ask WHERE status = 'asking' ORDER BY id DESC").fetchall()
+            )
+            # ข้อเสนอ (รอคนแขวงยืนยัน) พร้อมข้อความต้นทาง เพื่อให้กดยืนยัน/ปัดตกจากหน้า /proto ได้
+            proposals = rows_to_dicts(
+                conn.execute(
+                    """SELECT p.id, p.proposal_kind, p.registry_change_kind, p.status, p.khaeng_name,
+                              p.raw_km, p.km_match_status, p.km_diff_meters, p.proposed_payload_json,
+                              p.reviewed_by, p.reviewed_at, p.review_note, p.auto_applied, p.line_message_id,
+                              g.point_id, g.km, lm.raw_text, lm.received_at
+                       FROM proposal p
+                       LEFT JOIN gate g ON g.id = p.gate_id
+                       LEFT JOIN line_message lm ON lm.id = p.line_message_id
+                       ORDER BY p.id DESC LIMIT 50"""
+                ).fetchall()
+            )
+            for p in proposals:
+                try:
+                    p["payload"] = json.loads(p.pop("proposed_payload_json") or "{}")
+                except ValueError:
+                    p["payload"] = {}
+        finally:
+            conn.close()
+    return {
+        "proposals": proposals,
+        "gates": gates,
+        "faults": faults,
+        "repair_items": repair_items,
+        "app_basket": basket_rows,
+        "line_messages": line_messages,
+        "pending_asks": pending_asks,
+        "sheet_headers": bsk.BASKET_SHEET_HEADERS,
+        "webhook_configured": bool(proto_ctx.get_basket_webhook_url()),
+    }
+
+
+_VIEW_KIND = {"incident": "รายงานเหตุขัดข้อง", "daily_report": "รายงานประจำวัน"}
+_VIEW_ASK = {
+    "asking": "รอตอบคำถามของบอท",
+    "done": "ตอบครบแล้ว",
+    "cancelled": "ยกเลิก (ผู้ส่งยกเลิกข้อความ)",
+    "expired": "หมดเวลาตอบ",
+    "superseded": "มีข้อความใหม่แทน",
+}
+_VIEW_PROPOSAL = {
+    "pending": "รอคนแขวงตรวจ",
+    "confirmed": "คนแขวงยืนยันแล้ว",
+    "auto_applied": "บันทึกแล้ว (อัตโนมัติ)",
+    "dismissed": "คนแขวงไม่รับ",
+    "withdrawn": "ถอนออก (ผู้ส่งยกเลิกข้อความ)",
+}
+_VIEW_PROPOSAL_KIND = {"open_fault": "เปิดเหตุขัดข้อง", "fault_progress": "อัปเดตเหตุขัดข้อง", "registry_change": "แก้ทะเบียนเครื่องกั้น"}
+_VIEW_REPAIR = {"open": "ค้างซ่อม", "closed": "ซ่อมแล้ว", "withdrawn": "ถอนออก"}
+_VIEW_SHEET = {"pending": "รอส่ง Google Sheet", "synced": "ส่ง Google Sheet แล้ว", "failed": "ส่ง Google Sheet ไม่สำเร็จ"}
+_VIEW_ACTION = {"open": "เปิด", "progress": "ความคืบหน้า", "close": "ปิด", "withdraw": "ถอน"}
+
+
+def _render_message_view(proto_ctx: AppContext, token: str) -> str | None:
+    """หน้าดูผลของข้อความ LINE ข้อความเดียว (เปิดจากปุ่มในการ์ด ไม่ต้องล็อกอิน) คืน None ถ้ารหัสไม่ถูกต้อง
+    แสดงเฉพาะข้อความนั้นและผลของมัน ไม่แสดง groupId/userId"""
+    with proto_ctx.lock:
+        conn = proto_ctx.connect()
+        try:
+            msg_id = proto_ctx.resolve_message_view_token(conn, token)
+            if msg_id is None:
+                return None
+            m = conn.execute(
+                "SELECT raw_text, received_at, message_kind, khaeng_name, is_unsent FROM line_message WHERE id = ?",
+                (msg_id,),
+            ).fetchone()
+            ask = conn.execute(
+                "SELECT status FROM line_ask WHERE line_message_id = ? ORDER BY id DESC LIMIT 1", (msg_id,)
+            ).fetchone()
+            props = conn.execute(
+                """SELECT p.id, p.proposal_kind, p.status, g.km, g.between_stations
+                   FROM proposal p LEFT JOIN gate g ON g.id = p.gate_id
+                   WHERE p.line_message_id = ? ORDER BY p.id""",
+                (msg_id,),
+            ).fetchall()
+            repairs = conn.execute(
+                """SELECT ri.item_no, ri.item_text, ri.status, g.km, g.between_stations,
+                          CASE WHEN ri.closed_line_message_id = ? THEN 'close' ELSE 'open' END AS role
+                   FROM repair_item ri JOIN gate g ON g.id = ri.gate_id
+                   WHERE ri.opened_line_message_id = ? OR ri.closed_line_message_id = ? ORDER BY ri.id""",
+                (msg_id, msg_id, msg_id),
+            ).fetchall()
+            prop_ids = [int(p["id"]) for p in props]
+            ph = ",".join("?" * len(prop_ids)) or "NULL"
+            baskets = conn.execute(
+                f"""SELECT action, item_ref, point_id, sheet_sync_status FROM app_basket
+                    WHERE source_line_message_id = ? OR source_proposal_id IN ({ph}) ORDER BY id""",
+                (msg_id, *prop_ids),
+            ).fetchall()
+        finally:
+            conn.close()
+
+    e = htmlmod.escape
+
+    def section(title: str, items: list[str], empty: str) -> str:
+        body = "".join(f"<li>{i}</li>" for i in items) if items else f'<li class="muted">{e(empty)}</li>'
+        return f"<h2>{e(title)}</h2><ul>{body}</ul>"
+
+    def gate_label(r: sqlite3.Row) -> str:
+        parts = [f"กม.{r['km']}" if r["km"] else "", r["between_stations"] or ""]
+        return " ".join(p for p in parts if p)
+
+    head_items = [
+        f"รับเมื่อ: {e(str(m['received_at'] or '—'))}",
+        f"ชนิด: {e(_VIEW_KIND.get(m['message_kind'] or '', m['message_kind'] or '—'))}",
+        f"แขวง: {e(m['khaeng_name'] or 'ยังไม่ระบุ')}",
+    ]
+    if m["is_unsent"]:
+        head_items.append("<strong>ผู้ส่งยกเลิกข้อความนี้แล้ว</strong>")
+    if ask:
+        head_items.append(f"การถามกลับ: {e(_VIEW_ASK.get(ask['status'], ask['status']))}")
+    prop_items = [
+        f"{e(_VIEW_PROPOSAL_KIND.get(p['proposal_kind'] or '', p['proposal_kind'] or 'ข้อเสนอ'))}"
+        f" {e(gate_label(p))} — <strong>{e(_VIEW_PROPOSAL.get(p['status'], p['status']))}</strong>"
+        for p in props
+    ]
+    repair_items = [
+        f"{'ปิด' if r['role'] == 'close' else 'เปิด'}ข้อรอซ่อม #{r['item_no']}: {e(r['item_text'] or '')}"
+        f" {e(gate_label(r))} — <strong>{e(_VIEW_REPAIR.get(r['status'], r['status']))}</strong>"
+        for r in repairs
+    ]
+    basket_items = [
+        f"{e(_VIEW_ACTION.get(b['action'], b['action']))} {e(b['item_ref'] or '')} {e(b['point_id'] or '')}"
+        f" — <strong>{e(_VIEW_SHEET.get(b['sheet_sync_status'], b['sheet_sync_status'] or '—'))}</strong>"
+        for b in baskets
+    ]
+    return f"""<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>ผลการรับข้อความ — โปรโตไทป์ สสญ.อย.</title>
+<style>
+body{{font-family:system-ui,"Sarabun","Noto Sans Thai",sans-serif;margin:0;background:#F8FAFC;color:#102A43;line-height:1.6}}
+header{{background:#1B365D;color:#fff;padding:14px 16px}} header h1{{font-size:1.1rem;margin:0}}
+main{{max-width:640px;margin:0 auto;padding:16px}}
+pre{{white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid #CBD5E1;border-radius:6px;padding:12px;font-family:inherit;margin:0}}
+h2{{font-size:1rem;margin:20px 0 6px}} ul{{margin:0;padding-left:20px}} .muted{{color:#52606D}}
+footer{{color:#52606D;font-size:.85rem;margin-top:24px}}
+</style></head>
+<body><header><h1>ผลการรับข้อความ</h1></header>
+<main>
+<h2>ข้อความที่ส่ง</h2><pre>{e(m['raw_text'] or '')}</pre>
+<ul>{''.join(f'<li>{i}</li>' for i in head_items)}</ul>
+{section('ข้อเสนอเหตุขัดข้อง', prop_items, 'ไม่มีข้อเสนอจากข้อความนี้')}
+{section('ข้อรอซ่อม', repair_items, 'ไม่มีข้อรอซ่อมจากข้อความนี้')}
+{section('ตะกร้าส่งแอปแขวง', basket_items, 'ยังไม่มีรายการเข้าตะกร้า')}
+<footer>โปรโตไทป์ สสญ.อย. — หน้านี้แสดงเฉพาะข้อความนี้</footer>
+</main></body></html>"""
+
+
+def _process_line_webhook_events(
+    target_ctx: AppContext,
+    events: list[dict[str, Any]],
+    *,
+    force_can_ask: bool | None = None,
+) -> dict[str, Any]:
+    """ประมวลผล events จาก LINE webhook (ใช้ร่วมกันทั้งเว็บจริง โปรโตไทป์ และตัวจำลอง)"""
+    stored = 0
+    unsent = 0
+    outbox: list[tuple[str | None, list[dict[str, Any]], str | None]] = []
+    use_flex = target_ctx.use_flex or os.environ.get("LINE_USE_FLEX_SUMMARY", "").strip() == "1"
+    can_ask = target_ctx.can_ask_back() if force_can_ask is None else force_can_ask
+    with target_ctx.lock:
+        conn = target_ctx.connect()
+        try:
+            known_k = _known_khaengs(conn)
+            for ev in events:
+                ev_type = ev.get("type")
+                ev_id = ev.get("webhookEventId")
+                src = ev.get("source") or {}
+                group_id = src.get("groupId")
+                user_id = src.get("userId")
+                ts_ms = ev.get("timestamp")
+                if isinstance(ts_ms, (int, float)):
+                    recv_iso = dt.datetime.fromtimestamp(ts_ms / 1000.0, tz=TZ_BKK).isoformat(timespec="seconds")
+                else:
+                    recv_iso = now_iso()
+
+                expire_line_asks(conn, recv_iso)
+                reply_token = ev.get("replyToken")
+                push_to = group_id or user_id
+
+                def _reply_of(res: dict[str, Any]) -> dict[str, Any]:
+                    """การ์ดสรุปตอนครบ: เติมปุ่มลิงก์ไปหน้าดูผลของข้อความนั้น (ถ้าตั้งที่อยู่เว็บไว้)"""
+                    if res.get("done") and res.get("line_message_id"):
+                        url = target_ctx.message_view_url(conn, int(res["line_message_id"]))
+                        if url:
+                            return lp.add_view_button(res["message"], url)
+                    return res["message"]
+
+                def _seen_before(event_id: str | None) -> bool:
+                    if not event_id:
+                        return False
+                    if conn.execute("SELECT 1 FROM line_event_seen WHERE webhook_event_id = ?", (event_id,)).fetchone():
+                        return True
+                    conn.execute("INSERT INTO line_event_seen (webhook_event_id, seen_at) VALUES (?, ?)", (event_id, recv_iso))
+                    return False
+
+                if ev_type == "postback":
+                    if _seen_before(ev_id):
+                        continue
+                    pb = handle_line_postback(
+                        conn, str((ev.get("postback") or {}).get("data") or ""), user_id, recv_iso, use_flex=use_flex
+                    )
+                    if pb:
+                        outbox.append((reply_token, [_reply_of(pb)], push_to))
+                    continue
+
+                if ev_type == "message":
+                    msg = ev.get("message") or {}
+                    if msg.get("type") != "text":
+                        continue
+                    text = str(msg.get("text") or "")
+
+                    if lp.is_pattern_message(text):
+                        if ev_id and conn.execute("SELECT 1 FROM line_message WHERE webhook_event_id = ?", (ev_id,)).fetchone():
+                            continue
+                        report = lp.parse_report(text, known_k)
+                        report["raw_text"] = text
+                        eff_k, k_status, k_note = resolve_khaeng_for_incoming(conn, report.get("khaeng_text"), user_id)
+                        before_live = (k_status == "resolved") and is_before_live_since(conn, eff_k, recv_iso)
+                        if before_live:
+                            k_note = "รับเข้าก่อนวันเริ่มขึ้นเว็บของแขวง (ไม่สร้างข้อเสนอ)"
+                        cur_pat = conn.execute(
+                            """
+                            INSERT INTO line_message (
+                                webhook_event_id, line_message_id, group_id,
+                                sender_user_id, sender_display_name, message_kind,
+                                raw_text, received_at, is_edited, is_unsent, raw_webhook_json,
+                                khaeng_name, khaeng_status, khaeng_note
+                            ) VALUES (?, ?, ?, ?, NULL, 'incident', ?, ?, 0, 0, ?, ?, ?, ?)
+                            """,
+                            (ev_id, msg.get("id"), group_id, user_id, text, recv_iso,
+                             json.dumps(ev, ensure_ascii=False), eff_k, k_status, k_note),
+                        )
+                        stored += 1
+                        if not before_live:
+                            res = _advance_ask(
+                                conn, ask_id=None, line_message_id=int(cur_pat.lastrowid), report=report,
+                                group_id=group_id, sender_user_id=user_id, received_at=recv_iso,
+                                can_ask=can_ask, use_flex=use_flex,
+                            )
+                            if res["message"]:
+                                outbox.append((reply_token, [_reply_of(res)], push_to))
+                        continue
+
+                    ask_row = _active_ask(conn, group_id, user_id, recv_iso)
+                    followup = lp.parse_followup(text, known_k) if ask_row else None
+                    if ask_row and followup:
+                        if _seen_before(ev_id):
+                            continue
+                        res = _advance_ask(
+                            conn, ask_id=int(ask_row["id"]), line_message_id=int(ask_row["line_message_id"]),
+                            report=lp.merge_followup(_safe_json_loads(ask_row["report_json"]) or {}, followup),
+                            group_id=group_id, sender_user_id=user_id, received_at=recv_iso,
+                            use_flex=use_flex,
+                        )
+                        outbox.append((reply_token, [_reply_of(res)], push_to))
+                        continue
+
+                    kind = classify_line_text(text)
+                    if kind == "other":
+                        continue
+                    if ev_id and conn.execute("SELECT 1 FROM line_message WHERE webhook_event_id = ?", (ev_id,)).fetchone():
+                        continue
+                    detected_k, _found_k = plr.detect_khaeng_in_text(text, known_k)
+                    eff_k, k_status, k_note = resolve_khaeng_for_incoming(conn, detected_k, user_id)
+                    before_live = (k_status == "resolved") and is_before_live_since(conn, eff_k, recv_iso)
+                    if before_live:
+                        k_note = "รับเข้าก่อนวันเริ่มขึ้นเว็บของแขวง (ไม่สร้างข้อเสนอ)"
+
+                    cur_msg = conn.execute(
+                        """
+                        INSERT INTO line_message (
+                            webhook_event_id, line_message_id, group_id,
+                            sender_user_id, sender_display_name, message_kind,
+                            raw_text, received_at, is_edited, is_unsent, raw_webhook_json,
+                            khaeng_name, khaeng_status, khaeng_note
+                        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 0, 0, ?, ?, ?, ?)
+                        """,
+                        (
+                            ev_id, msg.get("id"), group_id, user_id, kind, text, recv_iso,
+                            json.dumps(ev, ensure_ascii=False), eff_k, k_status, k_note,
+                        ),
+                    )
+                    if k_status == "resolved" and eff_k and not before_live:
+                        if kind == "daily_report":
+                            ingest_daily_report_into_db(
+                                conn, cur_msg.lastrowid, text, khaeng_name=eff_k, received_at=recv_iso, auto_apply=True
+                            )
+                        elif kind == "incident":
+                            ingest_incident_text_into_db(
+                                conn, cur_msg.lastrowid, text, khaeng_name=eff_k, received_at=recv_iso
+                            )
+                    stored += 1
+
+                elif ev_type == "unsend":
+                    unsend_obj = ev.get("unsend") or {}
+                    mid = unsend_obj.get("messageId")
+                    if mid:
+                        conn.execute(
+                            "UPDATE line_ask SET status = 'cancelled', updated_at = ? WHERE status = 'asking' AND line_message_id IN (SELECT id FROM line_message WHERE line_message_id = ?)",
+                            (recv_iso, str(mid)),
+                        )
+                        withdraw_line_repair_items(conn, str(mid))
+                        u_res = apply_line_unsend(conn, target_ctx.images_dir, str(mid), recv_iso)
+                        if u_res["messages_matched"] or u_res["images_matched"]:
+                            unsent += 1
+            target_ctx.commit_and_export(conn)
+        finally:
+            conn.close()
+
+    return {"stored": stored, "unsent": unsent, "outbox": outbox}
 
 
 def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
@@ -2190,6 +4061,30 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
             if path == "/docs/data-flow.html":
                 self.send_file(ctx.root / "docs" / "data-flow.html")
                 return
+            if path.startswith("/proto/m/"):
+                # หน้าดูผลรายข้อความจากปุ่มในการ์ด LINE: ไม่ต้องล็อกอิน แต่ต้องมีรหัสลงนามที่ถูกต้อง
+                page = _render_message_view(ctx.get_proto_ctx(allow_without_secret=True), path[len("/proto/m/"):])
+                body = (page or "<!DOCTYPE html><meta charset=utf-8><title>ไม่พบ</title><p>ไม่พบข้อความ หรือลิงก์ไม่ถูกต้อง</p>").encode("utf-8")
+                self.send_response(HTTPStatus.OK if page else HTTPStatus.NOT_FOUND)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Robots-Tag", "noindex, nofollow")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if path == "/proto":
+                if not self._require_local_or_auth():
+                    return
+                self.send_file(ctx.root / "docs" / "merge-scope" / "proto-viewer.html")
+                return
+            if path == "/api/proto/state":
+                if not self._require_local_or_auth():
+                    return
+                p_ctx = ctx.get_proto_ctx(allow_without_secret=True)
+                self.send_json(HTTPStatus.OK, _build_proto_state(p_ctx))
+                return
             for prefix in ("prototype", "design/assets"):
                 if path.startswith(f"/{prefix}/") and chr(0) not in path:
                     base = (ctx.root / prefix).resolve()
@@ -2203,14 +4098,69 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             path = urllib.parse.unquote(parsed.path)
+            qs = urllib.parse.parse_qs(parsed.query)
 
             if path == "/webhook/line":
-                self._handle_line_webhook()
+                if qs.get("proto") == ["1"]:
+                    p_ctx = ctx.get_proto_ctx()
+                    if p_ctx is None:
+                        self.send_json(
+                            HTTPStatus.SERVICE_UNAVAILABLE,
+                            {"error": "ยังไม่ได้ตั้งค่า LINE_PROTO_CHANNEL_SECRET สำหรับโปรโตไทป์"},
+                        )
+                        return
+                    self._handle_line_webhook_for(p_ctx)
+                    return
+                self._handle_line_webhook_for(ctx)
+                return
+
+            if path == "/webhook/line-proto":
+                p_ctx = ctx.get_proto_ctx()
+                if p_ctx is None:
+                    self.send_json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"error": "ยังไม่ได้ตั้งค่า LINE_PROTO_CHANNEL_SECRET สำหรับโปรโตไทป์"},
+                    )
+                    return
+                self._handle_line_webhook_for(p_ctx)
                 return
 
             data, _ = self.read_json_body()
             if data is None:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": "รูปแบบ JSON ไม่ถูกต้อง"})
+                return
+
+            if path == "/api/proto/simulate":
+                if not self._require_local_or_auth():
+                    return
+                self._handle_proto_simulate(data)
+                return
+
+            m_proto_rev = re.fullmatch(r"/api/proto/proposals/(\d+)/review", path)
+            if m_proto_rev:
+                if not self._require_local_or_auth():
+                    return
+                self._handle_proto_review(int(m_proto_rev.group(1)), data)
+                return
+
+            if path == "/api/proto/basket/sync":
+                if not self._require_local_or_auth():
+                    return
+                p_ctx = ctx.get_proto_ctx(allow_without_secret=True)
+                p_ctx.schedule_basket_sync()
+                self.send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "webhook_configured": bool(p_ctx.get_basket_webhook_url())},
+                )
+                return
+
+            if path == "/api/proto/reset":
+                if not self._require_local_or_auth():
+                    return
+                p_ctx = ctx.get_proto_ctx(allow_without_secret=True)
+                with p_ctx.lock:
+                    summary = bap.init_ayutthaya_proto_db(p_ctx.db_path)
+                self.send_json(HTTPStatus.OK, {"ok": True, "summary": summary, "state": _build_proto_state(p_ctx)})
                 return
 
             if path == "/api/auth/login":
@@ -2254,9 +4204,18 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 self._handle_confirm_proposals_batch(data)
                 return
 
+            if path == "/api/proposals/dismiss-batch":
+                self._handle_dismiss_proposals_batch(data)
+                return
+
             m_rev = re.fullmatch(r"/api/proposals/(\d+)/review", path)
             if m_rev:
                 self._handle_review_proposal(int(m_rev.group(1)), data)
+                return
+
+            m_undo = re.fullmatch(r"/api/proposals/(\d+)/undo", path)
+            if m_undo:
+                self._handle_undo_proposal(int(m_undo.group(1)), data)
                 return
 
             if path == "/api/initial-confirmations":
@@ -2421,7 +4380,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
             except ValueError as exc:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 return
-            status = HTTPStatus.OK if (res.get("duplicate") or res.get("ignored_unsent")) else HTTPStatus.CREATED
+            status = HTTPStatus.OK if (res.get("duplicate") or res.get("ignored_unsent") or res.get("updated_from_ocr")) else HTTPStatus.CREATED
             self.send_json(status, res)
 
         def _handle_internal_unsend_image(self, data: dict[str, Any]) -> None:
@@ -2479,7 +4438,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     created_proposals: list[dict[str, Any]] = []
                     if msg["message_kind"] == "daily_report":
                         res_in = ingest_daily_report_into_db(
-                            conn, msg_id, msg["raw_text"], khaeng_name=target_khaeng, received_at=msg["received_at"]
+                            conn, msg_id, msg["raw_text"], khaeng_name=target_khaeng, received_at=msg["received_at"], auto_apply=True
                         )
                         created_proposals = res_in["created_proposals"]
                     elif msg["message_kind"] == "incident":
@@ -2515,40 +4474,60 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     if img["khaeng_status"] == "resolved" and img["khaeng_name"] and img["khaeng_name"] != target_khaeng:
                         self.send_json(HTTPStatus.FORBIDDEN, {"error": "รูปภาพนี้ถูกระบุเป็นของแขวงอื่นแล้ว"})
                         return
-                    conn.execute(
-                        "UPDATE line_image SET khaeng_name = ?, khaeng_status = 'resolved', khaeng_note = ?, triage_status = 'report_ready', expires_at = NULL WHERE id = ?",
-                        (target_khaeng, f"เลือกแขวงโดย {recorder}", image_id),
-                    )
-                    if img["line_message_id"]:
-                        conn.execute(
-                            "UPDATE line_message SET khaeng_name = ?, khaeng_status = 'resolved', khaeng_note = ? WHERE id = ?",
-                            (target_khaeng, f"เลือกแขวงโดย {recorder}", img["line_message_id"]),
-                        )
-                    if bind_sender and img["sender_user_id"]:
-                        conn.execute(
+                    set_id = (img["image_set_id"] or "").strip()
+                    if set_id:
+                        target_imgs = conn.execute(
                             """
-                            INSERT INTO line_sender_binding (sender_user_id, khaeng, bound_by, bound_account, bound_at)
-                            VALUES (?, ?, ?, ?, ?)
-                            ON CONFLICT(sender_user_id) DO UPDATE SET
-                                khaeng = excluded.khaeng,
-                                bound_by = excluded.bound_by,
-                                bound_account = excluded.bound_account,
-                                bound_at = excluded.bound_at
+                            SELECT * FROM line_image
+                            WHERE image_set_id = ? AND deleted_at IS NULL
+                              AND (id = ? OR khaeng_status != 'resolved' OR khaeng_name IS NULL)
+                            ORDER BY image_set_index ASC, id ASC
                             """,
-                            (img["sender_user_id"], target_khaeng, recorder, sess["username"], ts),
-                        )
+                            (set_id, image_id),
+                        ).fetchall()
+                    else:
+                        target_imgs = [img]
+
                     created_proposals: list[dict[str, Any]] = []
-                    ocr_obj = _parse_ocr_result(img["ocr_json"])
-                    if ocr_obj is not None and not is_before_live_since(conn, target_khaeng, img["received_at"]):
-                        res_prop = _generate_and_store_ocr_proposals(
-                            conn,
-                            line_message_id=img["line_message_id"],
-                            line_image_id=image_id,
-                            image_set_id=img["image_set_id"],
-                            ocr_obj=ocr_obj,
-                            khaeng_override=target_khaeng,
+                    assigned_count = 0
+                    for ti in target_imgs:
+                        if ti["khaeng_status"] == "resolved" and ti["khaeng_name"] and ti["khaeng_name"] != target_khaeng:
+                            continue
+                        conn.execute(
+                            "UPDATE line_image SET khaeng_name = ?, khaeng_status = 'resolved', khaeng_note = ?, triage_status = 'report_ready', expires_at = NULL WHERE id = ?",
+                            (target_khaeng, f"เลือกแขวงโดย {recorder}", ti["id"]),
                         )
-                        created_proposals = res_prop["created_proposals"]
+                        if ti["line_message_id"]:
+                            conn.execute(
+                                "UPDATE line_message SET khaeng_name = ?, khaeng_status = 'resolved', khaeng_note = ? WHERE id = ?",
+                                (target_khaeng, f"เลือกแขวงโดย {recorder}", ti["line_message_id"]),
+                            )
+                        if bind_sender and ti["sender_user_id"]:
+                            conn.execute(
+                                """
+                                INSERT INTO line_sender_binding (sender_user_id, khaeng, bound_by, bound_account, bound_at)
+                                VALUES (?, ?, ?, ?, ?)
+                                ON CONFLICT(sender_user_id) DO UPDATE SET
+                                    khaeng = excluded.khaeng,
+                                    bound_by = excluded.bound_by,
+                                    bound_account = excluded.bound_account,
+                                    bound_at = excluded.bound_at
+                                """,
+                                (ti["sender_user_id"], target_khaeng, recorder, sess["username"], ts),
+                            )
+                        ocr_obj = _parse_ocr_result(ti["ocr_json"])
+                        if ocr_obj is not None and not is_before_live_since(conn, target_khaeng, ti["received_at"]):
+                            res_prop = _generate_and_store_ocr_proposals(
+                                conn,
+                                line_message_id=ti["line_message_id"],
+                                line_image_id=ti["id"],
+                                image_set_id=ti["image_set_id"],
+                                ocr_obj=ocr_obj,
+                                khaeng_override=target_khaeng,
+                                received_at=ti["received_at"],
+                            )
+                            created_proposals.extend(res_prop["created_proposals"])
+                        assigned_count += 1
                     ctx.commit_and_export(conn)
                     bindings = _sender_bindings_map(conn)
                     updated_img = _serialize_line_image(
@@ -2557,7 +4536,15 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     )
                 finally:
                     conn.close()
-            self.send_json(HTTPStatus.OK, {"ok": True, "line_image": updated_img, "created_proposals": created_proposals})
+            self.send_json(
+                HTTPStatus.OK,
+                {
+                    "ok": True,
+                    "line_image": updated_img,
+                    "created_proposals": created_proposals,
+                    "assigned_count": assigned_count,
+                },
+            )
 
         def _handle_mark_image_as_report(self, image_id: int, data: dict[str, Any]) -> None:
             with ctx.lock:
@@ -2595,6 +4582,8 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                             image_set_id=img["image_set_id"],
                             ocr_obj=ocr_obj,
                             khaeng_override=target_khaeng,
+                            auto_apply=bool(data.get("auto_apply", False)),
+                            received_at=img["received_at"],
                         )
                         created_proposals = res_prop["created_proposals"]
                         has_registry = bool(res_prop["generated"]["has_registry"])
@@ -2863,6 +4852,15 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                         ),
                     )
                     conn.execute("UPDATE gate SET gate_status = 'ชำรุด', updated_at = ? WHERE id = ?", (ts, gate_id))
+                    _enqueue_fault_basket(
+                        conn,
+                        action="open",
+                        fault_id=int(fid),
+                        khaeng=gate["khaeng"],
+                        gate_id=gate_id,
+                        created_at=ts,
+                        note_override=data.get("note"),
+                    )
                     ctx.commit_and_export(conn)
                     fault = dict(conn.execute("SELECT * FROM fault WHERE id = ?", (fid,)).fetchone())
                 finally:
@@ -2919,10 +4917,20 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                         """
                         UPDATE fault
                         SET repair_status = ?, usability = ?, watchkeeper_status = ?,
-                            police_report_no = ?, damage_party = ?, updated_by = ?, updated_at = ?, account_username = ?
+                            police_report_no = ?, damage_party = ?, updated_by = ?, updated_at = ?, account_username = ?, auto_applied = 0
                         WHERE id = ?
                         """,
                         (repair_status, usability, watchkeeper, police_no, damage_party, actor, ts, sess["username"], fault_id),
+                    )
+                    _enqueue_fault_basket(
+                        conn,
+                        action="progress",
+                        fault_id=fault_id,
+                        khaeng=f["gate_khaeng"],
+                        gate_id=f["gate_id"],
+                        created_at=ts,
+                        note_override=data.get("note"),
+                        tg_override=data.get("related_telegram"),
                     )
                     ctx.commit_and_export(conn)
                     updated = dict(conn.execute("SELECT * FROM fault WHERE id = ?", (fault_id,)).fetchone())
@@ -2969,7 +4977,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                         """
                         UPDATE fault
                         SET cancel_telegram = ?, cancelled_at = ?, repair_detail = ?,
-                            spare_parts = ?, repair_status = 'แก้ไขแล้ว', updated_by = ?, updated_at = ?, account_username = ?
+                            spare_parts = ?, repair_status = 'แก้ไขแล้ว', updated_by = ?, updated_at = ?, account_username = ?, auto_applied = 0
                         WHERE id = ?
                         """,
                         (
@@ -2984,6 +4992,15 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                         ),
                     )
                     conn.execute("UPDATE gate SET gate_status = 'ปกติ', updated_at = ? WHERE id = ?", (ts, f["gate_id"]))
+                    _enqueue_fault_basket(
+                        conn,
+                        action="close",
+                        fault_id=fault_id,
+                        khaeng=f["gate_khaeng"],
+                        gate_id=f["gate_id"],
+                        created_at=ts,
+                        note_override=data.get("note"),
+                    )
                     ctx.commit_and_export(conn)
                     closed = dict(conn.execute("SELECT * FROM fault WHERE id = ?", (fault_id,)).fetchone())
                 finally:
@@ -3027,7 +5044,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     conn.close()
             self.send_json(HTTPStatus.OK, {"proposal": updated})
 
-        def _handle_confirm_proposals_batch(self, data: dict[str, Any]) -> None:
+        def _handle_proposals_batch(self, data: dict[str, Any], *, action: str) -> None:
             raw_ids = data.get("proposal_ids")
             if not isinstance(raw_ids, list) or not raw_ids:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": "กรุณาระบุ proposal_ids อย่างน้อย 1 รายการ"})
@@ -3047,21 +5064,21 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     if not auth:
                         return
                     sess, actor = auth
-                    confirmed: list[dict[str, Any]] = []
+                    results: list[dict[str, Any]] = []
                     try:
                         for pid in proposal_ids:
                             p_edits = edits_by_id.get(str(pid)) or edits_by_id.get(pid) or {}
                             updated = _apply_proposal_review(
                                 conn,
                                 pid,
-                                action="confirm",
+                                action=action,
                                 actor=actor,
                                 account_username=sess["username"],
                                 session_khaeng=sess["khaeng"],
                                 review_note=review_note,
-                                edits=p_edits if isinstance(p_edits, dict) else {},
+                                edits=p_edits if (action == "confirm" and isinstance(p_edits, dict)) else {},
                             )
-                            confirmed.append(updated)
+                            results.append(updated)
                     except _ApiError as exc:
                         conn.rollback()
                         self.send_json(exc.status, {"error": exc.message, **exc.extra})
@@ -3069,7 +5086,44 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     ctx.commit_and_export(conn)
                 finally:
                     conn.close()
-            self.send_json(HTTPStatus.OK, {"ok": True, "proposals": confirmed, "confirmed_count": len(confirmed)})
+            count_key = "confirmed_count" if action == "confirm" else "dismissed_count"
+            self.send_json(HTTPStatus.OK, {"ok": True, "proposals": results, count_key: len(results)})
+
+        def _handle_confirm_proposals_batch(self, data: dict[str, Any]) -> None:
+            self._handle_proposals_batch(data, action="confirm")
+
+        def _handle_dismiss_proposals_batch(self, data: dict[str, Any]) -> None:
+            self._handle_proposals_batch(data, action="dismiss")
+
+        def _handle_undo_proposal(self, proposal_id: int, data: dict[str, Any]) -> None:
+            after_status = str(data.get("after_status") or "pending").strip() or "pending"
+            if after_status not in ("pending", "dismissed"):
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "after_status ต้องเป็น 'pending' หรือ 'dismissed'"})
+                return
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    auth = self._require_khaeng_writer(conn, data)
+                    if not auth:
+                        return
+                    sess, actor = auth
+                    try:
+                        updated = _undo_auto_applied_proposal(
+                            conn,
+                            proposal_id,
+                            actor=actor,
+                            account_username=sess["username"],
+                            session_khaeng=sess["khaeng"],
+                            after_status=after_status,
+                        )
+                    except _ApiError as exc:
+                        conn.rollback()
+                        self.send_json(exc.status, {"error": exc.message, **exc.extra})
+                        return
+                    ctx.commit_and_export(conn)
+                finally:
+                    conn.close()
+            self.send_json(HTTPStatus.OK, {"ok": True, "proposal": updated})
 
         def _handle_edit_gate(self, gate_id: int, data: dict[str, Any]) -> None:
             changes = data.get("changes")
@@ -3311,7 +5365,12 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     )
                     msg_id = cur_msg.lastrowid
                     ingest_res = ingest_daily_report_into_db(
-                        conn, msg_id, raw_text, khaeng_name=target_khaeng, received_at=ts
+                        conn,
+                        msg_id,
+                        raw_text,
+                        khaeng_name=target_khaeng,
+                        received_at=ts,
+                        auto_apply=bool(data.get("auto_apply", False)),
                     )
                     ctx.commit_and_export(conn)
                     bindings = _sender_bindings_map(conn)
@@ -3424,10 +5483,107 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     conn.close()
             self.send_json(HTTPStatus.OK, {"daily_confirmation": row})
 
-        def _handle_line_webhook(self) -> None:
+        def _is_direct_local(self) -> bool:
+            ip = self.client_address[0] if self.client_address else ""
+            if ip not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                return False
+            if self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For"):
+                return False
+            return True
+
+        def _require_local_or_auth(self) -> bool:
+            if self._is_direct_local():
+                return True
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    return self._require_auth(conn) is not None
+                finally:
+                    conn.close()
+
+        def _handle_proto_review(self, proposal_id: int, data: dict[str, Any]) -> None:
+            """ยืนยัน/ปัดตกข้อเสนอของฐานทดสอบอยุธยา (ใช้ตรรกะเดียวกับเว็บจริง แต่ทำบนฐานโปรโตไทป์เท่านั้น)"""
+            action = str(data.get("action") or "").strip()
+            if action not in ("confirm", "dismiss"):
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "action ต้องเป็น 'confirm' หรือ 'dismiss'"})
+                return
+            p_ctx = ctx.get_proto_ctx(allow_without_secret=True)
+            with p_ctx.lock:
+                conn = p_ctx.connect()
+                try:
+                    try:
+                        updated = _apply_proposal_review(
+                            conn,
+                            proposal_id,
+                            action=action,
+                            actor="เจ้าหน้าที่แขวงอยุธยา (โปรโตไทป์)",
+                            account_username="proto-viewer",
+                            session_khaeng="อยุธยา",
+                            review_note=data.get("review_note"),
+                            edits=data.get("edits") if isinstance(data.get("edits"), dict) else {},
+                            choice=str(data.get("choice") or "").strip(),
+                        )
+                    except _ApiError as exc:
+                        conn.rollback()
+                        self.send_json(exc.status, {"error": exc.message, **exc.extra})
+                        return
+                    p_ctx.commit_and_export(conn)
+                finally:
+                    conn.close()
+            p_ctx.schedule_basket_sync()  # ยืนยันแล้วอาจมีแถวตะกร้าใหม่ ส่งเข้าชีตเลย ไม่ต้องรอข้อความถัดไป
+            self.send_json(HTTPStatus.OK, {"proposal": updated, "state": _build_proto_state(p_ctx)})
+
+        def _handle_proto_simulate(self, data: dict[str, Any]) -> None:
+            p_ctx = ctx.get_proto_ctx(allow_without_secret=True)
+            kind = str(data.get("kind") or "text").strip()
+            user_id = str(data.get("user_id") or "Uproto-tester-01").strip()
+            group_id = str(data.get("group_id") or "Cproto-group-01").strip()
+            ts_ms = int(dt.datetime.now(TZ_BKK).timestamp() * 1000)
+            ev_id = f"sim-{secrets.token_hex(6)}"
+            msg_id = str(data.get("message_id") or f"m-{secrets.token_hex(6)}")
+            if kind == "postback":
+                ev = {
+                    "type": "postback",
+                    "webhookEventId": ev_id,
+                    "replyToken": f"rt-{ev_id}",
+                    "timestamp": ts_ms,
+                    "source": {"type": "group", "groupId": group_id, "userId": user_id},
+                    "postback": {"data": str(data.get("data") or "")},
+                }
+            elif kind == "unsend":
+                ev = {
+                    "type": "unsend",
+                    "webhookEventId": ev_id,
+                    "timestamp": ts_ms,
+                    "source": {"type": "group", "groupId": group_id, "userId": user_id},
+                    "unsend": {"messageId": msg_id},
+                }
+            else:
+                ev = {
+                    "type": "message",
+                    "webhookEventId": ev_id,
+                    "replyToken": f"rt-{ev_id}",
+                    "timestamp": ts_ms,
+                    "source": {"type": "group", "groupId": group_id, "userId": user_id},
+                    "message": {"type": "text", "id": msg_id, "text": str(data.get("text") or "")},
+                }
+            res = _process_line_webhook_events(p_ctx, [ev], force_can_ask=True)
+            replies = [m for _rt, msgs, _to in res["outbox"] for m in msgs]
+            self.send_json(
+                HTTPStatus.OK,
+                {
+                    "ok": True,
+                    "message_id": msg_id,
+                    "replies": replies,
+                    "state": _build_proto_state(p_ctx),
+                },
+            )
+            p_ctx.schedule_basket_sync()
+
+        def _handle_line_webhook_for(self, target_ctx: AppContext) -> None:
             raw_body = self.read_raw_body()
             sig = self.headers.get("X-Line-Signature", "")
-            if not verify_line_signature(raw_body, sig, ctx.get_secret()):
+            if not verify_line_signature(raw_body, sig, target_ctx.get_secret()):
                 self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "ลายเซ็น X-Line-Signature ไม่ถูกต้อง"})
                 return
 
@@ -3438,88 +5594,23 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 return
 
             events = body.get("events", [])
-            stored = 0
-            unsent = 0
-            with ctx.lock:
-                conn = ctx.connect()
+            res = _process_line_webhook_events(target_ctx, events)
+            sent: list[str] = []
+            for rt, msgs, to in res["outbox"]:
                 try:
-                    known_k = _known_khaengs(conn)
-                    for ev in events:
-                        ev_type = ev.get("type")
-                        ev_id = ev.get("webhookEventId")
-                        src = ev.get("source") or {}
-                        group_id = src.get("groupId")
-                        user_id = src.get("userId")
-                        ts_ms = ev.get("timestamp")
-                        if isinstance(ts_ms, (int, float)):
-                            tz = dt.timezone(dt.timedelta(hours=7))
-                            recv_iso = dt.datetime.fromtimestamp(ts_ms / 1000.0, tz=tz).isoformat(timespec="seconds")
-                        else:
-                            recv_iso = now_iso()
-
-                        if ev_type == "message":
-                            msg = ev.get("message") or {}
-                            if msg.get("type") != "text":
-                                continue
-                            text = str(msg.get("text") or "")
-                            kind = classify_line_text(text)
-                            if kind == "other":
-                                # ตามมติ #5: ไม่เก็บข้อความคุยเล่นหรือข้อความที่ไม่เกี่ยวกับเครื่องกั้น
-                                continue
-                            if ev_id and conn.execute("SELECT 1 FROM line_message WHERE webhook_event_id = ?", (ev_id,)).fetchone():
-                                continue
-                            detected_k, _found_k = plr.detect_khaeng_in_text(text, known_k)
-                            eff_k, k_status, k_note = resolve_khaeng_for_incoming(conn, detected_k, user_id)
-                            before_live = (k_status == "resolved") and is_before_live_since(conn, eff_k, recv_iso)
-                            if before_live:
-                                k_note = "รับเข้าก่อนวันเริ่มขึ้นเว็บของแขวง (ไม่สร้างข้อเสนอ)"
-
-                            cur_msg = conn.execute(
-                                """
-                                INSERT INTO line_message (
-                                    webhook_event_id, line_message_id, group_id,
-                                    sender_user_id, sender_display_name, message_kind,
-                                    raw_text, received_at, is_edited, is_unsent, raw_webhook_json,
-                                    khaeng_name, khaeng_status, khaeng_note
-                                ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 0, 0, ?, ?, ?, ?)
-                                """,
-                                (
-                                    ev_id,
-                                    msg.get("id"),
-                                    group_id,
-                                    user_id,
-                                    kind,
-                                    text,
-                                    recv_iso,
-                                    json.dumps(ev, ensure_ascii=False),
-                                    eff_k,
-                                    k_status,
-                                    k_note,
-                                ),
-                            )
-                            if k_status == "resolved" and eff_k and not before_live:
-                                if kind == "daily_report":
-                                    ingest_daily_report_into_db(
-                                        conn, cur_msg.lastrowid, text, khaeng_name=eff_k, received_at=recv_iso
-                                    )
-                                elif kind == "incident":
-                                    ingest_incident_text_into_db(
-                                        conn, cur_msg.lastrowid, text, khaeng_name=eff_k, received_at=recv_iso
-                                    )
-                            stored += 1
-
-                        elif ev_type == "unsend":
-                            unsend_obj = ev.get("unsend") or {}
-                            mid = unsend_obj.get("messageId")
-                            if mid:
-                                u_res = apply_line_unsend(conn, ctx.images_dir, str(mid), recv_iso)
-                                if u_res["messages_matched"] or u_res["images_matched"]:
-                                    unsent += 1
-                    ctx.commit_and_export(conn)
-                finally:
-                    conn.close()
-
-            self.send_json(HTTPStatus.OK, {"ok": True, "stored": stored, "unsent": unsent})
+                    sent.append(target_ctx.send_line(rt, msgs, to))
+                except Exception as exc:  # การตอบกลับล้มเหลวต้องไม่ทำให้ webhook ล้ม ข้อมูลบันทึกแล้ว
+                    sent.append(f"error: {type(exc).__name__}")
+            self.send_json(
+                HTTPStatus.OK,
+                {
+                    "ok": True,
+                    "stored": res["stored"],
+                    "unsent": res["unsent"],
+                    "replies": sent,
+                },
+            )
+            target_ctx.schedule_basket_sync()
 
     return DemoHandler
 

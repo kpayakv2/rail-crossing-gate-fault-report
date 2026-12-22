@@ -744,6 +744,7 @@
           damageParty: f.damage_party || '',
           photoPath: f.photo_path || null,
           sourceProposalId: f.source_proposal_id || null,
+          autoApplied: Boolean(f.auto_applied),
           lat: g.lat,
           lng: g.lng,
           log: logs.length
@@ -773,7 +774,8 @@
           cause: f.cause,
           fix: f.repair_detail || '—',
           parts: f.spare_parts || 'ไม่มีข้อมูล',
-          photoPath: f.photo_path || null
+          photoPath: f.photo_path || null,
+          autoApplied: Boolean(f.auto_applied)
         };
         closedMap[key].unshift(entry);
         closedMap[g.km].unshift(entry);
@@ -803,7 +805,7 @@
     const myKhaeng = (state.account && state.account.khaeng) || state.activeKhaeng || 'ขอนแก่น';
     const confs = state.dailyConfirmations.filter(c => c.khaeng === myKhaeng && c.confirm_date === state.serverToday);
     state.latestConfirmation = confs.length ? confs[0] : null;
-    state.lineImported = Boolean(state.latestConfirmation && state.latestConfirmation.method === 'line_import');
+    state.lineImported = Boolean(state.latestConfirmation && (state.latestConfirmation.method === 'line_import' || state.latestConfirmation.method === 'line_auto'));
     state.noNewConfirmed = Boolean(state.latestConfirmation && state.latestConfirmation.method === 'no_new_fault');
     const myOpen = state.account && state.account.role === 'khaeng' && state.account.khaeng
       ? state.incidents.filter(x => x.khaeng === state.account.khaeng)
@@ -1227,7 +1229,9 @@
           if (needsInitialConfirm) {
             asof = 'ยังไม่ส่ง (รอยืนยันเหตุค้างชุดแรก)';
           } else if (todayConf) {
-            const mLabel = todayConf.method === 'line_import' ? 'LINE' : (todayConf.method === 'initial_confirm' ? 'ยืนยันชุดแรก' : 'ไม่มีเหตุใหม่');
+            const mLabel = (todayConf.method === 'line_import' || todayConf.method === 'line_auto')
+              ? (todayConf.method === 'line_auto' ? 'LINE อัตโนมัติ' : 'LINE')
+              : (todayConf.method === 'initial_confirm' ? 'ยืนยันชุดแรก' : 'ไม่มีเหตุใหม่');
             asof = `${formatThaiShortDate(todayConf.confirm_date, false)} (${mLabel})`;
           } else if (latestConf) {
             asof = `${formatThaiShortDate(latestConf.confirm_date, false)} (ยังไม่ส่งวันนี้)`;
@@ -2104,7 +2108,8 @@
     const todayConfs = state.dailyConfirmations.filter(c => c.khaeng === u.name && c.confirm_date === state.serverToday);
     const latestTodayConf = todayConfs.length ? todayConfs[0] : null;
     const todayShortLabel = formatThaiShortDate(state.serverToday, false);
-    const isLineImp = state.apiReady ? Boolean(latestTodayConf && latestTodayConf.method === 'line_import') : (isKK && state.lineImported);
+    const isLineImp = state.apiReady ? Boolean(latestTodayConf && (latestTodayConf.method === 'line_import' || latestTodayConf.method === 'line_auto')) : (isKK && state.lineImported);
+    const isLineAuto = Boolean(latestTodayConf && latestTodayConf.method === 'line_auto');
     const isNoNewConf = state.apiReady ? Boolean(latestTodayConf && latestTodayConf.method === 'no_new_fault') : (isKK && state.noNewConfirmed);
     const retiredList = state.retiredGates.filter(g => g.khaeng === u.name);
     const khaengGates = gatesForKhaeng(u.name);
@@ -2121,7 +2126,7 @@
         ${canEdit ? `<button type="button" class="btn btn-primary btn-sm" id="btnInitialConfirm">ยืนยันเหตุค้างชุดแรก (เริ่มใช้งานจริง)</button>` : '<span class="pill pill-gray">ดูอย่างเดียว</span>'}
       </div>`;
     } else if (isLineImp) {
-      confirmBanner = `<div class="banner banner-green" id="dailyConfirm" tabindex="-1"><strong>ยืนยันข้อมูลประจำวันแล้ว: ${escapeHtml(todayShortLabel)} (นำเข้ารายงานประจำวันจาก LINE${latestTodayConf ? ' โดย ' + escapeHtml(latestTodayConf.confirmed_by) : ''})</strong></div>`;
+      confirmBanner = `<div class="banner banner-green" id="dailyConfirm" tabindex="-1"><strong>ยืนยันข้อมูลประจำวันแล้ว: ${escapeHtml(todayShortLabel)} (${isLineAuto ? 'รับรายงานประจำวันจาก LINE อัตโนมัติ' : 'นำเข้ารายงานประจำวันจาก LINE'}${latestTodayConf && !isLineAuto ? ' โดย ' + escapeHtml(latestTodayConf.confirmed_by) : ''})</strong></div>`;
     } else if (isNoNewConf) {
       confirmBanner = `<div class="banner banner-green" id="dailyConfirm" tabindex="-1"><strong>ยืนยันข้อมูลประจำวันแล้ว: ${escapeHtml(todayShortLabel)} (วันนี้ไม่มีเหตุใหม่${latestTodayConf ? ' โดย ' + escapeHtml(latestTodayConf.confirmed_by) : ''})</strong></div>`;
     } else if (latestTodayConf && latestTodayConf.method === 'initial_confirm') {
@@ -2209,7 +2214,7 @@
                     <td>${escapeHtml(r.between)}<div style="font-size:12px;color:var(--muted)">ตอน${escapeHtml(r.ton)}</div></td>
                     <td>${r.sym ? escapeHtml(r.sym) : '<span class="muted-empty">ยังไม่ระบุ</span>'}</td>
                     <td>${escapeHtml(r.cause)} <span style="font-size:12px;color:var(--muted)">· ${escapeHtml(r.causeDetail)}</span></td>
-                    <td>${r.use === 'ใช้ไม่ได้' ? '<span class="pill pill-red">ใช้ไม่ได้</span>' : '<span class="pill pill-amber">ใช้ได้บางส่วน</span>'} ${isUrg ? '<span class="pill pill-red">เหตุเร่งด่วน</span>' : ''}</td>
+                    <td>${r.use === 'ใช้ไม่ได้' ? '<span class="pill pill-red">ใช้ไม่ได้</span>' : '<span class="pill pill-amber">ใช้ได้บางส่วน</span>'} ${isUrg ? '<span class="pill pill-red">เหตุเร่งด่วน</span>' : ''}${r.autoApplied ? ' <span class="pill pill-blue">นำเข้าอัตโนมัติจาก LINE</span>' : ''}</td>
                     <td>${escapeHtml(r.guard)}</td>
                     <td>${escapeHtml(r.work)}</td>
                     <td style="white-space:nowrap">${escapeHtml(r.tel)}<div style="font-size:12px;color:var(--muted)">${escapeHtml(r.date)}</div></td>
@@ -2245,35 +2250,67 @@
               ${state.apiMode ? (() => {
                 const scopedProps = state.proposals.filter(p => (p.khaeng_name ? p.khaeng_name === u.name : u.name === 'ขอนแก่น'));
                 const pendingProps = scopedProps.filter(p => p.status === 'pending');
-                const reviewedProps = scopedProps.filter(p => p.status !== 'pending');
+                const autoAppliedProps = scopedProps.filter(p => p.status === 'auto_applied').slice().reverse();
+                const reviewedProps = scopedProps.filter(p => p.status !== 'pending' && p.status !== 'auto_applied');
                 const canBatchConfirm = p => {
                   if (p.status !== 'pending' || !p.gate_id) return false;
                   const g = findGateAnyById(p.gate_id);
                   if (p.proposal_kind === 'open_fault' && (p.km_match_status === 'ยกเลิกแล้ว' || (g && g.is_active === 0))) return false;
                   return p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress' || p.proposal_kind === 'registry_change';
                 };
-                const batchCandidates = pendingProps.filter(canBatchConfirm);
+                const batchCandidates = pendingProps;
                 const selectedBatchIds = batchCandidates.filter(p => state.propBatchSel[p.id]).map(p => p.id);
+                const confirmableSelectedIds = batchCandidates.filter(p => state.propBatchSel[p.id] && canBatchConfirm(p)).map(p => p.id);
                 const matchedFaultProps = pendingProps.filter(p => canBatchConfirm(p) && (p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress'));
                 const orderedProps = [...pendingProps, ...reviewedProps];
                 const otherDistrictCount = state.lineImages.filter(im => !im.deleted_at && im.triage_status === 'other_district' && im.khaeng_name && im.khaeng_name !== u.name).length;
+                const autoAppliedListHtml = autoAppliedProps.length ? `
+                  <div style="border:1px solid #B2DDFF;border-radius:10px;padding:10px 12px;background:#F5FAFF;margin-bottom:10px">
+                    <div style="font-size:13px;font-weight:700;margin-bottom:6px">นำเข้าอัตโนมัติจาก LINE ล่าสุด (${autoAppliedProps.length} รายการ${autoAppliedProps.length > 15 ? ' · แสดง 15 ล่าสุด' : ''})</div>
+                    <div style="display:flex;flex-direction:column;gap:6px">
+                      ${autoAppliedProps.slice(0, 15).map(p => {
+                        let pl = {};
+                        try { pl = JSON.parse(p.proposed_payload_json || '{}'); } catch (_) {}
+                        const kmTxt = pl.km || p.raw_km || '—';
+                        const sumTxt = p.proposal_kind === 'open_fault'
+                          ? `${pl.symptom || '—'} · โทรเลข ${pl.report_telegram || '—'}`
+                          : (pl.diff_summary || pl.note || 'อัปเดตความคืบหน้า');
+                        return `
+                          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:#FFF;border:1px solid var(--border);border-radius:8px;font-size:12px">
+                            <div style="min-width:0">
+                              <span class="pill pill-blue">นำเข้าอัตโนมัติแล้ว</span>
+                              <strong>กม.${escapeHtml(kmTxt)}</strong>
+                              <span style="color:var(--muted)">#${p.id} · ${escapeHtml(sumTxt)}</span>
+                            </div>
+                            <div style="display:flex;flex-wrap:wrap;gap:6px">
+                              ${p.gate_id ? `<button type="button" class="btn btn-outline btn-sm btn-open-gate" data-id="${p.gate_id}" data-km="${escapeHtml(kmTxt)}">เปิดดู/แก้ไขเหตุ</button>` : ''}
+                              ${canEdit ? `<button type="button" class="btn btn-outline btn-sm btn-prop-undo" data-id="${p.id}">ย้อนกลับ (Undo)<span class="sr-only"> #${p.id} กม.${escapeHtml(kmTxt)}</span></button>` : ''}
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : '';
                 return `
                   ${flashBox('lineFlash', state.lineFlash, 'green', 'style="margin-bottom:8px"')}
                   ${flashBox('lineErr', state.lineErr, 'red', 'style="margin-bottom:8px"')}
                   ${otherDistrictCount ? `<div class="banner banner-blue" style="margin-bottom:8px"><div>มีรูปรายงานของแขวงอื่นแยกไว้ ${otherDistrictCount} รูป (ไม่ปนเข้าคิวแขวงนี้)</div></div>` : ''}
+                  ${autoAppliedListHtml}
                   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
-                    <div style="font-size:13px;font-weight:700">ข้อเสนอในฐานข้อมูล: รอยืนยัน ${pendingProps.length} · ดำเนินการแล้ว ${reviewedProps.length}</div>
+                    <div style="font-size:13px;font-weight:700">ข้อยกเว้นที่รอคนตรวจ: ${pendingProps.length} · นำเข้าอัตโนมัติ: ${autoAppliedProps.length} · ดำเนินการแล้ว: ${reviewedProps.length}</div>
                     ${(canEdit && batchCandidates.length) ? `
                       <div style="display:flex;flex-wrap:wrap;gap:6px">
-                        <button type="button" class="btn btn-outline btn-sm" id="btnBatchSelectAll">${selectedBatchIds.length === batchCandidates.length ? 'ยกเลิกเลือกทั้งหมด' : `เลือกที่จับคู่ได้ (${batchCandidates.length})`}</button>
-                        ${selectedBatchIds.length ? `<button type="button" class="btn btn-green btn-sm" id="btnPropConfirmBatch">ยืนยันที่เลือก (${selectedBatchIds.length})</button>` : ''}
+                        <button type="button" class="btn btn-outline btn-sm" id="btnBatchSelectAll">${selectedBatchIds.length === batchCandidates.length ? 'ยกเลิกเลือกทั้งหมด' : `เลือกทั้งหมด (${batchCandidates.length})`}</button>
+                        ${confirmableSelectedIds.length ? `<button type="button" class="btn btn-green btn-sm" id="btnPropConfirmBatch">ยืนยันที่เลือก (${confirmableSelectedIds.length})</button>` : ''}
+                        ${selectedBatchIds.length ? `<button type="button" class="btn btn-outline btn-sm" id="btnPropDismissBatch">ปัดตกที่เลือก (${selectedBatchIds.length})</button>` : ''}
                         ${matchedFaultProps.length ? `<button type="button" class="btn btn-green btn-sm" id="btnPropConfirmAllMatched">ยืนยันเหตุ/ความคืบหน้าทั้งหมด (${matchedFaultProps.length})</button>` : ''}
                       </div>
                     ` : ''}
                   </div>
                   ${!orderedProps.length ? `
                     <div style="border:1px dashed #667085;border-radius:10px;padding:24px;min-height:200px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted)">
-                      ยังไม่มีข้อเสนอ — กด "อ่านข้อความและสร้างข้อเสนอ" เพื่อสกัด กม./อาการ/สาเหตุ/โทรเลข และจับคู่กับทะเบียน ${u.total} เครื่องของแขวง${escapeHtml(u.name)} (เกณฑ์ ≤ 50 ม.)
+                      ${autoAppliedProps.length ? 'ไม่มีข้อยกเว้นที่รอคนตรวจ — รายการที่ความมั่นใจสูงระบบนำเข้าอัตโนมัติให้แล้ว' : `ยังไม่มีข้อเสนอ — กด "อ่านข้อความและสร้างข้อเสนอ" เพื่อสกัด กม./อาการ/สาเหตุ/โทรเลข และจับคู่กับทะเบียน ${u.total} เครื่องของแขวง${escapeHtml(u.name)} (เกณฑ์ ≤ 50 ม.)`}
                     </div>
                   ` : `
                     <div style="display:flex;flex-direction:column;gap:10px">
@@ -2361,7 +2398,8 @@
                         }
 
                         let statusBadge = '<span class="pill pill-amber">รอยืนยัน</span>';
-                        if (p.status === 'confirmed') statusBadge = '<span class="pill pill-green">ยืนยันแล้ว</span>';
+                        if (p.status === 'auto_applied') statusBadge = '<span class="pill pill-blue">นำเข้าอัตโนมัติแล้ว</span>';
+                        else if (p.status === 'confirmed') statusBadge = '<span class="pill pill-green">ยืนยันแล้ว</span>';
                         else if (p.status === 'dismissed') statusBadge = '<span class="pill pill-gray">ปัดตก</span>';
                         else if (p.status === 'withdrawn') statusBadge = '<span class="pill pill-gray">ถอนแล้ว</span>';
 
@@ -2379,8 +2417,8 @@
                             : '<span class="muted-empty">ดูอย่างเดียว</span>';
                         }
 
-                        const batchChk = (canEdit && canBatchConfirm(p))
-                          ? `<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer"><input type="checkbox" class="chk-prop-batch" data-id="${p.id}" ${state.propBatchSel[p.id] ? 'checked' : ''} aria-label="เลือกข้อเสนอ #${p.id} เพื่อยืนยันพร้อมกัน"></label>`
+                        const batchChk = (canEdit && p.status === 'pending')
+                          ? `<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer"><input type="checkbox" class="chk-prop-batch" data-id="${p.id}" ${state.propBatchSel[p.id] ? 'checked' : ''} aria-label="เลือกข้อเสนอ #${p.id} เพื่อดำเนินการพร้อมกัน"></label>`
                           : '';
                         const imgPreviewHtml = renderProposalImagePreview(p);
                         return `
@@ -2580,6 +2618,7 @@
           <h1 style="margin:0;font-size:26px;overflow-wrap:anywhere">เครื่องกั้น ${escapeHtml(gate.type)} กม.${escapeHtml(gate.km)} (${escapeHtml(gate.khaeng)})</h1>
           <div id="gateStatusLine" style="margin-top:4px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
             ${gateStatusLabel}
+            ${(openInc && openInc.autoApplied) ? '<span class="pill pill-blue">นำเข้าอัตโนมัติจาก LINE</span>' : ''}
             <span style="font-size:14px;color:var(--muted)">${escapeHtml(gate.between)} · แขวง${escapeHtml(gate.khaeng)} · ตอน${escapeHtml(gate.ton)}</span>
           </div>
         </div>
@@ -3409,10 +3448,62 @@
       const btnConfirmBatch = document.getElementById('btnPropConfirmBatch');
       if (btnConfirmBatch) {
         btnConfirmBatch.onclick = () => {
-          const ids = Object.keys(state.propBatchSel).filter(k => state.propBatchSel[k]).map(Number);
+          const ids = Object.keys(state.propBatchSel).filter(k => state.propBatchSel[k]).map(Number).filter(pid => {
+            const p = state.proposals.find(x => x.id === pid);
+            if (!p || p.status !== 'pending' || !p.gate_id) return false;
+            const g = findGateAnyById(p.gate_id);
+            if (p.proposal_kind === 'open_fault' && (p.km_match_status === 'ยกเลิกแล้ว' || (g && g.is_active === 0))) return false;
+            return true;
+          });
           return runBatchConfirm(ids);
         };
       }
+      const btnDismissBatch = document.getElementById('btnPropDismissBatch');
+      if (btnDismissBatch) {
+        btnDismissBatch.onclick = async () => {
+          const recorderName = currentRecorderName(msg => { state.lineErr = msg; state.lineFlash = ''; });
+          if (!recorderName) { render(); return; }
+          const ids = Object.keys(state.propBatchSel).filter(k => state.propBatchSel[k]).map(Number);
+          if (!ids.length) return;
+          if (!confirm(`ปัดตกข้อเสนอที่เลือกทั้งหมด ${ids.length} รายการ พร้อมกันใช่ไหม`)) return;
+          state.lineErr = state.lineFlash = '';
+          try {
+            const res = await apiRequest('POST', '/api/proposals/dismiss-batch', {
+              proposal_ids: ids,
+              recorder_name: recorderName
+            });
+            ids.forEach(pid => { delete state.propBatchSel[pid]; delete state.propEdits[pid]; state.propEditOpen[pid] = false; });
+            await loadFromApi();
+            state.lineFlash = `ปัดตกพร้อมกัน ${res.dismissed_count || ids.length} ข้อเสนอเรียบร้อยแล้ว`;
+          } catch (err) {
+            await loadFromApi().catch(() => {});
+            state.lineErr = err.message || 'ไม่สามารถปัดตกแบบกลุ่มได้';
+          }
+          focusNext('#lineErr', '#lineFlash');
+          render();
+        };
+      }
+      document.querySelectorAll('.btn-prop-undo').forEach(b => {
+        b.onclick = async () => {
+          const recorderName = currentRecorderName(msg => { state.lineErr = msg; state.lineFlash = ''; });
+          if (!recorderName) { render(); return; }
+          const pid = Number(b.dataset.id);
+          if (!confirm(`ย้อนกลับรายการนำเข้าอัตโนมัติ #${pid} ใช่ไหม ระบบจะคืนสถานะเหตุขัดข้อง/เครื่องกั้นกลับเป็นก่อนนำเข้า`)) return;
+          state.lineErr = state.lineFlash = '';
+          try {
+            await apiRequest('POST', `/api/proposals/${pid}/undo`, {
+              recorder_name: recorderName,
+              after_status: 'pending'
+            });
+            await loadFromApi();
+            state.lineFlash = `ย้อนกลับข้อเสนอ #${pid} เรียบร้อยแล้ว (ย้ายกลับมาในคิวข้อยกเว้นรอตรวจ)`;
+          } catch (err) {
+            state.lineErr = `ข้อเสนอ #${pid}: ` + (err.message || 'ไม่สามารถย้อนกลับได้');
+          }
+          sayLine();
+          render();
+        };
+      });
       const btnConfirmAllMatched = document.getElementById('btnPropConfirmAllMatched');
       if (btnConfirmAllMatched) {
         btnConfirmAllMatched.onclick = () => {
@@ -3502,7 +3593,9 @@
           await loadFromApi();
           const n = (res.created_proposals || []).length;
           const bKhaeng = res.line_image && res.line_image.sender_bound_khaeng;
-          state.lineFlash = `จัดรูปภาพ #${b.dataset.id} เข้าแขวง${state.activeKhaeng} แล้ว` + (n ? ` (สร้าง ${n} ข้อเสนอ)` : '') + (bKhaeng ? ` (ผูกผู้ส่งกับ ${bKhaeng} แล้ว)` : '');
+          const ac = Number(res.assigned_count || 1);
+          const targetTxt = ac > 1 ? `ทั้งชุด ${ac} รูป` : `#${b.dataset.id}`;
+          state.lineFlash = `จัดรูปภาพ ${targetTxt} เข้าแขวง${state.activeKhaeng} แล้ว` + (n ? ` (สร้าง/ประมวลผล ${n} รายการ)` : '') + (bKhaeng ? ` (ผูกผู้ส่งกับ ${bKhaeng} แล้ว)` : '');
         } catch (err) {
           state.lineErr = err.message || 'ไม่สามารถจัดแขวงให้รูปภาพได้';
         }
