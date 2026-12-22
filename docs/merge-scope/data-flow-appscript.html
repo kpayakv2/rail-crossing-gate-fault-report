@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แจ้งงานซ่อมเครื่องกั้นทาง LINE</title>
+<meta name="claude:search" content="ไดอะแกรม swimlane เส้นทางข้อมูลจากข้อความในกลุ่ม LINE ผ่านตัวอ่านไปฐานข้อมูลเว็บ แล้วส่งต่อให้แอปแขวงผ่านตะกร้า กดกล่องเพื่อดูรายละเอียดว่ารับจากไหน ส่งต่อให้ใคร มีวงจรของเหตุขัดข้อง แพทเทิร์นการพิมพ์ ตัวอย่างข้อความแบบแชต การ์ดตอบกลับ และตารางว่าหัวข้อแต่ละหัวข้อไปเก็บที่ไหน หน้าพื้นเทาอ่อน ตัวอักษรเข้ม เน้นสีส้มอิฐ เป็นเอกสารประกอบการประชุมแบบ data flow diagram">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Noto+Serif+Thai:wght@500&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f5f5,#2d3142);--lane:light-dark(#ececec,#393e53);--card:light-dark(#ffffff,#353a4f);--ink:light-dark(#2d3142,#f5f5f5);--mut:light-dark(#4f5d75,#bfc0c0);--soft:light-dark(#5a6580,#949eb2);--rule:light-dark(rgba(45,49,66,.14),rgba(245,245,245,.14));--rule2:light-dark(#bfc0c0,rgba(191,192,192,.3));--red:light-dark(#bf4520,#f08a59);--tint:light-dark(rgba(191,69,32,.08),rgba(240,138,89,.12));--link:light-dark(#2e5aa8,#739fdf);--bub:light-dark(#e6e6e6,#3f455b);--sans:'Geist','IBM Plex Sans Thai',system-ui,sans-serif;--mono:'Geist Mono',ui-monospace,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.in.w{max-width:1560px}
+h1{font-family:'Instrument Serif','Noto Serif Thai',serif;font-weight:500;font-size:clamp(32px,4.4vw,48px);line-height:1.12;margin:.15em 0 .3em}
+h2{font-size:clamp(24px,3vw,30px);line-height:1.2;margin:0 0 .5em;font-weight:600}
+h3{font-size:19px;margin:1.6em 0 .5em;font-weight:600}
+p,li{max-width:70ch}
+.note{font-size:14px;color:var(--mut);margin:0}
+.lead{font-size:18px;max-width:62ch;margin:0}
+.ask{border-left:3px solid var(--red);padding:6px 0 6px 14px;margin:16px 0 0;max-width:70ch}
+nav{display:flex;gap:8px;padding:10px max(4vw,16px);background:var(--ink);white-space:nowrap}
+nav a{color:var(--bg);text-decoration:none;font-size:15px;padding:6px 12px;border:1px solid color-mix(in srgb,var(--bg) 35%,transparent);border-radius:4px;flex:none}
+nav a:hover{background:var(--bg);color:var(--ink)}
+@media(min-width:900px){nav{position:sticky;top:0;z-index:10}}
+.scroll{overflow-x:auto}
+figure{margin:20px 0 0}
+figcaption{font-size:14px;color:var(--mut);margin-top:10px;max-width:90ch}
+svg{display:block;width:100%;height:auto;font-family:var(--sans);color:var(--ink)}
+.wide{min-width:760px}
+.mid{min-width:640px}
+svg rect.bx{rx:6px}
+svg .bx{fill:var(--card);stroke:var(--ink);stroke-width:1}
+svg .dash{stroke-dasharray:5 4}
+svg .t{font-size:14px;font-weight:600;fill:currentColor;text-anchor:middle}
+svg .s{font-size:12px;fill:var(--mut);text-anchor:middle}
+svg .lb{font-size:12px;font-weight:500;fill:var(--mut)}
+svg .a{fill:none;stroke:var(--mut);stroke-width:1.2}
+svg .mk{fill:var(--mut)}
+.alt{background:var(--lane)}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px;margin:18px 0 0;padding:0;list-style:none}
+.rules li{background:var(--card);padding:14px 16px;border:1px solid var(--rule);border-radius:6px}
+.rules b{display:block;margin-bottom:4px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--rule)}
+th{font-weight:600;border-bottom:1.5px solid var(--ink)}
+code{font-family:var(--mono);font-size:.88em;background:var(--bub);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+.st{font-weight:600;font-size:13px;white-space:nowrap}
+.ok{color:var(--mut)}
+.new{color:var(--red)}
+.wt{color:var(--ink);text-decoration:underline dotted}
+.chat{display:grid;gap:18px;margin-top:16px;max-width:760px}
+.step{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px}
+.time{font-weight:600;font-size:15px;padding-top:8px}
+.bub{background:var(--bub);border-radius:4px 16px 16px 16px;padding:10px 14px;white-space:pre-wrap;font-size:16px;line-height:1.55;margin:0;font-family:inherit;width:fit-content;max-width:100%}
+.res{font-size:15px;color:var(--mut);margin:6px 0 0}
+.res b{color:var(--ink)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px 40px;align-items:start}
+.card{border:1px solid var(--ink);border-radius:6px;background:var(--card);max-width:440px;overflow:hidden}
+.card h4{margin:0;padding:10px 14px;font-size:15px;border-bottom:1px solid var(--ink)}
+.card dl{display:grid;grid-template-columns:auto minmax(0,1fr);margin:0}
+.card dt,.card dd{margin:0;padding:7px 14px;border-bottom:1px solid var(--rule);font-size:15px}
+.card dt{color:var(--mut)}
+.card dd.r{color:var(--red);font-weight:600}
+button{font:inherit;font-size:15px;min-height:44px;padding:8px 16px;border:1px solid var(--ink);border-radius:4px;background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{background:var(--ink);color:var(--bg)}
+button:focus-visible,a:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+ol.pend li{margin-bottom:8px}
+
+.eb{font-size:13px;font-weight:500;color:var(--soft);margin:0 0 4px;letter-spacing:.02em}
+.sum{font-size:17px;max-width:66ch;margin:0 0 6px}
+.tip{margin:16px 0 0;padding-left:20px}.tip li{margin-bottom:4px}
+.rules li b{color:var(--ink)}
+.anat{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 18px;align-items:start;margin-top:8px;max-width:980px}
+.anat .ln{display:block;background:var(--bub);padding:6px 12px;border-radius:4px;font-family:var(--sans);font-size:16px;white-space:nowrap}
+.anat p{margin:4px 0 0;font-size:15px}
+.anat p b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:13px;margin-right:6px}
+.pf,.cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px;margin-top:10px}
+.pf article,.cases article{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.pf h4,.cases h4{margin:0;font-size:18px}
+.pf p{margin:4px 0 0;font-size:15px}
+.pf .use{color:var(--mut);margin-bottom:6px}
+.pf .k{font-size:13px;color:var(--soft);margin-top:10px}
+.chip{display:inline-block;border:1px solid var(--ink);border-radius:4px;padding:0 7px;margin:2px 4px 2px 0;font-size:14px;background:var(--bg)}
+.sb{display:block;font-size:12px;font-weight:500;color:var(--mut);margin-top:2px}
+.flt{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 12px}
+.flt button{min-height:40px;padding:6px 14px;border-color:var(--rule2);border-radius:999px;font-size:14px}
+.flt button[aria-pressed=true]{border-color:var(--link);color:var(--link);background:var(--card);box-shadow:inset 0 0 0 1px var(--link)}
+.flt button:hover{background:var(--bg);color:var(--ink)}
+tr.grp td{background:var(--lane);font-weight:600;font-size:14px;padding-block:6px}
+@media(max-width:600px){.anat{grid-template-columns:1fr}.anat .ln{white-space:normal}.stack tr.grp td{padding-inline-start:0}}
+#pl{min-width:1008px;display:block}
+#pl .hd{font-size:13px;font-weight:600;fill:var(--soft)}
+#pl .rl{stroke:var(--rule2);stroke-width:1}
+#pl .st{fill:var(--card);stroke:var(--ink);stroke-width:1.2;rx:6px}
+#pl .st.f{fill:var(--tint);stroke:var(--red)}
+#pl .no{fill:var(--ink)}#pl .st.f+.no{fill:var(--red)}
+#pl .nt{fill:var(--bg);font-size:13px;font-weight:600;text-anchor:middle}
+#pl .sl{font-size:16px;font-weight:600;fill:var(--ink)}
+#pl .ss{font-size:12px;fill:var(--mut)}
+#pl .c{fill:var(--lane);stroke:none;rx:6px}
+#pl .c1{font-size:14px;font-weight:600;fill:var(--ink)}
+#pl .c2{font-size:12px;fill:var(--mut)}
+#pl .ar{fill:none;stroke:var(--mut);stroke-width:1.4}#pl .ar.k{stroke:var(--red)}
+#pl .mk{fill:var(--mut)}#pl .mkc{fill:var(--red)}
+#pl .lg{font-size:12px;fill:var(--mut)}
+.story{max-width:80ch;margin:14px 0 0;padding:10px 14px;border-left:3px solid var(--ink);background:var(--card);font-size:15px}
+.ex{display:block;margin-top:4px;font-size:14px;color:var(--soft)}
+.next{margin:28px 0 0;font-weight:600}.next a{color:var(--link);text-decoration:none}.next a:hover{text-decoration:underline}
+#sw .sn circle{fill:var(--ink)}#sw .sn text{fill:var(--bg);font-size:11px;font-weight:600;text-anchor:middle}
+.tl{margin-top:20px;border-top:1px solid var(--rule)}
+.ts{display:grid;grid-template-columns:168px minmax(0,1.15fr) minmax(0,1fr);gap:0 28px;padding:24px 0;border-bottom:1px solid var(--rule)}
+.rail{position:relative;padding-left:22px}
+.rail::before{content:"";position:absolute;left:5px;top:-24px;bottom:-24px;border-left:2px solid var(--rule2)}
+.ts:first-child .rail::before{top:10px}.ts:last-child .rail::before{bottom:auto;height:34px}
+.rail .dot{position:absolute;left:0;top:9px;width:12px;height:12px;border-radius:50%;background:var(--ink)}
+.rail .dot.o{background:var(--bg);border:2px solid var(--ink);width:8px;height:8px}
+.rail .tm{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.3}
+.sc{display:inline-block;margin-top:6px;padding:2px 8px;border-radius:4px;font-size:13px;font-weight:600;border:1px solid var(--ink);background:var(--card)}
+.sc.s2{background:var(--ink);color:var(--bg)}
+.sc.s3{background:var(--lane);border-color:var(--rule2);color:var(--mut)}
+.sc.same{border-style:dashed;border-color:var(--rule2);font-weight:500;color:var(--mut);background:none}
+.msg .bub{margin:0;width:fit-content;min-width:280px;max-width:100%}
+.how{margin-top:10px;padding:10px 14px;background:var(--card);border:1px solid var(--rule);border-radius:6px}
+.how .k{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--soft)}
+.how ol{margin:0;padding-left:20px;font-size:14px}.how li{margin-bottom:3px}
+.fx{margin:10px 0 0;font-size:15px}
+.land h4{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--soft)}
+.land ul{list-style:none;margin:0;padding:0}
+.land li{padding:7px 0;border-bottom:1px dashed var(--rule);font-size:14px;line-height:1.55}
+.land li b{display:block;font-size:14px}
+.land code{font-size:12px}
+.land .bk{margin:8px 0 0;font-size:14px;font-weight:600;color:var(--mut)}
+em.no{font-style:normal;font-weight:600;color:var(--red)}
+em.tbd{font-style:normal;font-weight:600;color:var(--link)}
+.hit{margin-top:28px;padding:16px 20px;border:1px solid var(--red);background:var(--tint);border-radius:8px;max-width:860px}
+.hit h3{margin:0 0 8px}.hit ul{margin:0 0 8px;padding-left:20px}.hit p{margin:0}
+.fork{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--link)}
+.kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin:14px 0 4px;max-width:760px}
+.kind{border:1px solid var(--rule2);border-radius:6px;padding:10px 14px;background:var(--card)}
+.kind b{display:block;font-size:16px}.kind span{font-size:13px;color:var(--mut)}
+h3.kh{margin:26px 0 8px;font-size:19px}
+.talk{display:grid;gap:8px;justify-items:start}
+.bot{justify-self:end;max-width:100%;background:var(--card);border:1px solid var(--ink);border-radius:16px 4px 16px 16px;padding:9px 13px;font-size:15px;line-height:1.5}
+.qr{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.qb{border:1px solid var(--link);color:var(--link);border-radius:14px;padding:2px 10px;font-size:14px;background:var(--bg)}
+.qb.on{background:var(--link);color:var(--card)}
+.jump{font-size:15px}.jump a{color:var(--link)}
+#ref h3{margin-top:36px}
+@media(max-width:800px){.ts{grid-template-columns:1fr;gap:14px}.rail{padding-left:0}.rail::before,.rail .dot{display:none}.rail .tm{display:inline;margin-right:10px;font-size:20px}}
+/* swimlane + แผงรายละเอียด */
+.fig{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin-top:24px;align-items:start}
+.dia{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:6px}
+#sw{min-width:1152px}
+#sw .lane{fill:none;stroke:var(--rule);stroke-width:1}
+#sw .lt{font-size:14px;font-weight:600;fill:var(--ink)}
+#sw .ls{font-size:12px;fill:var(--soft)}
+#sw .cd{font-family:var(--mono);font-size:11px}
+#sw .e path{fill:none;stroke:var(--mut);stroke-width:1.2;marker-end:url(#ma)}
+#sw .e text{font-size:12px;font-weight:500;fill:var(--mut)}
+#sw .e rect{fill:var(--card)}
+#sw .e.k path{stroke:var(--red);stroke-width:1.6;marker-end:url(#mc)}
+#sw .e.k text{fill:var(--red)}
+#sw .e.d path{stroke-dasharray:5 4}
+#sw .mk{fill:var(--mut)}#sw .mkc{fill:var(--red)}#sw .mkl{fill:var(--link)}
+#sw .nd{cursor:pointer;outline:none}
+#sw .nd .bx{fill:var(--card)}
+#sw .nd.f .bx{fill:var(--tint);stroke:var(--red)}
+#sw .nd:hover .bx,#sw .nd:focus-visible .bx{stroke:var(--link);stroke-width:2}
+#sw .tag rect{fill:var(--card);stroke:var(--ink);stroke-width:.8}
+#sw .tag text{font-size:12px;font-weight:500;fill:var(--ink);text-anchor:middle}
+#sw.sel .nd:not(.on),#sw.sel .e:not(.hl){opacity:.28}
+#sw .nd.on .bx{stroke:var(--link);stroke-width:2}
+#sw .e.hl path{stroke:var(--link);stroke-dasharray:5 4;marker-end:url(#ml)}
+#sw .e.hl text{fill:var(--link)}
+#sw .lg{font-size:12px;fill:var(--mut)}
+.side{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:16px 18px}
+.side h3{margin:0;font-size:18px}
+.side .who{display:inline-block;font-size:13px;color:var(--mut);border:1px solid var(--rule2);border-radius:4px;padding:1px 8px;margin:6px 0 0}
+.side p{margin:10px 0 0;font-size:15px}
+.side ul{margin:8px 0 0;padding-left:20px;font-size:15px}
+.side .warn{background:var(--tint);border-left:3px solid var(--red);padding:8px 12px;margin-top:12px;font-size:15px}
+.side .k{font-size:13px;color:var(--mut);margin:14px 0 2px}
+.side .go{display:block;background:none;border:0;min-height:32px;padding:2px 0;color:var(--link);text-decoration:underline dotted;text-align:left;font-size:15px;border-radius:0}
+.side .go:hover{background:none;color:var(--ink)}
+.side .bar{display:flex;justify-content:space-between;align-items:start;gap:10px}
+.side .x{min-height:36px;padding:4px 12px;font-size:14px;flex:none}
+@media(min-width:1680px){.fig{grid-template-columns:minmax(0,1fr) 320px}.side{position:sticky;top:72px}.side .x{display:none}}
+@media(max-width:1679px){.side{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:42vh;padding-right:84px;overflow:auto;border-radius:12px 12px 0 0;box-shadow:0 -1px 0 var(--rule2);transform:translateY(105%);visibility:hidden;transition:transform .2s,visibility .2s}.side.open{transform:none;visibility:visible}.side .x{position:absolute;top:12px;right:16px}}
+@media(prefers-reduced-motion:reduce){.side{transition:none}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}.step{grid-template-columns:1fr;gap:4px}.time{padding-top:0}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<nav class="scroll" aria-label="ส่วนของหน้า">
+<a href="#top">0 ภาพรวม</a>
+<a href="#pipeline">1 ไปป์ไลน์ข้อมูล</a>
+<a href="#story">2 เหตุหนึ่งเหตุ</a>
+<a href="#cases">3 กรณีอื่น</a>
+<a href="#ref">4 คู่มืออ้างอิง</a>
+<a href="#pending">5 ที่ยังรอ</a>
+</nav>
+
+<header class="band" id="top">
+<div class="in w">
+<p class="eb">แผ่น 0 · ภาพรวม ใครทำอะไร</p>
+<p class="note">ร่างสำหรับประชุม Merge Scope 18 ธ.ค. 2569 · มติจากการคุยวันที่ 16 ธ.ค. 2569</p>
+<h1>แจ้งงานซ่อมเครื่องกั้นทาง LINE ที่เดียว</h1>
+<p class="lead">คนหน้างานพิมพ์แจ้งในกลุ่ม LINE ระบบบันทึกลงฐานข้อมูลเว็บ ตอบการ์ดกลับในกลุ่ม แล้วส่งต่อให้แอปแขวงทางเดียวผ่านตะกร้า จึงไม่ต้องกรอกงานซ่อมซ้ำในเว็บหรือในแอปแขวง</p>
+<p class="ask"><b>ขอจากที่ประชุม:</b> ให้เจ้าของแอปแขวงเพิ่มส่วนที่หยิบรายการจากตะกร้าไปลงเหมือนคนกรอก และตกลงว่าค่าที่แอปยังไม่มีช่องเก็บ ได้แก่ ความคืบหน้า สาเหตุ สภาพการใช้งาน จัดคนเฝ้า สถานะงานซ่อม และหมายเหตุ จะเก็บไว้ที่ไหน (เหตุตัวอย่างในแผ่น 2 ชนครบทั้ง 6 อย่าง)</p>
+<p class="story"><b>หน้านี้ตามเหตุเดียวตลอดทั้งหน้า</b> เช้า 14 ธ.ค. 69 คานเครื่องกั้น ข.1 กม.537+279.35 แขวงขอนแก่น ลงแล้วไม่ขึ้น (เรื่องสมมติ) แผ่น 0 ดูว่าใครทำอะไร · แผ่น 1 ข้อความแรกของเหตุนี้เดินทาง 6 ขั้น · แผ่น 2 ข้อความทั้ง 5 ของเหตุนี้ ทีละข้อความ พร้อมวิธีพิมพ์ สถานะ และหัวข้อไปลงที่ไหน · แผ่น 3 ถ้าเหตุนี้เกิดต่างไป · แผ่น 4 คู่มืออ้างอิง · แผ่น 5 สิ่งที่ยังต้องตกลง</p>
+
+<div class="fig" id="flow">
+<figure class="dia" style="margin:0">
+<div class="scroll">
+<svg id="sw" viewBox="0 0 1152 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="sw-title sw-desc">
+<title id="sw-title">เส้นทางข้อมูล: ข้อความ LINE ถึงแอปแขวง</title>
+<desc id="sw-desc">ข้อความและรูปจากกลุ่ม LINE ผ่านตัวอ่าน ถ้าครบหัวข้อบันทึกลง SQLite ถ้าไม่ครบบอตถามกลับพร้อมปุ่ม ไม่ตอบจึงรอคนตรวจ ระบบตอบการ์ดกลับในกลุ่มทุกข้อความ และรายการที่ยืนยันแล้วเข้าตะกร้าให้แอปแขวงหยิบไปลง RepairItems แล้วต่อไปร่าง ส.101 และ IncidentLog101</desc>
+<defs>
+<marker id="ma" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="mk" points="0 0,8 3,0 6"/></marker>
+<marker id="mc" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="mkc" points="0 0,8 3,0 6"/></marker>
+<marker id="ml" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="mkl" points="0 0,8 3,0 6"/></marker>
+</defs>
+
+<!-- ช่องทาง -->
+<path class="lane" d="M0 16H1152M0 128H1152M0 240H1152M0 448H1152M0 560H1152M136 16V560"/>
+<text class="lt" x="16" y="68">กลุ่ม LINE</text><text class="ls" x="16" y="88">คนหน้างาน</text>
+<text class="lt" x="16" y="180">ตัวอ่าน</text><text class="ls" x="16" y="200">n8n · โค้ด · Gemini</text>
+<text class="lt" x="16" y="340">เว็บนี้</text><text class="ls" x="16" y="360">SQLite ฐานหลัก</text>
+<text class="lt" x="16" y="500">แอปแขวง</text><text class="ls" x="16" y="520">ชีต Google</text>
+
+<!-- เส้น (วาดก่อนกล่อง) -->
+<g class="e" data-f="msg" data-t="read"><path d="M220 100V176Q220 184 228 184H319"/></g>
+<g class="e" data-f="read" data-t="check"><path d="M388 212V288Q388 296 396 296H491"/></g>
+<g class="e" data-f="check" data-t="card" data-l="ตอบทุกข้อความ"><path d="M556 256V101"/><rect x="562" y="172" width="88" height="18" rx="2"/><text x="566" y="186">ตอบทุกข้อความ</text></g>
+<g class="e d" data-f="card" data-t="msg" data-l="ค่าผิด ส่งใหม่"><path d="M488 72H289"/><rect x="346" y="48" width="84" height="18" rx="2"/><text x="388" y="62" text-anchor="middle">ค่าผิด ส่งใหม่</text></g>
+<g class="e" data-f="check" data-t="save" data-l="ครบ"><path d="M620 296H655"/><rect x="622" y="272" width="32" height="18" rx="2"/><text x="638" y="286" text-anchor="middle">ครบ</text></g>
+<g class="e" data-f="check" data-t="review" data-l="ไม่ครบ"><path d="M556 336V363"/><rect x="562" y="340" width="44" height="18" rx="2"/><text x="566" y="354">ไม่ครบ</text></g>
+<g class="e" data-f="review" data-t="save" data-l="คนแขวงยืนยัน"><path d="M624 392H716Q724 392 724 384V325"/><rect x="730" y="352" width="80" height="18" rx="2"/><text x="734" y="366">คนแขวงยืนยัน</text></g>
+<g class="e" data-f="save" data-t="basket"><path d="M792 296H823"/></g>
+<g class="e k" data-f="basket" data-t="ri" data-l="แอปหยิบไปลงเอง"><path d="M892 324V475"/><rect x="898" y="392" width="100" height="18" rx="2"/><text x="902" y="406">แอปหยิบไปลงเอง</text></g>
+<g class="e" data-f="ri" data-t="s101"><path d="M960 504H991"/></g>
+
+<!-- กล่อง -->
+<g class="nd" data-id="msg" tabindex="0" role="button" aria-label="ข้อความและรูป"><rect class="bx" x="152" y="44" width="136" height="56"/><text class="t" x="220" y="68">ข้อความ + รูป</text><text class="s" x="220" y="88">ตามแพทเทิร์น</text><g class="sn" aria-hidden="true"><circle cx="288" cy="44" r="9"/><text x="288" y="48">1</text></g></g>
+<g class="nd" data-id="card" tabindex="0" role="button" aria-label="การ์ดตอบกลับ"><rect class="bx" x="488" y="44" width="136" height="56"/><text class="t" x="556" y="68">การ์ดตอบกลับ</text><text class="s" x="556" y="88">หัวข้อ | ค่าที่บันทึก</text><g class="tag"><rect x="496" y="34" width="40" height="18" rx="2"/><text x="516" y="48">ใหม่</text></g><g class="sn" aria-hidden="true"><circle cx="624" cy="44" r="9"/><text x="624" y="48">3</text></g></g>
+<g class="nd" data-id="read" tabindex="0" role="button" aria-label="อ่านข้อความและรูป"><rect class="bx" x="320" y="156" width="136" height="56"/><text class="t" x="388" y="180">อ่านข้อความ/รูป</text><text class="s" x="388" y="200">กฎในโค้ด + Gemini</text><g class="sn" aria-hidden="true"><circle cx="456" cy="156" r="9"/><text x="456" y="160">2</text></g></g>
+<g class="nd" data-id="check" tabindex="0" role="button" aria-label="ครบหัวข้อไหม"><polygon class="bx" points="492,296 556,256 620,296 556,336"/><text class="t" x="556" y="301">ครบหัวข้อ?</text><g class="sn" aria-hidden="true"><circle cx="604" cy="272" r="9"/><text x="604" y="276">3</text></g></g>
+<g class="nd" data-id="review" tabindex="0" role="button" aria-label="รอคนตรวจ"><rect class="bx" x="488" y="364" width="136" height="56"/><text class="t" x="556" y="388">รอคนตรวจ</text><text class="s" x="556" y="408">บนเว็บ</text><g class="sn" aria-hidden="true"><circle cx="624" cy="364" r="9"/><text x="624" y="368">3</text></g></g>
+<g class="nd" data-id="save" tabindex="0" role="button" aria-label="บันทึกลง SQLite"><rect class="bx" x="656" y="268" width="136" height="56"/><text class="t" x="724" y="292">บันทึกลง SQLite</text><text class="s" x="724" y="312">นำเข้าเอง</text><g class="sn" aria-hidden="true"><circle cx="792" cy="268" r="9"/><text x="792" y="272">4</text></g></g>
+<g class="nd f" data-id="basket" tabindex="0" role="button" aria-label="ตะกร้าส่งแอปแขวง"><rect class="bx" x="824" y="268" width="136" height="56"/><text class="t" x="892" y="292">ตะกร้าส่งแอปแขวง</text><text class="s" x="892" y="312">ยืนยันแล้ว · ทางเดียว</text><g class="tag"><rect x="832" y="258" width="40" height="18" rx="2"/><text x="852" y="272">ใหม่</text></g><g class="sn" aria-hidden="true"><circle cx="960" cy="268" r="9"/><text x="960" y="272">5</text></g></g>
+<g class="nd" data-id="ri" tabindex="0" role="button" aria-label="RepairItems"><rect class="bx" x="824" y="476" width="136" height="56"/><text class="t" x="892" y="500">RepairItems</text><text class="s" x="892" y="520">เสร็จเก็บ 12 เดือน</text><g class="sn" aria-hidden="true"><circle cx="960" cy="476" r="9"/><text x="960" y="480">6</text></g></g>
+<g class="nd" data-id="s101" tabindex="0" role="button" aria-label="ร่าง ส.101 และ IncidentLog101"><rect class="bx" x="992" y="476" width="136" height="56"/><text class="t" x="1060" y="500">ร่าง ส.101</text><text class="s cd" x="1060" y="520">→ IncidentLog101</text><g class="sn" aria-hidden="true"><circle cx="1128" cy="476" r="9"/><text x="1128" y="480">6</text></g></g>
+
+<!-- คำอธิบาย -->
+<path class="lane" d="M0 576H1152"/>
+<polygon class="bx" points="16,604 26,596 36,604 26,612"/><text class="lg" x="44" y="608">จุดตัดสิน</text>
+<g class="tag"><rect x="120" y="595" width="40" height="18" rx="2"/><text x="140" y="608">ใหม่</text></g><text class="lg" x="168" y="608">ต้องสร้างใหม่</text>
+<rect x="268" y="597" width="20" height="14" rx="3" fill="var(--tint)" stroke="var(--red)"/><text class="lg" x="296" y="608">สิ่งที่ขอจากที่ประชุม</text>
+<g class="e d"><path d="M436 604H468"/></g><text class="lg" x="476" y="608">ทางวนกลับ</text>
+<g class="sn"><circle cx="589" cy="604" r="9"/><text x="589" y="608">1</text></g><text class="lg" x="604" y="608">เลขขั้นในแผ่น 1</text>
+<text class="lg" x="724" y="608">กดกล่องเพื่อดูรายละเอียดและเส้นทาง</text>
+</svg>
+</div>
+</figure>
+
+<aside class="side" id="side" aria-live="polite">
+<div class="det" id="d-hint">
+<h3>แผงรายละเอียด</h3>
+<p>กดกล่องในแผนภาพเพื่อดูว่าขั้นนั้นทำอะไร รับข้อมูลจากขั้นไหน ส่งต่อให้ขั้นไหน และยังรอตกลงเรื่องอะไร</p>
+</div>
+<div class="det" id="d-msg" hidden>
+<h3>ข้อความ + รูป</h3><span class="who">กลุ่ม LINE · คนหน้างาน</span>
+<p>บรรทัดแรกเป็นคำขึ้นต้นกับ กม. แล้วต่อด้วยบรรทัดละหัวข้อ</p>
+<ul><li><b>แจ้งเสีย</b> เปิดเหตุขัดข้อง (ด่วนที่สุด)</li><li><b>แจ้งซ่อม</b> เปิดข้อรอซ่อมระดับปกติ</li><li><b>ความคืบหน้า</b> อัปเดตเหตุที่เปิดอยู่</li><li><b>แจ้งใช้ได้</b> ปิดเหตุ หรือปิดข้อรอซ่อม</li></ul>
+<p>ส่งรูปได้สองแบบ คือรูปรายงานกับรูปหน้างาน</p>
+<p class="warn">ขาดอะไร บอตถามกลับ กดปุ่มหรือพิมพ์ตอบบรรทัดเดียว</p>
+</div>
+<div class="det" id="d-card" hidden>
+<h3>การ์ดตอบกลับ</h3><span class="who">กลุ่ม LINE · บอตตอบ</span>
+<p>บอตตอบทุกข้อความที่แจ้งเหตุ <span class="st new">เขียนแล้ว รอเปิดใช้</span></p>
+<ul><li>ขาดอะไร ถามกลับทีละข้อ ข้อที่มีตัวเลือกเป็นปุ่ม</li><li>ครบแล้ว ตอบการ์ดสรุป หัวข้อซ้าย ค่าขวา แสดงแขวงทุกครั้ง ผลเป็น "บันทึกแล้ว" หรือ "รอคนแขวงตรวจ"</li></ul>
+<p class="warn">ถ้าการ์ดแสดงค่าผิด ให้ยกเลิกข้อความ (unsend) แล้วส่งใหม่ภายใน 24 ชม.</p>
+</div>
+<div class="det" id="d-read" hidden>
+<h3>อ่านข้อความ/รูป</h3><span class="who">ตัวอ่าน</span>
+<ul><li>n8n รับ webhook จาก LINE OA จริง <span class="st ok">มีแล้ว</span></li><li>ข้อความอ่านด้วยกฎในโค้ด <code>parse_line_report.py</code> <span class="st ok">มีแล้ว</span></li><li>Gemini อ่านเฉพาะรูปรายงาน <span class="st ok">มีแล้ว</span></li><li>รูปหน้างานผูกกับเหตุที่คนเดียวกันแจ้งไว้ภายใน 15 นาที <span class="st new">ต้องเพิ่ม</span></li></ul>
+<p class="warn">โปรโตไทป์ใช้ LINE OA ทดสอบแยก ส่งตรงเข้า <code>server.py</code> ไม่ผ่าน n8n</p>
+</div>
+<div class="det" id="d-check" hidden>
+<h3>ครบหัวข้อ?</h3><span class="who">เว็บนี้ · ตรวจอัตโนมัติ</span>
+<p>นำเข้าเองเมื่อผ่านครบสามข้อ</p>
+<ul><li>รู้แขวง</li><li>จับคู่ กม. ได้เครื่องเดียวในระยะไม่เกิน 50 ม.</li><li>มีหัวข้อบังคับครบตามชนิดข้อความ</li></ul>
+<p>ไม่ครบข้อใดข้อหนึ่ง บอตถามกลับในกลุ่ม แขวง เครื่องกั้น สภาพการใช้งาน จัดคนเฝ้า เป็นปุ่ม อาการกับโทรเลขพิมพ์ตอบ ไม่ตอบใน 15 นาทีจึงรอคนตรวจ</p>
+</div>
+<div class="det" id="d-review" hidden>
+<h3>รอคนตรวจ</h3><span class="who">เว็บนี้ · คนแขวง</span>
+<p>ข้อความที่ไม่ตอบคำถามใน 15 นาที หรือยังนำเข้าเองไม่ได้ (เช่น ยังไม่มีโทรเลข) เป็นข้อเสนอรอคนตรวจบนเว็บ <span class="st ok">มีแล้ว</span> คนแขวงแก้หรือยืนยันแล้วจึงบันทึก</p>
+</div>
+<div class="det" id="d-save" hidden>
+<h3>บันทึกลง SQLite</h3><span class="who">เว็บนี้ · ฐานหลัก</span>
+<ul><li>เหตุขัดข้อง และความคืบหน้า <span class="st ok">มีแล้ว</span></li><li>ข้อรอซ่อมระดับปกติ เป็นตารางใหม่ <span class="st new">ต้องเพิ่ม</span></li></ul>
+<p class="warn">เป็นฐานหลักที่เก็บประวัติถาวร เพราะแอปแขวงลบ <code>RepairItems</code> ที่เสร็จแล้วหลัง 12 เดือน (สูงสุด 60 ข้อ) และลบ <code>IncidentLog101</code> หลัง 3 เดือน</p>
+</div>
+<div class="det" id="d-basket" hidden>
+<h3>ตะกร้าส่งแอปแขวง</h3><span class="who">เว็บนี้ → แอปแขวง</span>
+<p>แท็บในชีต 4 ชนิดรายการ คือ เปิด / ความคืบหน้า / ปิด / ถอน รับเฉพาะรายการที่ยืนยันแล้ว และส่งทางเดียว</p>
+<p>ข้อความที่ถูกยกเลิกหลังเข้าตะกร้าไปแล้ว จะมีรายการ "ถอน" ส่งตามไป ช่องควบคุม <code>BasketID</code>, <code>Status</code>, <code>ProcessedAt</code> ทำให้แอปหยิบรายการเดิมซ้ำได้โดยข้อมูลไม่ลงซ้ำ</p>
+<p class="warn">ขอจากที่ประชุม: เจ้าของแอปเพิ่มส่วนที่หยิบรายการจากตะกร้าไปลงเหมือนคนกรอก</p>
+</div>
+<div class="det" id="d-ri" hidden>
+<h3>RepairItems</h3><span class="who">แอปแขวง · โปรเจกต์ B <code>InfraCode.gs</code></span>
+<ul><li>อยู่ในแถวของจุด <code>BarrierPoints</code> ค้างได้สูงสุด 20 ข้อ</li><li>ข้อเสร็จเก็บ 12 เดือน สูงสุด 60 ข้อ</li><li><code>NeedsRepair</code>, <code>RepairNote</code>, <code>RepairHistoryText</code> สร้างใหม่ทุกครั้งที่บันทึกจุด</li></ul>
+<p class="warn">ยืนยันจากโค้ด B และ C แล้ว: แอปใช้ป้าย "แก้ไขโดย *" บน <code>RepairItems[].fixBy</code> สำหรับวิธีแก้ไข/รายละเอียดการซ่อม ส่วนรายชื่อคนซ่อม ส.101 เลือกจาก <code>OrgPositions</code> ใน <code>p12</code>–<code>p14</code></p>
+</div>
+<div class="det" id="d-s101" hidden>
+<h3>ร่าง ส.101 → IncidentLog101</h3><span class="who">แอปแขวง · โปรเจกต์ C <code>MonthlyReportCode.gs</code></span>
+<ul><li>ร่างอ่านสดจาก <code>RepairItems</code> เฉพาะข้อด่วนที่สุดที่มีโทรเลข ①② ครบ</li><li>เติมข้อมูล HR ใน <code>Incident101DraftExtra</code> แล้วกดยืนยันเข้า <code>IncidentLog101</code></li><li><code>IncidentLog101</code> ลบอัตโนมัติหลัง 3 เดือน จดเลขเก่าไว้ที่ <code>S101NoKeep</code> และส่งต่อ <code>OvertimeLog101</code></li></ul>
+<p>เว็บนี้ยังไม่ออกเลขที่ ส.101</p>
+</div>
+<div class="det" id="d-io" hidden>
+<p class="k">รับข้อมูลจาก</p><div id="d-in"></div>
+<p class="k">ส่งต่อให้</p><div id="d-out"></div>
+</div>
+<div class="bar"><span></span><button class="x" id="close" type="button">ปิด</button></div>
+</aside>
+</div>
+<p class="next"><a href="#pipeline">ต่อไป แผ่น 1: ตามข้อความแรกของเหตุนี้ผ่านทั้ง 6 ขั้น →</a></p>
+</div>
+</header>
+
+
+<section class="band" id="pipeline">
+<div class="in">
+<p class="eb">แผ่น 1 · ไปป์ไลน์ข้อมูล (data pipeline)</p>
+<h2>ข้อความแรกของเหตุนี้เดินทาง 6 ขั้น จากกลุ่ม LINE ถึงแอปแขวง</h2>
+<p class="sum">ไดอะแกรมแบบนี้เรียกว่าไปป์ไลน์ข้อมูล (data pipeline) หรือแผนภาพการไหลของข้อมูล อ่านจากบนลงล่าง แต่ละแถวคือหนึ่งขั้น ตามข้อความแจ้งเสียเวลา 06.30 ของเหตุตัวอย่างไปจนถึงขั้นสุดท้าย เลขขั้นตรงกับวงกลมเลขบนกล่องในแผ่น 0</p>
+<figure class="dia" style="margin-top:18px">
+<div class="scroll">
+<svg id="pl" viewBox="0 0 1008 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="pl-title pl-desc">
+<title id="pl-title">ไปป์ไลน์ข้อมูล: จากกลุ่ม LINE ถึงแอปแขวง</title>
+<desc id="pl-desc">หกขั้น คือ พิมพ์ในกลุ่ม LINE อ่านเป็นหัวข้อ ตรวจแขวงและ กม. บันทึกลง SQLite ส่งต่อผ่านตะกร้า และลงแอปแขวงจนถึง IncidentLog101 แต่ละขั้นบอกว่าใครทำ ได้ข้อมูลอะไร และถ้าไม่ผ่านจะเป็นอย่างไร</desc>
+<defs>
+<marker id="pa" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="mk" points="0 0,8 3,0 6"/></marker>
+<marker id="pc" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="mkc" points="0 0,8 3,0 6"/></marker>
+</defs>
+<text class="hd" x="16" y="26">ขั้น</text>
+<text class="hd" x="240" y="26">ใคร · ที่ไหน</text>
+<text class="hd" x="496" y="26">ได้ข้อมูลอะไร (ตัวอย่าง)</text>
+<text class="hd" x="784" y="26">ถ้าไม่ผ่าน</text>
+<path class="rl" d="M0 36H1008"/>
+
+<!-- ส่งต่อระหว่างขั้น (วาดก่อนกล่อง) -->
+<path class="ar" marker-end="url(#pa)" d="M114 120V139"/>
+<path class="ar" marker-end="url(#pa)" d="M114 212V231"/>
+<path class="ar" marker-end="url(#pa)" d="M114 304V323"/>
+<path class="ar" marker-end="url(#pa)" d="M114 396V415"/>
+<path class="ar k" marker-end="url(#pc)" d="M114 488V507"/>
+
+<!-- 1 พิมพ์ -->
+<rect class="st" x="16" y="48" width="196" height="72"/><circle class="no" cx="42" cy="84" r="14"/><text class="nt" x="42" y="89">1</text><text class="sl" x="66" y="80">พิมพ์</text><text class="ss" x="66" y="102">กลุ่ม LINE</text>
+<rect class="c" x="228" y="48" width="240" height="72"/><text class="c1" x="240" y="78">คนหน้างาน</text><text class="c2" x="240" y="100">พิมพ์ตามแพทเทิร์น ส่งรูปได้</text>
+<rect class="c" x="484" y="48" width="272" height="72"/><text class="c1" x="496" y="78">ข้อความดิบ</text><text class="c2" x="496" y="100">แจ้งเสีย กม.537+279.35 …</text>
+<rect class="c" x="772" y="48" width="216" height="72"/><text class="c1" x="784" y="78">ค่าผิด: ยกเลิกข้อความ</text><text class="c2" x="784" y="100">ส่งใหม่ภายใน 24 ชม.</text>
+
+<!-- 2 อ่าน -->
+<rect class="st" x="16" y="140" width="196" height="72"/><circle class="no" cx="42" cy="176" r="14"/><text class="nt" x="42" y="181">2</text><text class="sl" x="66" y="172">อ่าน</text><text class="ss" x="66" y="194">ตัวอ่าน</text>
+<rect class="c" x="228" y="140" width="240" height="72"/><text class="c1" x="240" y="170">n8n รับ webhook</text><text class="c2" x="240" y="192">กฎในโค้ด · Gemini อ่านรูป</text>
+<rect class="c" x="484" y="140" width="272" height="72"/><text class="c1" x="496" y="170">หัวข้อ + ค่า</text><text class="c2" x="496" y="192">อาการ = คานลงแล้วไม่ขึ้น</text>
+<rect class="c" x="772" y="140" width="216" height="72"/><text class="c1" x="784" y="170">บรรทัดไม่มีชื่อหัวข้อ</text><text class="c2" x="784" y="192">เดาไม่ได้ → บอตถามกลับ</text>
+
+<!-- 3 ตรวจ -->
+<rect class="st" x="16" y="232" width="196" height="72"/><circle class="no" cx="42" cy="268" r="14"/><text class="nt" x="42" y="273">3</text><text class="sl" x="66" y="264">ตรวจ</text><text class="ss" x="66" y="286">เว็บนี้</text>
+<rect class="c" x="228" y="232" width="240" height="72"/><text class="c1" x="240" y="262">ระบบตรวจ แล้วตอบการ์ด</text><text class="c2" x="240" y="284">แขวง + กม. + หัวข้อบังคับ</text>
+<rect class="c" x="484" y="232" width="272" height="72"/><text class="c1" x="496" y="262">เครื่องกั้นที่จับคู่ได้</text><text class="c2" x="496" y="284">ข.1 กม.537+279.35 แขวงขอนแก่น</text>
+<rect class="c" x="772" y="232" width="216" height="72"/><text class="c1" x="784" y="262">ขาด → บอตถาม กดปุ่ม</text><text class="c2" x="784" y="284">เงียบ 15 นาที → คนแขวงตรวจ</text>
+
+<!-- 4 บันทึก -->
+<rect class="st" x="16" y="324" width="196" height="72"/><circle class="no" cx="42" cy="360" r="14"/><text class="nt" x="42" y="365">4</text><text class="sl" x="66" y="356">บันทึก</text><text class="ss" x="66" y="378">SQLite ฐานหลัก</text>
+<rect class="c" x="228" y="324" width="240" height="72"/><text class="c1" x="240" y="354">เว็บนี้ · ฐานหลัก</text><text class="c2" x="240" y="376">เก็บประวัติถาวร</text>
+<rect class="c" x="484" y="324" width="272" height="72"/><text class="c1" x="496" y="354">เหตุขัดข้อง (fault)</text><text class="c2" x="496" y="376">สถานะ รอโทรเลขแจ้งเสีย</text>
+<rect class="c" x="772" y="324" width="216" height="72"/><text class="c1" x="784" y="354">ยังไม่ยืนยัน</text><text class="c2" x="784" y="376">ยังไม่เข้าตะกร้า</text>
+
+<!-- 5 ส่งต่อ (จุดเน้น) -->
+<rect class="st f" x="16" y="416" width="196" height="72"/><circle class="no" cx="42" cy="452" r="14"/><text class="nt" x="42" y="457">5</text><text class="sl" x="66" y="448">ส่งต่อ</text><text class="ss" x="66" y="470">ตะกร้าส่งแอปแขวง</text>
+<rect class="c" x="228" y="416" width="240" height="72"/><text class="c1" x="240" y="446">เว็บนี้เขียนแถวในชีต</text><text class="c2" x="240" y="468">แอปแขวงมาหยิบเอง ทางเดียว</text>
+<rect class="c" x="484" y="416" width="272" height="72"/><text class="c1" x="496" y="446">แถวตะกร้า</text><text class="c2" x="496" y="468">Action=open · Level=top</text>
+<rect class="c" x="772" y="416" width="216" height="72"/><text class="c1" x="784" y="446">ข้อความถูกยกเลิกทีหลัง</text><text class="c2" x="784" y="468">→ ส่งรายการ "ถอน" ตามไป</text>
+
+<!-- 6 ลงแอปแขวง (ปลายทาง) -->
+<rect class="st" x="16" y="508" width="196" height="72"/><circle class="no" cx="42" cy="544" r="14"/><text class="nt" x="42" y="549">6</text><text class="sl" x="66" y="540">ลงแอปแขวง</text><text class="ss" x="66" y="562">ปลายทาง · ชีต Google</text>
+<rect class="c" x="228" y="508" width="240" height="72"/><text class="c1" x="240" y="538">แอปแขวง B และ C</text><text class="c2" x="240" y="560">คนแขวงเติม HR ตอนยืนยัน</text>
+<rect class="c" x="484" y="508" width="272" height="72"/><text class="c1" x="496" y="538">RepairItems → ร่าง ส.101</text><text class="c2" x="496" y="560">→ IncidentLog101 → OvertimeLog101</text>
+<rect class="c" x="772" y="508" width="216" height="72"/><text class="c1" x="784" y="538">โทรเลข ①② ยังไม่ครบ</text><text class="c2" x="784" y="560">ยังไม่เข้าร่าง ส.101</text>
+
+<!-- คำอธิบาย -->
+<path class="rl" d="M0 600H1008"/>
+<rect class="st" x="16" y="614" width="20" height="14"/><text class="lg" x="44" y="625">ขั้นของไปป์ไลน์</text>
+<rect class="c" x="164" y="614" width="20" height="14"/><text class="lg" x="192" y="625">ผลของขั้นนั้น</text>
+<rect class="st f" x="300" y="614" width="20" height="14"/><text class="lg" x="328" y="625">สิ่งที่ขอจากที่ประชุม</text>
+<path class="ar" marker-end="url(#pa)" d="M480 621H508"/><text class="lg" x="516" y="625">ส่งต่อขั้นถัดไป</text>
+</svg>
+</div>
+</figure>
+<ul class="tip">
+<li>ขั้น 1–5 ทำงานทันทีที่ข้อความเข้ามา ขั้น 6 รอแอปแขวงมาหยิบจากตะกร้า</li>
+<li>ขั้น 4 สร้างเหตุขัดข้องในสถานะ "รอโทรเลขแจ้งเสีย" ข้อความต่อ ๆ ไปของเหตุเดียวกันเดินทางเดิมซ้ำ และเลื่อนสถานะตามที่เห็นในแผ่น 2</li>
+<li>รายละเอียดของแต่ละขั้นดูได้ที่แผ่น 0 (กดกล่อง) ส่วนหัวข้อทุกหัวข้อไปเก็บช่องไหนดูตารางเต็มในแผ่น 4</li>
+</ul>
+<p class="next"><a href="#story">ต่อไป แผ่น 2: ข้อความทั้ง 5 ของเหตุนี้ ทีละข้อความ →</a></p>
+</div>
+</section>
+
+<section class="band alt" id="story">
+<div class="in w">
+<p class="eb">แผ่น 2 · เหตุหนึ่งเหตุ ตั้งแต่แจ้งจนปิด</p>
+<h2>ข้อความ 5 ข้อความของเหตุตัวอย่าง ทีละข้อความ</h2>
+<p class="sum">เช้า 14 ธ.ค. 69 คานเครื่องกั้น ข.1 กม.537+279.35 ลงแล้วไม่ขึ้น แต่ละแถวคือหนึ่งข้อความในกลุ่ม ซ้ายคือเวลาและสถานะของเหตุหลังข้อความนั้น กลางคือข้อความ วิธีพิมพ์ และสิ่งที่ระบบทำ ขวาคือแต่ละหัวข้อไปลงที่ไหนตามขั้น 4 → 5 → 6 ในแผ่น 1</p>
+<p class="note">ใช้ กม. จริงจากทะเบียนแขวงขอนแก่น เลขโทรเลข เวลา และชื่อคนแต่งขึ้นทั้งหมด · ป้ายแดง <em class="no">ไม่มีช่อง</em> คือแอปแขวงยังไม่มีที่เก็บ · ป้ายฟ้า <em class="tbd">รอตกลง</em></p>
+
+<div class="tl">
+
+<div class="ts" id="t0630">
+<div class="rail"><span class="dot"></span><span class="tm">06.30</span><span class="sc s1">รอโทรเลขแจ้งเสีย</span></div>
+<div class="msg">
+<pre class="bub">แจ้งเสีย กม.537+279.35
+อาการ คานลงแล้วไม่ขึ้น
+สภาพการใช้งาน ใช้ไม่ได้
+จัดคนเฝ้า จัดแล้ว</pre>
+<div class="how"><p class="k">วิธีพิมพ์ · ใช้ได้กับทุกข้อความ</p>
+<ol>
+<li>บรรทัดแรก: คำขึ้นต้นตามด้วย กม. ใส่ชื่อแขวงด้วยก็ได้ เช่น <code>แจ้งเสีย แขวงขอนแก่น กม.537+279.35</code></li>
+<li>บรรทัดต่อไป: บรรทัดละหัวข้อ ชื่อหัวข้อแล้วตามด้วยค่า จะมี <code>:</code> หรือไม่ก็ได้ ใช้ชื่อย่อ (<code>สถานะ</code>, <code>การซ่อม</code>, <code>รายการ</code>, <code>แจ้งความ</code>) หรือคำเต็มก็ได้ เรียงลำดับไหนก็ได้</li>
+<li>ค่าที่มีตัวเลือกใช้คำตามตัวเลือก: สภาพการใช้งาน ใช้งานได้ปกติ (พิมพ์ <code>ใช้ได้</code> ก็ได้) / ใช้ได้บางส่วน / ใช้ไม่ได้ · จัดคนเฝ้า จัดแล้ว / ยังไม่จัด / จัดไม่ได้ / ไม่ต้องจัด · จำไม่ได้ก็ข้ามบรรทัดนั้น บอตถามพร้อมปุ่ม</li>
+<li>แจ้งเสียต้องมี กม. อาการ สภาพการใช้งาน และจัดคนเฝ้า ถ้าบรรทัดไหนไม่ขึ้นต้นด้วยชื่อหัวข้อ ระบบดูคำในบรรทัดแล้วเดาเอง ขาดหรือเดาไม่ได้ บอตถามกลับ</li>
+</ol></div>
+<div class="card" style="margin-top:10px">
+<h4>การ์ดตอบกลับ · บันทึกจากข้อความนี้</h4>
+<dl>
+<dt>ผล</dt><dd>บันทึกแล้ว: เปิดเหตุขัดข้อง</dd>
+<dt>แขวง</dt><dd>ขอนแก่น (จากบัญชีผู้ส่งที่ผูกไว้)</dd>
+<dt>เครื่องกั้น</dt><dd>ข.1 กม.537+279.35</dd>
+<dt>อาการ</dt><dd>คานลงแล้วไม่ขึ้น</dd>
+<dt>สภาพการใช้งาน</dt><dd>ใช้ไม่ได้</dd>
+<dt>จัดคนเฝ้า</dt><dd>จัดแล้ว</dd>
+<dt>แก้ไข</dt><dd>ยกเลิกข้อความนี้แล้วส่งใหม่ภายใน 24 ชม.</dd>
+</dl>
+</div>
+<p class="fx">ระบบเปิดเหตุขัดข้องเป็น <b>รอโทรเลขแจ้งเสีย</b> เครื่องกั้นเป็นชำรุดทันที และนับระยะเวลาขัดข้องจาก 06.30 ไปก่อน ใช้ไม่ได้แต่จัดคนเฝ้าแล้ว จึงไม่เข้าเกณฑ์เหตุเร่งด่วน (ใช้ไม่ได้ และยังไม่จัดหรือจัดคนเฝ้าไม่ได้)</p>
+</div>
+<div class="land"><h4>ไปลงที่ไหน · ขั้น 4 → 5 → 6</h4>
+<ul>
+<li><b>แจ้งเสีย</b><code>fault</code> → <code>Action=open</code>, <code>Level=top</code> → <code>RepairItems[].urg = 'top'</code></li>
+<li><b>กม.</b><code>gate_id</code> → <code>PointID</code> → แถวใน <code>BarrierPoints</code></li>
+<li><b>เวลาแจ้งเสีย</b>เวลาแจ้งเสียของเหตุ (ต้องเพิ่ม) → <code>NotifiedAt</code> → <code>RepairItems[].date</code>, <code>time</code></li>
+<li><b>อาการ</b><code>fault.symptom</code> → <code>Text</code> → <code>RepairItems[].text</code></li>
+<li><b>สภาพการใช้งาน</b><code>fault.usability</code> → <code>Usability</code> → <em class="no">ไม่มีช่อง</em></li>
+<li><b>จัดคนเฝ้า</b><code>fault.watchkeeper_status</code> → <code>Watchkeeper</code> → <em class="no">ไม่มีช่อง</em></li>
+</ul>
+<p class="bk">ตะกร้า +1 แถว: เปิด</p>
+</div>
+</div>
+
+<div class="ts" id="t0635">
+<div class="rail"><span class="dot o"></span><span class="tm">06.35</span><span class="sc same">ยังรอโทรเลข</span></div>
+<div class="msg">
+<p class="bub">[ส่งรูปหน้างาน 2 รูป]</p>
+<p class="fx">ไม่ต้องพิมพ์อะไร ระบบผูกรูปกับเหตุที่คนเดียวกันแจ้งไว้ภายใน 15 นาที (ต้องเพิ่ม) ส่วนรูปรายงาน Gemini เป็นคนอ่าน</p>
+</div>
+<div class="land"><h4>ไปลงที่ไหน</h4>
+<ul>
+<li><b>รูปหน้างาน</b><code>line_image.attached_fault_id</code> → <code>PhotoUrls</code> → <code>RepairItems[].pics</code> <em class="tbd">รอตกลง</em> รูปเก็บที่เครื่องเรา แอปจะเปิดรูปจากที่ไหน</li>
+</ul>
+</div>
+</div>
+
+<div class="ts" id="t0710">
+<div class="rail"><span class="dot"></span><span class="tm">07.10</span><span class="sc s2">เปิดอยู่</span></div>
+<div class="msg">
+<pre class="bub">ความคืบหน้า กม.537+279.35
+โทรเลข อง.91 ลว.14 ธ.ค.69 06.40 น.
+สาเหตุ ไฟจากการไฟฟ้าดับ</pre>
+<div class="how"><p class="k">วิธีพิมพ์ · ความคืบหน้า</p>
+<ol>
+<li>ต้องมี กม. และอย่างน้อยหนึ่งบรรทัดจาก โทรเลข / สถานะ / สภาพการใช้งาน / จัดคนเฝ้า / หมายเหตุ</li>
+<li>โทรเลขเขียนตามที่ได้รับ ระบบแยกเป็นต้นทาง เลข และวันเวลา</li>
+</ol></div>
+<p class="fx">โทรเลขมาถึง สถานะเลื่อนเป็น <b>เปิดอยู่</b> ระยะเวลาขัดข้องและการนับเสียซ้ำเปลี่ยนไปใช้วันเวลาในโทรเลข คือ 06.40 การ์ดบันทึกสาเหตุเป็น "ระบบไฟฟ้า"</p>
+</div>
+<div class="land"><h4>ไปลงที่ไหน</h4>
+<ul>
+<li><b>ความคืบหน้า</b><code>fault_progress</code> → <code>Action=progress</code> → <em class="no">ไม่มีช่อง</em></li>
+<li><b>โทรเลขแจ้งขัดข้อง</b><code>fault.report_telegram</code> → <code>Tg1From</code>, <code>Tg1No</code>, <code>Tg1Date</code> → <code>RepairItems[].tg1</code></li>
+<li><b>สาเหตุ</b><code>fault.cause</code> → <code>Cause</code> → <em class="no">ไม่มีช่อง</em></li>
+</ul>
+<p class="bk">ตะกร้า +1 แถว: ความคืบหน้า</p>
+</div>
+</div>
+
+<div class="ts" id="t0900">
+<div class="rail"><span class="dot o"></span><span class="tm">09.00</span><span class="sc same">ยังเปิดอยู่</span></div>
+<div class="msg">
+<pre class="bub">ความคืบหน้า กม.537+279.35
+สถานะ รออะไหล่
+หมายเหตุ รอฟิวส์ชุดควบคุม</pre>
+<p class="fx">ความคืบหน้าวนอยู่ในสถานะเปิดอยู่ ส่งกี่ครั้งก็ได้ ข้อความนี้ทุกหัวข้อยังไม่มีที่ลงในแอปแขวง</p>
+</div>
+<div class="land"><h4>ไปลงที่ไหน</h4>
+<ul>
+<li><b>ความคืบหน้า</b><code>fault_progress</code> → <code>Action=progress</code> → <em class="no">ไม่มีช่อง</em></li>
+<li><b>สถานะงานซ่อม</b><code>fault_progress.repair_status</code> → <code>RepairStatus</code> → <em class="no">ไม่มีช่อง</em></li>
+<li><b>หมายเหตุ</b><code>fault_progress.note</code> → <code>Note</code> → <em class="no">ไม่มีช่อง</em></li>
+</ul>
+<p class="bk">ตะกร้า +1 แถว: ความคืบหน้า</p>
+</div>
+</div>
+
+<div class="ts" id="t1120">
+<div class="rail"><span class="dot"></span><span class="tm">11.20</span><span class="sc s3">ปิดแล้ว</span></div>
+<div class="msg">
+<pre class="bub">แจ้งใช้ได้ กม.537+279.35
+โทรเลข อง.95 ลว.14 ธ.ค.69 11.20 น.
+การซ่อม เปลี่ยนฟิวส์ชุดควบคุม
+อะไหล่ ฟิวส์ 1 ตัว
+ผู้แก้ไข นายตัวอย่าง</pre>
+<div class="how"><p class="k">วิธีพิมพ์ · แจ้งใช้ได้</p>
+<ol>
+<li>ปิดเหตุขัดข้องต้องมี กม. และโทรเลขยกเลิกขัดข้อง</li>
+<li>ควรมี ผู้แก้ไข การซ่อม อะไหล่ และรูป ข้อมูล HR เช่น เวลาออก เวลาถึง ผู้ร่วมงาน ไม่ต้องพิมพ์ ยังเติมในแอปแขวงตอนยืนยัน ส.101</li>
+</ol></div>
+<p class="fx">สถานะเป็น <b>ปิดแล้ว</b> ระยะเวลาขัดข้องรวม <b>4 ชม. 40 นาที</b> (06.40–11.20) ทั้งเหตุได้แถวตะกร้า 4 แถว คือ เปิด ความคืบหน้า 2 แถว และปิด เหตุนี้มีโทรเลข ①② ครบ แอปแขวงจึงนำเข้าร่าง ส.101 ได้</p>
+</div>
+<div class="land"><h4>ไปลงที่ไหน</h4>
+<ul>
+<li><b>แจ้งใช้ได้</b><code>fault.cancel_telegram</code>, <code>cancelled_at</code> → <code>Action=close</code> → <code>RepairItems[].done</code>, <code>doneAt</code>, <code>doneTime</code></li>
+<li><b>โทรเลขยกเลิกขัดข้อง</b><code>Tg2From</code>, <code>Tg2No</code>, <code>Tg2Date</code> → <code>RepairItems[].tg2</code></li>
+<li><b>การซ่อม</b><code>fault.repair_detail</code> → <code>RepairDetail</code> → <code>RepairItems[].fixBy</code> <span class="st ok">ยืนยันแล้ว</span> (แอปใช้ป้าย "แก้ไขโดย *" พิมพ์ลงข้อ 16 ส.101)</li>
+<li><b>อะไหล่</b><code>fault.spare_parts</code> → <code>SpareParts</code> → ไม่มีใน ส.101 แยกเบิกที่ <code>Dispatch</code> (โปรเจกต์ A, ผูก <code>UsedPointId</code>)</li>
+<li><b>ผู้แก้ไข</b>ช่องใหม่ใน <code>fault</code> → ไม่ส่ง → ไม่มีใน <code>RepairItems</code> (ชื่อคนซ่อม ส.101 เลือกจาก <code>OrgPositions</code> ใน <code>p12</code>–<code>p14</code>)</li>
+</ul>
+<p class="bk">ตะกร้า +1 แถว: ปิด</p>
+</div>
+</div>
+
+</div>
+
+<div class="hit">
+<h3>เหตุเดียวนี้ชนช่องที่แอปแขวงยังไม่มี 6 อย่าง</h3>
+<ul>
+<li><b>06.30</b> สภาพการใช้งาน, จัดคนเฝ้า</li>
+<li><b>07.10</b> ความคืบหน้า, สาเหตุ</li>
+<li><b>09.00</b> สถานะงานซ่อม, หมายเหตุ</li>
+<li><b>11.20</b> ตะกร้าเก็บรายละเอียดการซ่อมลง <code>RepairItems[].fixBy</code> (ชื่อคนซ่อมยังเลือกจาก <code>OrgPositions</code> ตอนยืนยัน ส.101)</li>
+</ul>
+<p>ยืนยันจากโค้ด B แล้วว่าแอปแขวงเก็บงานซ่อมเป็นข้อความอิสระใน <code>RepairItems[].text</code> จึงขอให้ที่ประชุมตัดสินใจว่าจะต่อค่า 6 อย่างนี้ท้ายข้อความ <code>text</code> หรือให้เจ้าของแอปเพิ่มช่องเก็บ นี่คือคำขอข้อที่สองต่อที่ประชุม</p>
+</div>
+<p class="next"><a href="#cases">ต่อไป แผ่น 3: ถ้าเหตุนี้เกิดต่างไปจากนี้ ระบบทำอย่างไร →</a></p>
+</div>
+</section>
+
+<section class="band" id="cases">
+<div class="in">
+<p class="eb">แผ่น 3 · กรณีอื่น</p>
+<h2>ส่งไม่ครบก็ไม่เป็นไร บอตถามกลับ</h2>
+<p class="sum">คนหน้างานไม่ต้องจำเงื่อนไข ขาดอะไร บอตตอบในกลุ่มทีละข้อ ตอบได้เฉพาะคนที่ส่งข้อความนั้น ภายใน 15 นาที</p>
+<div class="kinds">
+<div class="kind"><b>ไม่ต้องทำอะไรเพิ่ม</b><span>3 กรณี</span></div>
+<div class="kind"><b>กดปุ่มตอบ</b><span>4 กรณี</span></div>
+<div class="kind"><b>พิมพ์ตอบบรรทัดเดียว</b><span>อาการ · โทรเลข · รายการ</span></div>
+</div>
+
+<h3 class="kh">ไม่ต้องทำอะไรเพิ่ม</h3>
+<div class="cases">
+<article>
+<p class="fork">แตกจาก 06.30 · มีโทรเลขแล้วตั้งแต่แรก</p>
+<h4>ใส่โทรเลขมาในข้อความเดียวก็ได้</h4>
+<pre class="bub">แจ้งเสีย กม.537+279.35
+อาการ คานลงแล้วไม่ขึ้น
+สภาพการใช้งาน ใช้ไม่ได้
+จัดคนเฝ้า จัดแล้ว
+โทรเลข อง.91 ลว.14 ธ.ค.69 06.40 น.</pre>
+<p class="res">เหตุเป็น <b>เปิดอยู่</b> ทันที ไม่ผ่านรอโทรเลขแจ้งเสีย เป็นทางเลือก ไม่ใช่กฎ</p>
+</article>
+<article>
+<p class="fork">แตกจาก 06.30 · พิมพ์ กม. คลาดเล็กน้อย</p>
+<h4>กม. ไม่ตรงทะเบียนเป๊ะ</h4>
+<p class="res" style="margin-top:0">ห่างจากเครื่องในทะเบียนไม่เกิน 50 ม. และมีเครื่องเดียว ระบบจับคู่ให้เอง การ์ดสรุปบอกระยะ เช่น "พิมพ์มา 537+297.35 ห่าง 18 ม."</p>
+</article>
+<article>
+<p class="fork">แตกจาก 11.20 · สาเหตุเป็นโจรกรรม</p>
+<h4>เขียนแค่สาเหตุ</h4>
+<pre class="bub">แจ้งใช้ได้ กม.537+279.35
+โทรเลข อง.120 ลว.20 ธ.ค.69 15.00 น.
+สาเหตุ โจรกรรม สายไฟถูกตัด</pre>
+<p class="res">เลขที่แจ้งความ คู่กรณี ความเสียหาย <b>ไม่บังคับใน LINE</b> คนแขวงเติมบนเว็บหรือตอนยืนยันร่าง ส.101 รู้แล้วจะใส่มาด้วยก็ได้</p>
+</article>
+</div>
+
+<h3 class="kh">บอตถาม กดปุ่มตอบ</h3>
+<div class="cases">
+<article>
+<p class="fork">แตกจาก 06.30 · ลืมบรรทัดจัดคนเฝ้า</p>
+<h4>ขาดหัวข้อที่มีตัวเลือก</h4>
+<div class="talk">
+<pre class="bub">แจ้งเสีย กม.537+279.35
+อาการ คานลงแล้วไม่ขึ้น
+สภาพการใช้งาน ใช้ไม่ได้</pre>
+<div class="bot">จัดคนเฝ้า?<div class="qr"><span class="qb on">จัดแล้ว</span><span class="qb">ยังไม่จัด</span><span class="qb">จัดไม่ได้</span><span class="qb">ไม่ต้องจัด</span></div></div>
+</div>
+<p class="res">กด <b>จัดแล้ว</b> บอตตอบการ์ดสรุป จบ ไม่ต้องยกเลิกแล้วส่งใหม่ สภาพการใช้งานก็ถามแบบเดียวกัน จำคำไม่ได้จึงไม่ต้องเขียนบรรทัดนั้น</p>
+</article>
+<article>
+<p class="fork">แตกจาก 06.30 · คนส่งเพิ่งส่งครั้งแรก</p>
+<h4>ระบบไม่รู้แขวง</h4>
+<div class="talk">
+<pre class="bub">แจ้งเสีย กม.537+279.35
+…</pre>
+<div class="bot">เครื่องกั้นนี้อยู่แขวงไหน<div class="qr"><span class="qb on">ขอนแก่น</span></div></div>
+</div>
+<p class="res">ปุ่มเสนอเฉพาะแขวงที่มีเครื่องกั้นห่าง กม. นั้นไม่เกิน 50 ม. ถ้าบอกแขวงไม่ตรงกับบัญชีที่ผูกไว้ บอตให้เลือกระหว่างสองแขวงนั้น</p>
+</article>
+<article>
+<p class="fork">แขวงดูแลหลายสาย · กม. ใกล้กัน</p>
+<h4>ตรงหลายเครื่อง</h4>
+<div class="talk">
+<div class="bot">กม.… ตรงกับเครื่องกั้นไหน<div class="qr"><span class="qb">ข.1 กม.…</span><span class="qb">ก.2 กม.…</span></div></div>
+</div>
+<p class="res">ปุ่มแสดงชนิดกับ กม. ตามทะเบียน กดเครื่องที่ถูก ระบบไม่ลงข้อมูลผิดเครื่อง</p>
+</article>
+<article>
+<p class="fork">เครื่องเดียวกัน · ค้างหลายเรื่อง</p>
+<h4>แจ้งใช้ได้ของเรื่องไหน</h4>
+<div class="talk">
+<pre class="bub">แจ้งใช้ได้ กม.537+279.35
+การซ่อม ตั้งป้ายใหม่</pre>
+<div class="bot">แจ้งใช้ได้สำหรับเรื่องไหน<div class="qr"><span class="qb">#1 ไฟวาบดวงซ้าย</span><span class="qb on">#2 ป้ายเตือนเอียง</span></div></div>
+</div>
+<p class="res">ไม่ต้องจำ <code>#เลขข้อ</code> ค้างเรื่องเดียวบอตไม่ถาม ปิดให้เลย <span class="st new">ปุ่มนี้รอตารางข้อรอซ่อม</span></p>
+</article>
+</div>
+
+<h3 class="kh">บอตถาม พิมพ์ตอบบรรทัดเดียว</h3>
+<div class="cases">
+<article>
+<p class="fork">แตกจาก 06.30 · ลืมบรรทัดอาการ</p>
+<h4>ขาดหัวข้อที่เป็นข้อความ</h4>
+<div class="talk">
+<div class="bot">ขาดอาการ พิมพ์ตอบ เช่น อาการ คานลงแล้วไม่ขึ้น</div>
+<pre class="bub">อาการ คานลงแล้วไม่ขึ้น</pre>
+</div>
+<p class="res">ไม่ต้องพิมพ์คำขึ้นต้นหรือ กม. ซ้ำ ใช้กับโทรเลขยกเลิกตอนแจ้งใช้ได้ และรายการตอนแจ้งซ่อมด้วย</p>
+</article>
+<article>
+<p class="fork">ไม่ได้ตอบ</p>
+<h4>เกิน 15 นาที</h4>
+<p class="res" style="margin-top:0">ระบบบันทึกเท่าที่ได้เป็นข้อเสนอ <b>รอคนแขวงตรวจ</b> บนเว็บ ไม่นำเข้าเอง ข้อความคุยของคนอื่นในกลุ่มไม่ถูกนับเป็นคำตอบ ยกเลิกข้อความที่บอตกำลังถาม คำถามก็ยกเลิกด้วย</p>
+</article>
+</div>
+<p class="next"><a href="#ref">ต่อไป แผ่น 4: คู่มืออ้างอิงสำหรับเปิดค้นทีหลัง →</a></p>
+</div>
+</section>
+
+<section class="band alt" id="ref">
+<div class="in">
+<p class="eb">แผ่น 4 · คู่มืออ้างอิง</p>
+<h2>คู่มืออ้างอิง</h2>
+<p class="sum">ทุกอย่างในแผ่น 2–3 รวมไว้ที่นี่แบบครบ สำหรับเปิดค้นทีหลัง</p>
+<p class="jump"><a href="#lifecycle">วงจรเหตุขัดข้อง</a> · <a href="#prefix">คำขึ้นต้น 4 คำ</a> · <a href="#khaeng">ต้องบอกแขวงไหม</a> · <a href="#mapping">ตารางเต็ม 26 แถว</a></p>
+
+<h3 id="lifecycle">วงจรเหตุขัดข้องแบบเต็ม</h3>
+<p>เหตุขัดข้องหนึ่งเหตุมีแค่ 3 สถานะ ข้อความที่คนพิมพ์ในกลุ่มเป็นตัวเลื่อนสถานะ เหตุตัวอย่างเดินเส้นบน แจ้งเสีย → โทรเลขตามมา → แจ้งใช้ได้</p>
+<figure>
+<div class="scroll">
+<svg class="mid" viewBox="0 0 900 235" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="lc-title lc-desc">
+<title id="lc-title">วงจรของเหตุขัดข้อง</title>
+<desc id="lc-desc">แจ้งเสียที่ยังไม่มีโทรเลขเป็นรอโทรเลขแจ้งเสีย ถ้ามีโทรเลขเป็นเปิดอยู่ ความคืบหน้าวนอยู่ในเปิดอยู่ และแจ้งใช้ได้พร้อมโทรเลขยกเลิกปิดเหตุ</desc>
+<defs><marker id="h3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0,0L10,5L0,10z"/></marker></defs>
+<circle cx="30" cy="110" r="9" fill="currentColor"/>
+<path class="a" d="M30 101V58H148" marker-end="url(#h3)"/><text class="lb" x="44" y="51">แจ้งเสีย</text>
+<path class="a" d="M30 119V158H418" marker-end="url(#h3)"/><text class="lb" x="44" y="150">แจ้งเสีย + โทรเลขแจ้งขัดข้อง</text>
+<path class="a" d="M350 72H510V128" marker-end="url(#h3)"/><text class="lb" x="362" y="66">โทรเลขตามมา</text>
+<path class="a" d="M350 44H785V78" marker-end="url(#h3)"/><text class="lb" x="560" y="37" text-anchor="middle">แจ้งใช้ได้ + โทรเลขยกเลิกขัดข้อง</text>
+<path class="a" d="M600 158H650V108H698" marker-end="url(#h3)"/><text class="lb" x="656" y="152">แจ้งใช้ได้</text>
+<path class="a" d="M480 186V206H540V188" marker-end="url(#h3)"/><text class="lb" x="510" y="226" text-anchor="middle">ความคืบหน้า</text>
+<rect class="bx" x="150" y="30" width="200" height="56"/><text class="t" x="250" y="63">รอโทรเลขแจ้งเสีย</text>
+<rect class="bx" x="420" y="130" width="180" height="56"/><text class="t" x="510" y="163">เปิดอยู่</text>
+<rect class="bx" x="700" y="80" width="170" height="56"/><text class="t" x="785" y="113">ปิดแล้ว</text>
+</svg>
+</div>
+</figure>
+<ol class="rules">
+<li><b>รอโทรเลขแจ้งเสีย</b>มีข้อความแจ้งเสียแล้ว แต่ยังไม่มีโทรเลข เครื่องกั้นเป็น "ชำรุด" ทันที และนับระยะเวลาขัดข้องจากเวลาแจ้งเสียไปก่อน</li>
+<li><b>เปิดอยู่</b>โทรเลขแจ้งขัดข้องมาถึงแล้ว ระยะเวลาขัดข้องและการนับเสียซ้ำเปลี่ยนไปใช้วันเวลาในโทรเลข ข้อความความคืบหน้าวนอยู่ในสถานะนี้</li>
+<li><b>ปิดแล้ว</b>ข้อความแจ้งใช้ได้ พร้อมโทรเลขยกเลิกขัดข้อง</li>
+</ol>
+<ul class="tip">
+<li>เครื่องกั้นหนึ่งเครื่องเปิดเหตุขัดข้องได้ทีละหนึ่งเหตุ</li>
+<li>ถ้าเข้าเกณฑ์เหตุเร่งด่วน (ใช้ไม่ได้ และยังไม่จัดหรือจัดคนเฝ้าไม่ได้) แถบแดงขึ้นทันทีตั้งแต่แจ้งเสีย</li>
+<li>ข้อรอซ่อมระดับปกติ ("แจ้งซ่อม") ไม่อยู่ในวงจรนี้ ค้างพร้อมกันได้หลายข้อ ไม่ทำให้เครื่องกั้นเป็นชำรุด และปิดทีละข้อด้วย "แจ้งใช้ได้" ถ้าค้างหลายข้อ บอตถามด้วยปุ่มว่าข้อไหน</li>
+</ul>
+
+<h3 id="prefix">คำขึ้นต้น 4 คำ ใช้เมื่อไร และต้องมีอะไร</h3>
+<div class="pf">
+<article><h4>แจ้งเสีย</h4><p class="use">เครื่องกั้นเสีย · เปิดเหตุขัดข้อง (ด่วนที่สุด)</p><p class="k">ต้องมี</p><p><span class="chip">กม.</span><span class="chip">อาการ</span><span class="chip">สภาพการใช้งาน</span><span class="chip">จัดคนเฝ้า</span></p><p class="k">ควรมี</p><p>โทรเลขแจ้งขัดข้อง (ถ้าไม่มี สถานะเป็นรอโทรเลขแจ้งเสีย), ชนิด, สาเหตุ, หมายเหตุ, รูป</p></article>
+<article><h4>ความคืบหน้า</h4><p class="use">มีอะไรเปลี่ยนระหว่างซ่อม</p><p class="k">ต้องมี</p><p><span class="chip">กม.</span> และอย่างน้อยหนึ่งบรรทัดจาก โทรเลข / สถานะ / สภาพการใช้งาน / จัดคนเฝ้า / หมายเหตุ</p><p class="k">ควรมี</p><p>รูป</p></article>
+<article><h4>แจ้งซ่อม</h4><p class="use">ของชำรุดเล็กน้อย เครื่องยังใช้ได้ · เปิดข้อรอซ่อมระดับปกติ</p><p class="k">ต้องมี</p><p><span class="chip">กม.</span><span class="chip">รายการ</span></p><p class="k">ควรมี</p><p>รูป</p></article>
+<article><h4>แจ้งใช้ได้</h4><p class="use">ซ่อมเสร็จ · ปิดเหตุขัดข้อง หรือปิดข้อรอซ่อม</p><p class="k">ต้องมี</p><p><span class="chip">กม.</span> + <span class="chip">โทรเลขยกเลิกขัดข้อง</span> (ปิดเหตุขัดข้อง) · ค้างหลายเรื่อง บอตถามด้วยปุ่มว่าปิดเรื่องไหน</p><p class="k">ควรมี</p><p>ผู้แก้ไข, การซ่อม, อะไหล่, รูป</p><p class="k">ไม่บังคับใน LINE</p><p>เลขที่แจ้งความ, คู่กรณี, ความเสียหาย (คนแขวงเติมตอนยืนยัน ส.101)</p></article>
+</div>
+<p class="note" style="margin-top:12px">รายงานประจำวันของแขวงต้องมี ชื่อแขวง วันที่ ยอดต่อชนิด และรายการเหตุค้าง · ข้อมูล HR เช่น เวลาออก เวลาถึง ผู้ร่วมงาน ไม่ต้องใส่ในข้อความ LINE ยังเติมในแอปแขวงตอนยืนยัน ส.101 เหมือนเดิม</p>
+<p style="margin-top:14px"><button id="copy" type="button">คัดลอกแพทเทิร์นไปปักหมุด</button> <span id="cmsg" class="note" role="status"></span></p>
+<pre id="pin" hidden>แพทเทิร์นแจ้งงานซ่อมเครื่องกั้น
+บรรทัดแรก: คำขึ้นต้น + กม.
+บรรทัดต่อไป: บรรทัดละหัวข้อ ชื่อหัวข้อแล้วตามด้วยค่า
+ขาดอะไร บอตถามกลับ กดปุ่มหรือพิมพ์ตอบบรรทัดเดียว
+ส่งแทนแขวงอื่น: ใส่ชื่อแขวงในบรรทัดแรก เช่น แจ้งเสีย แขวงขอนแก่น กม.…
+
+แจ้งเสีย กม.…
+อาการ …
+สภาพการใช้งาน ใช้ได้ / ใช้ได้บางส่วน / ใช้ไม่ได้ (ไม่แน่ใจ ข้ามได้ บอตถาม)
+จัดคนเฝ้า จัดแล้ว / ยังไม่จัด / จัดไม่ได้ / ไม่ต้องจัด
+(ถ้ามี) สาเหตุ … / โทรเลข … / หมายเหตุ …
+
+ความคืบหน้า กม.…
+โทรเลข / สถานะ / สภาพการใช้งาน / จัดคนเฝ้า / หมายเหตุ อย่างน้อย 1 บรรทัด
+
+แจ้งซ่อม กม.…
+รายการ …
+
+แจ้งใช้ได้ กม.…
+โทรเลข … (เฉพาะตอนปิดเหตุขัดข้อง)
+ผู้แก้ไข …
+การซ่อม …
+(โจรกรรม/อุบัติเหตุ) แจ้งความ … / คู่กรณี … / ความเสียหาย … บาท</pre>
+
+<h3 id="khaeng">ต้องบอกแขวงไหม</h3>
+<p>ระบบรู้แขวงได้สองทาง คือชื่อหรือตัวย่อแขวงในข้อความ หรือบัญชี LINE ของคนส่งที่ผูกกับแขวงไว้แล้ว การผูกเกิดครั้งเดียว ตอนคนแขวงยืนยันข้อความแรกของคนนั้นบนเว็บ</p>
+<table class="stack">
+<thead><tr><th>ใครส่ง</th><th>ต้องบอกแขวงไหม</th></tr></thead>
+<tbody>
+<tr><td>คนประจำแขวงที่เคยส่งและได้รับการยืนยันแล้ว</td><td>ไม่ต้อง</td></tr>
+<tr><td>คนที่ส่งครั้งแรก</td><td>ไม่บอกก็ได้ บอตถามแขวงพร้อมปุ่มให้กด</td></tr>
+<tr><td>คนที่ดูแลหลายแขวง หรือไปช่วยแขวงอื่น</td><td>ควรบอก เพราะบัญชีหนึ่งผูกได้แขวงเดียว ถ้าบอกแขวงที่ไม่ตรงกับที่ผูกไว้ บอตให้กดเลือกระหว่างสองแขวงนั้น</td></tr>
+</tbody>
+</table>
+<p class="note" style="margin-top:10px">ถ้ารู้แขวงไม่ได้ทั้งสองทาง บอตถามด้วยปุ่ม ไม่ตอบใน 15 นาทีจึงรอคนตรวจ การ์ดสรุปแสดงแขวงที่บันทึกทุกครั้ง · แขวงที่ดูแลหลายสายอาจมีเครื่องกั้นที่ กม. ใกล้กัน ระบบต้องจับคู่ได้เครื่องเดียวในระยะ 50 ม. ถ้าได้มากกว่าหนึ่งเครื่อง บอตให้กดเลือกเครื่อง ไม่ลงผิดเครื่อง</p>
+
+<h3 id="mapping">หัวข้อแต่ละหัวข้อไปเก็บที่ไหน · ตารางเต็ม</h3>
+<p>อ่านแต่ละแถวจากซ้ายไปขวาตามทางที่ข้อมูลวิ่ง: ข้อความ → SQLite (ฐานหลัก) → ตะกร้า → แอปแขวง กดปุ่มเพื่อดูเฉพาะเรื่องที่ต้องคุยในที่ประชุม</p>
+<p class="note">ป้ายสถานะ: <span class="st ok">มีแล้ว / ยืนยันแล้ว</span> · <span class="st new">ต้องเพิ่ม</span> (ตรวจโค้ดโปรเจกต์ B และ C ฉบับ 15 ธ.ค. ครบแล้ว)</p>
+<div class="flt" id="flt" role="group" aria-label="กรองแถว"><button type="button" data-f="all" aria-pressed="true">ทั้งหมด</button><button type="button" data-f="new" aria-pressed="false">เว็บนี้ต้องเพิ่ม</button><button type="button" data-f="none" aria-pressed="false">แอปแขวงยังไม่มีช่อง</button><button type="button" data-f="agree" aria-pressed="false">รอตกลง</button></div>
+<div class="scroll">
+<table class="stack" id="map">
+<thead><tr><th>หัวข้อในข้อความ</th><th>SQLite (ฐานหลัก)</th><th>ตะกร้าส่งแอปแขวง</th><th>แอปแขวง</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="4" data-l="">คำขึ้นต้น</td></tr>
+<tr><td>คำขึ้นต้น แจ้งเสีย</td><td><code>fault</code> <span class="st ok">มีแล้ว</span></td><td><code>Action=open</code>, <code>Level=top</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>RepairItems[].urg = 'top'</code> <span class="st ok">ยืนยันแล้ว</span> (ตัวหยิบต้องเปิด <code>REPAIR_URG_MOBILE_ = true</code>)</td></tr>
+<tr><td>คำขึ้นต้น แจ้งซ่อม</td><td>ข้อรอซ่อมระดับปกติ: ตารางใหม่ <span class="st new">ต้องเพิ่ม</span></td><td><code>Action=open</code>, <code>Level=n</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>RepairItems[]</code> (ไม่ใส่คีย์ <code>urg</code>) <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr><td>คำขึ้นต้น แจ้งใช้ได้</td><td><code>fault.cancel_telegram</code>, <code>cancelled_at</code> <span class="st ok">มีแล้ว</span> หรือปิดข้อรอซ่อม <span class="st new">ต้องเพิ่ม</span></td><td><code>Action=close</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>RepairItems[].done</code>, <code>doneAt</code>, <code>doneTime</code> <span class="st ok">ยืนยันแล้ว</span> (ข้อ 🔴 ใช้ <code>tg2.date</code>/<code>time</code> และล็อกหลังปิด)</td></tr>
+<tr><td>ความคืบหน้า</td><td><code>fault_progress</code> <span class="st ok">มีแล้ว</span></td><td><code>Action=progress</code> <span class="st new">ต้องเพิ่ม</span></td><td>ไม่มีช่องใน <code>RepairItems</code> <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr class="grp"><td colspan="4" data-l="">เครื่องกั้น</td></tr>
+<tr><td>กม.</td><td><code>proposal.raw_km</code> → <code>gate_id</code> <span class="st ok">มีแล้ว</span></td><td><code>PointID</code> <span class="st new">ต้องเพิ่ม</span> (ต้องมีช่องจับคู่ <code>gate</code> ↔ <code>BarrierPoints.PointID</code>)</td><td>ใช้เลือกแถวใน <code>BarrierPoints</code> <span class="st ok">มีแล้ว</span></td></tr>
+<tr><td>ชนิด</td><td><code>gate.gate_type</code> ตามทะเบียน <span class="st ok">มีแล้ว</span></td><td>ไม่ส่ง</td><td><code>BarrierPoints.Category</code> (มีอยู่แล้ว) <span class="st ok">มีแล้ว</span></td></tr>
+<tr class="grp"><td colspan="4" data-l="">อาการและสภาพ</td></tr>
+<tr><td>อาการ</td><td><code>fault.symptom</code>, <code>symptom_detail</code> <span class="st ok">มีแล้ว</span> / รายการซ่อมของข้อรอซ่อม <span class="st new">ต้องเพิ่ม</span></td><td><code>Text</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>RepairItems[].text</code> <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr><td>สาเหตุ</td><td><code>fault.cause</code> <span class="st ok">มีแล้ว</span></td><td><code>Cause</code> <span class="st new">ต้องเพิ่ม</span></td><td>ไม่มีช่องใน <code>RepairItems</code> <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr><td>สภาพการใช้งาน</td><td><code>fault.usability</code> <span class="st ok">มีแล้ว</span></td><td><code>Usability</code> <span class="st new">ต้องเพิ่ม</span></td><td>ไม่มีช่องใน <code>RepairItems</code> <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr><td>จัดคนเฝ้า</td><td><code>fault.watchkeeper_status</code> <span class="st ok">มีแล้ว</span></td><td><code>Watchkeeper</code> <span class="st new">ต้องเพิ่ม</span></td><td>ไม่มีช่องใน <code>RepairItems</code> <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr><td>เหตุเร่งด่วน</td><td>คำนวณจากสภาพการใช้งานกับจัดคนเฝ้า ไม่เก็บ</td><td>ไม่ส่ง</td><td></td></tr>
+<tr><td>สถานะงานซ่อม</td><td><code>fault.repair_status</code>, <code>fault_progress.repair_status</code> <span class="st ok">มีแล้ว</span></td><td><code>RepairStatus</code> <span class="st new">ต้องเพิ่ม</span></td><td>ไม่มีช่องใน <code>RepairItems</code> <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr><td>หมายเหตุ</td><td><code>fault_progress.note</code> <span class="st ok">มีแล้ว</span></td><td><code>Note</code> <span class="st new">ต้องเพิ่ม</span></td><td>ไม่มีช่องใน <code>RepairItems</code> <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr class="grp"><td colspan="4" data-l="">เวลา โทรเลข และเลขข้อ</td></tr>
+<tr><td>เวลาแจ้งเสีย</td><td>เวลาแจ้งเสียของเหตุ <span class="st new">ต้องเพิ่ม</span> (ตอนนี้ใช้ <code>line_message.received_at</code>)</td><td><code>NotifiedAt</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>RepairItems[].date</code>, <code>time</code> <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr><td>โทรเลขแจ้งขัดข้อง</td><td><code>fault.report_telegram</code>, <code>reported_at</code> <span class="st ok">มีแล้ว</span> (แยกต้นทางกับเลข <span class="st new">ต้องเพิ่ม</span>)</td><td><code>Tg1From</code>, <code>Tg1No</code>, <code>Tg1Date</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>RepairItems[].tg1 = {from, no, date, time?}</code> <span class="st ok">ยืนยันแล้ว</span> (<code>from</code>/<code>no</code>/<code>date</code> บังคับ, <code>pics</code> ไม่บังคับ)</td></tr>
+<tr><td>โทรเลขยกเลิกขัดข้อง</td><td><code>fault.cancel_telegram</code>, <code>cancelled_at</code> <span class="st ok">มีแล้ว</span> (แยกต้นทางกับเลข <span class="st new">ต้องเพิ่ม</span>)</td><td><code>Tg2From</code>, <code>Tg2No</code>, <code>Tg2Date</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>RepairItems[].tg2 = {from, no, date, time}</code> <span class="st ok">ยืนยันแล้ว</span> (บังคับครบ 4 ช่องรวมเวลา, <code>pics</code> ไม่บังคับ)</td></tr>
+<tr><td><code>#เลขข้อ</code></td><td>เลขข้อของข้อรอซ่อม <span class="st new">ต้องเพิ่ม</span></td><td><code>ItemRef</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>RepairItems[].id</code> <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr class="grp"><td colspan="4" data-l="">ตอนปิดงาน</td></tr>
+<tr><td>ผู้แก้ไข</td><td>ช่องใหม่ใน <code>fault</code> <span class="st new">ต้องเพิ่ม</span></td><td>ไม่ส่ง</td><td>ไม่มีช่องใน <code>RepairItems</code> <span class="st ok">ยืนยันแล้ว</span> (รายชื่อคนซ่อม ส.101 เลือกจาก <code>OrgPositions</code> ใน <code>p12</code>–<code>p14</code>)</td></tr>
+<tr><td>การซ่อม (รายละเอียดการซ่อม)</td><td><code>fault.repair_detail</code> <span class="st ok">มีแล้ว</span></td><td><code>RepairDetail</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>RepairItems[].fixBy</code> <span class="st ok">ยืนยันแล้ว</span> (แอปใช้ป้าย "แก้ไขโดย *" บังคับกรอกตอนปิดงาน พิมพ์ลงข้อ 16 ส.101)</td></tr>
+<tr><td>อะไหล่</td><td><code>fault.spare_parts</code> <span class="st ok">มีแล้ว</span></td><td><code>SpareParts</code> <span class="st new">ต้องเพิ่ม</span></td><td>ไม่มีใน ส.101 <span class="st ok">ยืนยันแล้ว</span> — แยกเบิกที่ <code>Dispatch</code> (โปรเจกต์ A, ผูก <code>UsedType='barrier'</code>, <code>UsedPointId=PointID</code>)</td></tr>
+<tr><td>แจ้งความ (เลขที่แจ้งความ)</td><td><code>fault.police_report_no</code> <span class="st ok">มีแล้ว</span></td><td><code>PoliceReportNo</code> <span class="st new">ต้องเพิ่ม</span></td><td>ไม่มีช่องใน <code>RepairItems</code> / <code>IncidentLog101</code> <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr><td>คู่กรณี</td><td><code>fault.damage_party</code> <span class="st ok">มีแล้ว</span> (เปลี่ยนชื่อเป็นคู่กรณี เพิ่มช่องมี/ไม่มีและเหตุผล <span class="st new">ต้องเพิ่ม</span>)</td><td><code>Counterparty</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>IncidentLog101.HasCounterparty</code>, <code>NoCounterpartyReason</code> (บังคับตอนกดยืนยัน ส.101) <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr><td>ความเสียหาย + มูลค่า</td><td>ช่องใหม่ใน <code>fault</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>HasDamage</code>, <code>DamageAmount</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>IncidentLog101.HasDamage</code>, <code>DamageAmount</code> (บังคับตอนกดยืนยัน ส.101) <span class="st ok">ยืนยันแล้ว</span></td></tr>
+<tr class="grp"><td colspan="4" data-l="">อื่น ๆ</td></tr>
+<tr><td>รูปหน้างาน</td><td><code>line_image.attached_fault_id</code> <span class="st ok">มีแล้ว</span></td><td><code>PhotoUrls</code> <span class="st new">ต้องเพิ่ม</span></td><td><code>RepairItems[].pics</code> <span class="st ok">ยืนยันแล้ว</span> (รับลิงก์ <code>https://</code> ≤600 ตัวอักษร สูงสุด 6 รูป) · รอตกลงสิทธิ์เปิดรูปจากเครื่องเรา</td></tr>
+<tr><td>ผู้ส่ง LINE</td><td><code>line_message.sender_user_id</code> <span class="st ok">มีแล้ว</span></td><td>ไม่ส่ง</td><td></td></tr>
+<tr><td>ข้อความต้นฉบับ</td><td><code>line_message.raw_text</code> <span class="st ok">มีแล้ว</span></td><td>ไม่ส่ง</td><td></td></tr>
+</tbody>
+</table>
+</div>
+<p>แต่ละแถวในตะกร้ามีช่องควบคุมเพิ่มอีก 5 ช่อง คือ <code>BasketID</code>, <code>CreatedAt</code>, <code>Status</code> (รอหยิบ / ลงแล้ว / ผิดพลาด), <code>ProcessedAt</code> และ <code>Error</code> ช่องเหล่านี้ทำให้แอปหยิบรายการเดิมซ้ำได้โดยข้อมูลไม่ลงซ้ำ และทำให้เราเห็นว่ารายการไหนยังไม่ได้ลง</p>
+<p>ยืนยันจากโค้ด B แล้วว่าช่องที่ขึ้นว่า "ไม่มีช่อง" คือข้อมูลที่แอปแขวงเก็บงานซ่อมเป็นข้อความอิสระใน <code>RepairItems[].text</code> ที่ประชุม 18 ธ.ค. ต้องตกลงว่าจะต่อค่าเหล่านี้ท้ายข้อความ <code>text</code> หรือขอให้เจ้าของแอปเพิ่มช่อง</p>
+<div class="hit" style="margin-top:18px">
+<h3>4 ข้อควรระวังของตัวหยิบตะกร้าในโปรเจกต์ B (<code>InfraCode.gs</code>)</h3>
+<ol class="rules" style="margin-top:8px">
+<li><b>ต้องตั้ง <code>REPAIR_URG_MOBILE_ = true</code> ใน <code>try/finally</code></b> ก่อนเรียก <code>saveBarrierPointUnlocked_</code> ไม่งั้น <code>repairNormalize_</code> จะทิ้งคีย์ <code>urg</code>, <code>tg1</code>, <code>tg2</code> เงียบๆ</li>
+<li><b>กฎเวลาและโทรเลขของข้อ 🔴 (<code>urg='top'</code>)</b> ต้องมี <code>tg1{from,no,date}</code> และ <code>tg2{from,no,date,time}</code> ครบ (เวลาใบ ② บังคับ, รูป <code>pics</code> ไม่บังคับ) และเวลาเรียง <code>เกิดเหตุ ≤ รับแจ้ง ① ≤ แจ้งเสร็จ ②</code></li>
+<li><b>ข้อที่ปิดแล้วถูกล็อกถาวร</b> (<code>repairNormalize_</code> ไม่ให้แก้/ลบข้อที่มี <code>done</code>) ดังนั้นรายการ <code>"ถอน"</code> จากการ unsend หลังปิดงานแล้วต้องจัดการแยก</li>
+<li><b>ร่าง ส.101 เกิดอัตโนมัติในโปรเจกต์ C</b> แค่ลง <code>RepairItems</code> ปิดข้อ 🔴 ครบโทรเลข ①② ร่างจะขึ้นใน <code>inc101DraftsOfTeam_</code> ทันทีโดยไม่ต้องเขียนข้ามโปรเจกต์ (ตอนเติม 8 ช่องบังคับใน <code>Incident101DraftExtra</code> + คู่กรณี/ความเสียหาย ตอนยืนยัน)</li>
+</ol>
+</div>
+<p class="next"><a href="#pending">ต่อไป แผ่น 5: สิ่งที่ยังต้องตกลง →</a></p>
+</div>
+</section>
+
+<section class="band" id="pending">
+<div class="in">
+<p class="eb">แผ่น 5 · เรื่องที่ยังรอ</p>
+<h2>เรื่องที่ยังรอ</h2>
+<p class="sum">สิ่งที่ต้องได้มาหรือตกลงก่อน เหตุตัวอย่างจึงจะเดินครบ 6 ขั้นจริง ข้อ 1–2 คือขั้น 6 ในแอปแขวง ข้อ 3–5 คือฝั่งเว็บนี้</p>
+<ol class="pend">
+<li>ที่ประชุม 18 ธ.ค. ตกลงข้อเสนอ 2 เรื่องกับเจ้าของแอปแขวง: (ก) เพิ่มตัวหยิบตะกร้าในโปรเจกต์ B โดยจัดการ 4 ข้อควรระวังข้างบน (ข) เลือกวิธีเก็บ 6 ช่องที่ยังไม่มีใน <code>RepairItems</code> (ต่อท้าย <code>text</code> หรือเพิ่มช่อง) และสิทธิ์เปิดรูปหน้างาน (<code>RepairItems[].pics</code>)</li>
+<li>ส่วนที่หยิบรายการจากตะกร้าในแอปแขวงเป็นโค้ดใหม่ เจ้าของแอปต้องเป็นคนเพิ่ม (เสนอในประชุม 18 ธ.ค.)</li>
+<li>ทะเบียนแขวงอยุธยา 24 เครื่องพร้อม <code>PointID</code> (ไม่เอาชื่อและเบอร์โทร) และเก็บไฟล์ต้นทางไว้ใน <code>data/source/</code></li>
+<li>เปลี่ยนคำว่า "ผู้ก่อความเสียหาย" เป็น "คู่กรณี" ทั้งในโค้ดและในเอกสาร</li>
+<li>โปรโตไทป์สร้าง <b>LINE OA ทดสอบแยก</b> ชี้ webhook ตรงมาที่ <code>server.py</code> (รับเฉพาะข้อความตัวอักษร + ตอบการ์ด Flex จริงผ่าน LINE Reply API ไม่แตะ n8n ของ OA จริง) ใช้ฐานข้อมูลทดสอบแขวงอยุธยาและเขียนลงชีตทดสอบใหม่ที่หัวคอลัมน์เหมือนแอปแขวง</li>
+</ol>
+<p class="note">หน้านี้ทำจาก <code>docs/merge-scope/data-flow-appscript.md</code> ใช้คำศัพท์ตาม <code>CONTEXT.md</code></p>
+</div>
+</section>
+
+<script>
+{
+const b=document.getElementById('copy'),m=document.getElementById('cmsg'),t=document.getElementById('pin').textContent;
+b.addEventListener('click',async()=>{
+try{await navigator.clipboard.writeText(t);m.textContent='คัดลอกแล้ว'}
+catch(e){m.textContent='คัดลอกไม่ได้ ลองเลือกข้อความในตารางแทน'}
+});
+}
+{
+const sw=document.getElementById('sw'),side=document.getElementById('side');
+const nodes=[...sw.querySelectorAll('.nd')],edges=[...sw.querySelectorAll('.e[data-f]')];
+const name=id=>sw.querySelector(`.nd[data-id="${id}"]`).getAttribute('aria-label');
+const link=(id,l)=>{const g=document.createElement('button');g.type='button';g.className='go';g.textContent=(l?l+' · ':'')+name(id);g.addEventListener('click',()=>pick(id));return g};
+function pick(id){
+ sw.classList.toggle('sel',!!id);
+ nodes.forEach(n=>n.classList.toggle('on',n.dataset.id===id));
+ edges.forEach(e=>e.classList.toggle('hl',!!id&&(e.dataset.f===id||e.dataset.t===id)));
+ side.querySelectorAll('.det').forEach(d=>d.hidden=true);
+ document.getElementById(id?'d-'+id:'d-hint').hidden=false;
+ side.classList.toggle('open',!!id);
+ if(!id)return;
+ const i=document.getElementById('d-in'),o=document.getElementById('d-out');
+ i.replaceChildren(...edges.filter(e=>e.dataset.t===id).map(e=>link(e.dataset.f,e.dataset.l)));
+ o.replaceChildren(...edges.filter(e=>e.dataset.f===id).map(e=>link(e.dataset.t,e.dataset.l)));
+ document.getElementById('d-io').hidden=false;
+}
+nodes.forEach(n=>{
+ n.addEventListener('click',()=>pick(n.classList.contains('on')?null:n.dataset.id));
+ n.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();n.click()}});
+});
+document.getElementById('close').addEventListener('click',()=>pick(null));
+document.addEventListener('keydown',e=>{if(e.key==='Escape')pick(null)});
+}
+{
+const rows=[...document.querySelectorAll('#map tbody tr')],bs=[...document.querySelectorAll('#flt button')];
+const test={all:()=>true,new:r=>!!r.cells[1].querySelector('.new'),none:r=>r.cells[3].textContent.includes('ไม่มีช่อง'),agree:r=>r.textContent.includes('รอตกลง')||r.textContent.includes('ต้องตกลง')};
+const data=rows.filter(r=>!r.classList.contains('grp'));
+bs.forEach(b=>{const n=data.filter(test[b.dataset.f]).length;b.textContent+=' '+n;b.addEventListener('click',()=>{
+ bs.forEach(x=>x.setAttribute('aria-pressed',x===b));
+ data.forEach(r=>r.hidden=!test[b.dataset.f](r));
+ rows.filter(r=>r.classList.contains('grp')).forEach(g=>{let n=g.nextElementSibling,any=false;while(n&&!n.classList.contains('grp')){if(!n.hidden)any=true;n=n.nextElementSibling}g.hidden=!any});
+})});
+}
+</script>
+</body>
+</html>
