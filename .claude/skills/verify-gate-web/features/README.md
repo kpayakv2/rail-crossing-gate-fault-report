@@ -6,7 +6,7 @@ The maintained source for verifying what users see and do in the gate fault web 
 
 - A run started with `verify_gate.py launch --four-khaengs`, and `verify_gate.py doctor` reports `[OK]`.
 - The browser pane is on the run URL (`http://127.0.0.1:8020` or the port `launch` printed), never port 8000.
-- Seed state: 567 active gates (Khon Kaen 180), 6 open faults (all in Khon Kaen), proposals pending.
+- Seed state: Khon Kaen registry, optional draft registries when `--four-khaengs` is used, synthetic open faults in Khon Kaen, and pending proposals. Registry totals are documented with their source files in `../SKILL.md`.
 - The test password comes from the file `verify_gate.py creds` prints.
 
 ## Driving conventions
@@ -28,8 +28,8 @@ Each feature file has an H1 and one paragraph, then exactly these H2s in order: 
 
 ## Features
 
-- [Sign in and roles](./login.md): sign in, wrong password, anonymous API refused, what each role sees. **Proven end to end on 14 Dec 2026.**
-- [Report a fault](./report-fault.md): open a new fault from the registry list, one open fault per gate. **Proven end to end on 14 Dec 2026.**
-- [Update and close a fault](./close-fault.md): record progress and close a fault in the `งานค้าง` tab.
-- [Gate registry page](./gate-registry.md): search and select a gate, start a report from it, edit gate data.
-- [LINE proposals on the khaeng page](./line-proposals.md): read a LINE daily report, then confirm or dismiss the proposals.
+- [Sign in and roles](./login.md): sign in, wrong password, anonymous API refused, what each role sees. **Proven end to end.**
+- [Report a fault](./report-fault.md): open a new fault from the registry list, one open fault per gate. **Proven end to end.**
+- [Update and close a fault](./close-fault.md): record progress and close a fault in the `งานค้าง` tab. **Proven end to end.**
+- [Gate registry page](./gate-registry.md): search/select and edit tested; report-from-gate and retired-gate reactivation remain untested.
+- [LINE proposals on the khaeng page](./line-proposals.md): sample parse, single confirm, and dismiss tested; daily confirmation, batch actions, and proposal editing remain untested.

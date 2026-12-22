@@ -141,3 +141,7 @@ endpoint รับ webhook คือ `POST /webhook/line` (ตรวจลาย
 $env:PYTHONIOENCODING = "utf-8"
 python -m unittest discover -s tools -p "test_*.py" -v
 ```
+
+### ใช้ชุดทดสอบใน VS Code
+
+เปิดโฟลเดอร์รีโปใน VS Code แล้วเลือก Python interpreter 3.12 ขึ้นไป จากแถบ **Testing** จะค้นพบชุดทดสอบ `unittest` ใน `tools/` ตามคำสั่ง CI หากต้องการไล่ทีละขั้น ให้เลือก **Python: Debug unit tests (tools)** ใน Run and Debug

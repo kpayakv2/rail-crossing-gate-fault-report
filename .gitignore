@@ -21,3 +21,7 @@ data/runtime/
 data/source/บัญชีทางผ่าน/
 data/source/สถานีรถไฟ/
 data/source/ไฟล์ซ้ำ/
+# ไอดีสคริปต์และชีตทดสอบของ clasp (รีโปเป็นสาธารณะ เก็บไว้ในเครื่องเท่านั้น)
+.clasp.json
+# zip สำหรับอัปโหลด Cloudflare Pages สร้างใหม่ได้จากโฟลเดอร์ site/
+docs/merge-scope/deploy-flow/*.zip
