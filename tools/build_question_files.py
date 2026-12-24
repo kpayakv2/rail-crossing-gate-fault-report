@@ -171,7 +171,7 @@ def questions_lampang(reg: dict) -> list[Row]:
             rows.append({"topic": "พิกัด", "gate": g, "now": f"{g['lat']}, {g['lon']}",
                          "ask": f"พิกัดถูกหรือไม่ (ห่างกันตาม กม. {p['rail_m']:,} ม. แต่ตามพิกัด {p['straight_m']:,} ม.)",
                          "choices": None})
-    return rows
+    return rows + retired_rows(reg)
 
 
 def questions_kaengkhoi(reg: dict) -> list[Row]:

@@ -9,9 +9,13 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from typing import Any
+
+import openpyxl
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
+import build_ayutthaya_proto as ayp
 import build_crossing_registries as bcr
 import import_crossing_khaengs as ick
 import init_db
@@ -57,6 +61,11 @@ class TestCrossingRegistries(unittest.TestCase):
         self.assertGreaterEqual(counts["ทุ่งสง"], 120)
         self.assertGreaterEqual(counts["หาดใหญ่"], 85)
 
+        self.assertEqual(counts, {"ฉะเชิงเทรา": 106, "ศรีราชา": 88, "หัวหิน": 102, "ทุ่งสง": 131, "หาดใหญ่": 93})
+        # แถวที่ข้ามต้องอยู่ในไฟล์ให้คนตรวจ ไม่ข้ามเงียบ
+        skipped = {(k, s["source_row"]) for k, r in by_khaeng.items() for s in r["skipped"] if s["reason"].startswith("อ่าน กม.")}
+        self.assertEqual(skipped, {("ฉะเชิงเทรา", 106), ("ฉะเชิงเทรา", 165), ("ทุ่งสง", 1031)})
+
         # ฉะเชิงเทราไม่ควรมี (branch, km) ซ้ำ
         cc_pairs = [(g["branch"], g["km"]) for g in by_khaeng["ฉะเชิงเทรา"]["gates"]]
         self.assertEqual(len(cc_pairs), len(set(cc_pairs)))
@@ -72,6 +81,26 @@ class TestCrossingRegistries(unittest.TestCase):
 
         cc_kms = {g["km"] for g in by_khaeng["ฉะเชิงเทรา"]["gates"]}
         self.assertIn("045+448.40", cc_kms)
+
+    def test_hatyai_account_name_is_fixed_in_new_and_old_db(self) -> None:
+        names = {k: name for k, _, _, name in ick.CROSSING_KHAENGS}
+        self.assertEqual(names["หาดใหญ่"], "สสญ.หใ. (หาดใหญ่)")
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = pathlib.Path(tmp) / "old.db"
+            init_db.init_database(db_path=db_path, export_sql_file=False)
+            conn = sqlite3.connect(db_path)
+            conn.row_factory = sqlite3.Row
+            try:
+                conn.execute(
+                    "INSERT INTO account (username, role, khaeng, display_name, password_hash, updated_at)"
+                    " VALUES ('hatyai', 'khaeng', 'หาดใหญ่', 'สสญ.หด. (หาดใหญ่)', 'hash-เดิม', 'x')"
+                )
+                conn.commit()
+                init_db.migrate_db(conn)
+                row = conn.execute("SELECT display_name, password_hash FROM account WHERE username = 'hatyai'").fetchone()
+                self.assertEqual(tuple(row), ("สสญ.หใ. (หาดใหญ่)", "hash-เดิม"))
+            finally:
+                conn.close()
 
     def test_02_import_into_temp_db_idempotent_and_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
@@ -164,7 +193,7 @@ class TestCrossingRegistries(unittest.TestCase):
                         live_since="2026-12-15T00:00:00+07:00",
                         replay_date="2026-12-15",
                     )
-                self.assertEqual(sum(res1["added_gates"].values()), 516)
+                self.assertEqual(sum(res1["added_gates"].values()), 520)
                 self.assertEqual(res1["normalized_images"], 1)
                 self.assertEqual(res1["normalized_messages"], 1)
                 self.assertEqual(res1["promoted_ready_images"], 2)
@@ -200,6 +229,82 @@ class TestCrossingRegistries(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM proposal").fetchone()[0], props_before)
             finally:
                 conn.close()
+
+
+HEAD = ["ลำดับ\nที่", "รหัส", "ระหว่างสถานี", "ชื่อถนน", "ศูนย์กลาง", "ระหว่าง\nเสาโทรเลข", "Longitude", "Latitude",
+        "ประเภท\nทางผ่าน", "", "", "", "", "อำเภอ", "จังหวัด", "ในพื้นที่\nสสญ."]
+
+
+def make_ledger(path: pathlib.Path, rows: dict[str, dict[int, list[Any]]]) -> pathlib.Path:
+    """สมุดงานจำลองที่จัดคอลัมน์เหมือนบัญชีทางผ่าน (CI ไม่มีไฟล์จริง)"""
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for sheet in ("สายเหนือ", "สายตะวันออกเฉียงเหนือ", "สายใต้", "สายตะวันออก"):
+        ws = wb.create_sheet(sheet)
+        for c, h in enumerate(HEAD, 1):
+            ws.cell(3, c, h)
+        for r, (between, road, km, kind, khaeng) in rows.get(sheet, {}).items():
+            for c, v in ((3, between), (4, road), (5, km), (9, kind), (16, khaeng)):
+                ws.cell(r, c, v)
+    wb.save(path)
+    return path
+
+
+class TestSplitByKhaengColumn(unittest.TestCase):
+    def build(self, rows: dict[str, dict[int, list[Any]]]) -> dict[str, dict[str, Any]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            return bcr.build_all(make_ledger(pathlib.Path(tmp) / "l.xlsx", rows))
+
+    def test_khaeng_comes_from_the_column_not_the_row_range(self) -> None:
+        out = self.build({"สายตะวันออก": {
+            333: ["ก - ข", "ถ.หนึ่ง", "103+000.00", "ข.1", "สสญ.ฉท."],
+            334: ["ข - ค", "ถ.สอง", "103+664.00", "ข.1", "สสญ.ศช."],
+        }})
+        self.assertEqual([g["km"] for g in out["ฉะเชิงเทรา"]["gates"]], ["103+000.00"])
+        moved = out["ศรีราชา"]["gates"][0]
+        self.assertEqual((moved["km"], moved["ton"], moved["road"], moved["source_row"]),
+                         ("103+664.00", "ศรีราชา ที่ชลบุรี", "ถ.สอง", 334))
+        self.assertTrue(moved["ton_uncertain"])
+        self.assertFalse(out["ฉะเชิงเทรา"]["gates"][0]["ton_uncertain"])
+
+    def test_gate_outside_the_known_rows_is_not_dropped(self) -> None:
+        out = self.build({"สายใต้": {113: ["ก - ข", None, "98+006.00", "ข.1", "สสญ.หห."]}})
+        g = out["หัวหิน"]["gates"][0]
+        self.assertEqual((g["km"], g["ton"], g["road"]), ("098+006.00", "เพชรบุรี", "ไม่มีข้อมูล"))
+
+    def test_skipped_rows_are_listed_with_reason(self) -> None:
+        out = self.build({"สายตะวันออก": {
+            60: ["ก - ข", None, "45+000.00", "ข.1", "สสญ.ฉท."],
+            106: ["ข - ค", None, "130+794.60 (ยธ.130+744.60)", "ก.1", "สสญ.ฉท."],
+            200: ["ก - ข", None, "45+000.00", "ข.1", "สสญ.ฉท."],
+            300: ["ง - จ", None, "80+000.00", "ข.1", None],
+            301: ["ง - จ", None, "81+000.00", "Overpass", "สสญ.ฉท."],
+        }})
+        got = {s["source_row"]: s["reason"] for s in out["ฉะเชิงเทรา"]["skipped"]}
+        self.assertEqual(set(got), {106, 200, 300})
+        self.assertIn("อ่าน กม.", got[106])
+        self.assertIn("แถว 60", got[200])
+        self.assertIn("ช่องแขวง", got[300])
+        self.assertEqual(out["ฉะเชิงเทรา"]["not_gate_rows"], {"Overpass": 1})
+
+    def test_ayutthaya_uses_the_column_and_never_makes_up_values(self) -> None:
+        rows = {"สายเหนือ": {
+            77: ["ก - ข", "ถ.หนึ่ง", "69+582.00", "ข.1", "สสญ.อย."],
+            78: ["ข - ค", None, "70+000.00", "ข.1", "สสญ.นว."],
+            140: [None, None, "146+000.00", "ก.1", "สสญ.อย."],
+        }}
+        with tempfile.TemporaryDirectory() as tmp:
+            reg = ayp.build_ayutthaya_draft_registry(make_ledger(pathlib.Path(tmp) / "l.xlsx", rows))
+        self.assertEqual([g["km"] for g in reg["gates"]], ["069+582.00", "146+000.00"])
+        self.assertEqual([g["point_id"] for g in reg["gates"]], [None, None])
+        self.assertEqual(reg["gates"][1]["between"], "ไม่มีข้อมูล")
+
+    def test_real_ayutthaya_file_with_blanks_stays_blank(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / "real.csv"
+            src.write_text("km,point_id,type,ton\n69+582.00,,,\n", encoding="utf-8")
+            g = ayp.import_real_ayutthaya_registry(src)["gates"][0]
+        self.assertEqual((g["point_id"], g["type"], g["ton"], g["source_row"]), (None, "ไม่มีข้อมูล", "ไม่มีข้อมูล", 2))
 
 
 if __name__ == "__main__":

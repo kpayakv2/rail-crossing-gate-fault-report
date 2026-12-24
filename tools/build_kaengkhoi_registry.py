@@ -82,6 +82,8 @@ def build_gate(r: list[str]) -> dict[str, Any]:
 
     return {
         "seq": int(r[0]),
+        "source_sheet": "ตารางใน PDF (นับตามช่องลำดับ)",
+        "source_row": int(r[0]),
         "km": km,
         "km_raw": r[1],
         "km_meters": meters,

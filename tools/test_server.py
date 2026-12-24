@@ -1146,6 +1146,53 @@ class TestMultiKhaengServer(unittest.TestCase):
         names = {s["khaeng_name"] for s in boot["khaeng_settings"]}
         self.assertEqual(names, {"ขอนแก่น", "ลำชี", "นครสวรรค์", "ลำปาง", "แก่งคอย"})
 
+    def test_00_gate_code_source_and_confirmation(self) -> None:
+        """รหัสและที่มาส่งถึงหน้าเว็บ แขวงเจ้าของยืนยันได้ และแก้รหัสผ่านหน้าเว็บไม่ได้"""
+        _, boot = self.request_json("GET", "/api/bootstrap", as_user="lampang")
+        everything = boot["gates"] + boot["retired_gates"]
+        codes = [g["gate_code"] for g in everything]
+        self.assertNotIn(None, codes)
+        self.assertEqual(len(codes), len(set(codes)))
+        self.assertEqual({g["gate_status"] for g in boot["retired_gates"]}, {"ยกเลิกแล้ว"})
+        mine = [g for g in boot["gates"] if g["khaeng"] == "ลำปาง"]
+        gate = next(g for g in mine if not g["pending_confirm"])
+        asked = next(g for g in mine if g["pending_confirm"])
+        self.assertTrue(gate["source_file"] and gate["source_row"] and gate["road"])
+        self.assertIsNone(gate["confirmed_at"])
+
+        url = f"/api/gates/{gate['id']}/confirm"
+        self.assertEqual(self.request_json("POST", url, {}, as_user="lampang")[0], 400)
+        self.assertEqual(self.request_json("POST", url, {"recorder_name": "ก"}, as_user="lamchi")[0], 403)
+        self.assertEqual(self.request_json("POST", url, {"recorder_name": "ก"}, as_user="hq")[0], 403)
+        st, res = self.request_json("POST", f"/api/gates/{asked['id']}/confirm", {"recorder_name": "ก"}, as_user="lampang")
+        self.assertEqual(st, 409)
+        self.assertIn("คำถาม", res["error"])
+
+        st, res = self.request_json("POST", url, {"recorder_name": "ช่างทดสอบ"}, as_user="lampang")
+        self.assertEqual(st, 200, res)
+        self.assertEqual(res["gate"]["confirmed_by"], "ช่างทดสอบ")
+        self.assertTrue(res["gate"]["confirmed_at"])
+        _, detail = self.request_json("GET", f"/api/gates/{gate['id']}", as_user="lampang")
+        self.assertEqual(detail["gate"]["confirmed_by"], "ช่างทดสอบ")
+        self.assertEqual(detail["registry_history"][0]["change_kind"], "gate_confirm")
+        self.assertEqual(self.request_json("POST", url, {"recorder_name": "อีกคน"}, as_user="lampang")[0], 409)
+
+        st, _ = self.request_json("POST", f"/api/gates/{gate['id']}/edit",
+                                  {"changes": {"gate_code": "ลป-999"}, "reason": "x", "recorder_name": "ก"}, as_user="lampang")
+        self.assertIn(st, (400, 403))
+
+    def test_00_retiring_a_gate_sets_status(self) -> None:
+        conn = self.ctx.connect()
+        try:
+            g = conn.execute("SELECT * FROM gate WHERE khaeng = 'ขอนแก่น' AND gate_status = 'ปกติ' LIMIT 1").fetchone()
+            srv._apply_gate_field_update(conn, g, field_name="is_active", new_val=0, change_kind="retire_gate", source_date=None,
+                                         source_label=None, reason="x", actor="x", account_username=None, ts="2026-12-24T00:00:00+07:00")
+            row = conn.execute("SELECT is_active, gate_status, gate_code FROM gate WHERE id = ?", (g["id"],)).fetchone()
+            self.assertEqual(tuple(row), (0, "ยกเลิกแล้ว", g["gate_code"]))
+        finally:
+            conn.rollback()
+            conn.close()
+
     def test_00_frontend_loads_from_db_without_demo_fallback(self) -> None:
         # 1. ตรวจ HTTP headers สำหรับหน้าเว็บ (ต้องไม่ cache เพื่อไม่ให้ค้างไฟล์เก่า)
         with urllib.request.urlopen(f"{self.base_url}/", timeout=5) as resp:
@@ -1376,11 +1423,11 @@ function runScenario(sc) {
         st_rst, _ = self.request_json("POST", "/api/reset", {}, as_user="khonkaen")
         self.assertEqual(st_rst, 403)
 
-        # 3. ดึง bootstrap ดูยอดทะเบียน 5 แขวง (567 active + 15 retired) และตรวจการซ่อนข้อมูล LINE
+        # 3. ดึง bootstrap ดูยอดทะเบียน 5 แขวง (567 active + 17 retired) และตรวจการซ่อนข้อมูล LINE
         st_b, boot = self.request_json("GET", "/api/bootstrap", as_user="hq")
         self.assertEqual(st_b, 200)
         self.assertEqual(len(boot["gates"]), 567)
-        self.assertEqual(len(boot["retired_gates"]), 15)
+        self.assertEqual(len(boot["retired_gates"]), 17)
         for m in boot["line_messages"]:
             self.assertNotIn("group_id", m)
             self.assertNotIn("sender_user_id", m)

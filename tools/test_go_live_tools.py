@@ -39,7 +39,7 @@ class TestGoLiveTools(unittest.TestCase):
             manifest = bgd.backup_gate_data(data_dir, bak_dir)
             self.assertEqual(manifest["db_integrity"], "ok")
             self.assertEqual(manifest["db_filename"], "khonkaen.db")
-            self.assertEqual(manifest["counts"]["gate"], 567 + 15)
+            self.assertEqual(manifest["counts"]["gate"], 567 + 17)
             self.assertTrue((bak_dir / "khonkaen.db").is_file())
             self.assertTrue((bak_dir / "backup_manifest.json").is_file())
             self.assertEqual((bak_dir / "images" / "2026-12" / "test.png").read_bytes(), b"PNG-FAKE-DATA-123")

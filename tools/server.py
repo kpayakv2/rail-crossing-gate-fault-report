@@ -1706,6 +1706,8 @@ def _apply_gate_field_update(
 
     old_val = gate_row[field_name]
     db_val = int(new_val) if field_name == "is_active" else new_val
+    if field_name == "is_active" and db_val == 0:
+        conn.execute("UPDATE gate SET gate_status = 'ยกเลิกแล้ว' WHERE id = ?", (gid,))
     if field_name == "open_date":
         iso_chk = parse_date_to_iso(str(new_val or ""))
         if iso_chk or (re.search(r"\b2[45]\d{2}\b", str(new_val or "")) and not plr.is_impossible_date(new_val)):
@@ -4307,6 +4309,11 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 self._handle_edit_gate(int(m_gate_edit.group(1)), data)
                 return
 
+            m_gate_confirm = re.fullmatch(r"/api/gates/(\d+)/confirm", path)
+            if m_gate_confirm:
+                self._handle_confirm_gate(int(m_gate_confirm.group(1)), data)
+                return
+
             m_gate_react = re.fullmatch(r"/api/gates/(\d+)/propose-reactivate", path)
             if m_gate_react:
                 self._handle_propose_reactivate_gate(int(m_gate_react.group(1)), data)
@@ -5280,6 +5287,45 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 finally:
                     conn.close()
             self.send_json(HTTPStatus.OK, {"ok": True, "gate": updated_gate, "changed_fields": changed_fields})
+
+        def _handle_confirm_gate(self, gate_id: int, data: dict[str, Any]) -> None:
+            """แขวงยืนยันว่าข้อมูลเครื่องนี้ถูกต้อง ป้าย "รอแขวงยืนยัน" จึงหายไป"""
+            ts = now_iso()
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    gate = conn.execute("SELECT * FROM gate WHERE id = ?", (gate_id,)).fetchone()
+                    auth = self._require_khaeng_writer(conn, data, target_khaeng=gate["khaeng"] if gate else None)
+                    if not auth:
+                        return
+                    sess, actor = auth
+                    if not gate:
+                        self.send_json(HTTPStatus.NOT_FOUND, {"error": "ไม่พบเครื่องกั้นที่ระบุ"})
+                        return
+                    if gate["confirmed_at"]:
+                        self.send_json(HTTPStatus.CONFLICT, {"error": f"{gate['confirmed_by']} ยืนยันเครื่องกั้นนี้แล้ว"})
+                        return
+                    if conn.execute("SELECT 1 FROM gate_pending_flag WHERE gate_id = ? AND status = 'pending'", (gate_id,)).fetchone():
+                        self.send_json(HTTPStatus.CONFLICT, {"error": "เครื่องกั้นนี้ยังมีคำถามที่รอคำตอบ ตอบให้ครบก่อนยืนยันทั้งเครื่อง"})
+                        return
+                    conn.execute(
+                        "UPDATE gate SET confirmed_by = ?, confirmed_at = ?, pending_confirm = NULL, updated_at = ? WHERE id = ?",
+                        (actor, ts, ts, gate_id),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO registry_history (
+                            gate_id, change_kind, field_name, old_value, new_value, source_date, source_label,
+                            reason, confirmed_by, confirmed_at, account_username
+                        ) VALUES (?, 'gate_confirm', 'confirmed_at', 'รอแขวงยืนยัน', 'ยืนยันแล้ว', ?, 'ยืนยันบนเว็บ', 'แขวงยืนยันข้อมูลเครื่องกั้น', ?, ?, ?)
+                        """,
+                        (gate_id, ts[:10], actor, ts, sess["username"]),
+                    )
+                    ctx.commit_and_export(conn)
+                    updated = dict(conn.execute("SELECT * FROM gate WHERE id = ?", (gate_id,)).fetchone())
+                finally:
+                    conn.close()
+            self.send_json(HTTPStatus.OK, {"ok": True, "gate": updated})
 
         def _handle_propose_reactivate_gate(self, gate_id: int, data: dict[str, Any]) -> None:
             reason = str(data.get("reason") or "").strip()

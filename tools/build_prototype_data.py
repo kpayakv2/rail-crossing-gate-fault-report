@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import pathlib
 
+import gate_codes
+
 
 def main() -> None:
     root = pathlib.Path(__file__).resolve().parent.parent
@@ -16,7 +18,10 @@ def main() -> None:
     line_sample = (root / "data" / "source" / "รายงานประจำวัน-LINE-2569-11-09.txt").read_text(encoding="utf-8")
 
     payload = {
-        "registryKhonkaen": reg["gates"],
+        "registryKhonkaen": [
+            {**g, "gate_code": e["code"], **{f: e[f] for f in gate_codes.SOURCE_FIELDS}}
+            for g, e in zip(reg["gates"], gate_codes.require_entries(reg))
+        ],
         "registryMeta": {
             "total": reg["total"],
             "dateWarningCount": reg["date_warning_count"],

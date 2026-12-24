@@ -314,7 +314,8 @@ class TestPrototypeEndToEnd(unittest.TestCase):
             )
             conn.commit()
             b1 = conn.execute("SELECT * FROM app_basket ORDER BY id DESC LIMIT 1").fetchone()
-            self.assertEqual((b1["action"], b1["level"], b1["point_id"]), ("open", "top", "BP-AY-002"))
+            self.assertEqual((b1["action"], b1["level"], b1["point_id"]), ("open", "top", None),
+                             "ทะเบียนร่างไม่มี PointID ต้องเว้นว่าง ห้ามใช้ กม. แทน")
         finally:
             conn.close()
 
@@ -512,7 +513,7 @@ class TestPrototypeEndToEnd(unittest.TestCase):
         self.assertEqual(len(props), 1)
         p = props[0]
         self.assertEqual((p["status"], p["proposal_kind"], p["khaeng_name"]), ("pending", "open_fault", "อยุธยา"))
-        self.assertEqual(p["point_id"], "BP-AY-002")
+        self.assertIsNone(p["point_id"])
         self.assertIn("ไฟวาบไม่ติด", p["raw_text"])
         # ต้องไม่เผย id กลุ่ม/ผู้ใช้ออกไปทางหน้านี้
         dumped = json.dumps(self._state(), ensure_ascii=False)
