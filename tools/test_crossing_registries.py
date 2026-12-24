@@ -19,6 +19,7 @@ import build_ayutthaya_proto as ayp
 import build_crossing_registries as bcr
 import import_crossing_khaengs as ick
 import init_db
+import parse_line_report as plr
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
@@ -229,6 +230,63 @@ class TestCrossingRegistries(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM proposal").fetchone()[0], props_before)
             finally:
                 conn.close()
+
+
+# ข้อความแต่งขึ้นทั้งหมด ไม่ใช่ข้อความจาก LINE จริง
+CC_ABBR_TEXTS = (
+    "รายงานสมมติ แขวง สสญ.ฉท.\nประจำวันที่ 1 ม.ค. 70\n1) กม.999+999.99 คานลงช้า",
+    "แจ้งเหตุสมมติ สสญ.ฉท. กม.999+999.99 คานไม่ลง",
+    "[รูปรายงาน แขวง สสญ.ฉท. 1 มกราคม 2570]",
+    "ข้อความสมมติ ในเขตแขวง สสญ.ฉท. (ทดสอบ แขวง สสญ.ฉท. ซ้ำ)",
+)
+
+
+class TestImportKeepsOriginalLineText(unittest.TestCase):
+    def test_import_normalizes_khaeng_name_and_keeps_raw_text(self) -> None:
+        # khaeng_name มีทั้งตัวย่อที่เคยรับเข้ามา และชื่อเต็มที่ระบบรับเข้าใหม่เก็บอยู่แล้ว
+        stored_names = ("แขวง สสญ.ฉท.", "สสญ.ฉท.", "แขวง สสญ.ฉท.", "ฉะเชิงเทรา")
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = pathlib.Path(tmp) / "raw.db"
+            init_db.init_database(db_path=db_path, export_sql_file=False)
+            conn = sqlite3.connect(db_path)
+            conn.row_factory = sqlite3.Row
+            try:
+                ids: list[int] = []
+                with conn:
+                    for text, name in zip(CC_ABBR_TEXTS, stored_names):
+                        cur = conn.execute(
+                            "INSERT INTO line_message (message_kind, raw_text, received_at, khaeng_name, khaeng_status)"
+                            " VALUES ('daily_report', ?, '2027-01-01T01:00:00Z', ?, 'resolved')",
+                            (text, name),
+                        )
+                        ids.append(cur.lastrowid)
+
+                def stored() -> list[tuple[str, str]]:
+                    return [
+                        tuple(conn.execute("SELECT raw_text, khaeng_name FROM line_message WHERE id = ?", (i,)).fetchone())
+                        for i in ids
+                    ]
+
+                expected = [(text, "ฉะเชิงเทรา") for text in CC_ABBR_TEXTS]
+                with conn:
+                    res1 = ick.import_crossing_khaengs(conn, live_since="2027-01-01T00:00:00+07:00")
+                self.assertEqual(stored(), expected)
+                self.assertEqual(res1["normalized_messages"], 3)
+
+                with conn:
+                    res2 = ick.import_crossing_khaengs(conn, live_since="2027-01-01T00:00:00+07:00")
+                self.assertEqual(stored(), expected)
+                self.assertEqual(res2["normalized_messages"], 0)
+            finally:
+                conn.close()
+
+    def test_reader_knows_chachoengsao_abbr_in_original_text(self) -> None:
+        for text in CC_ABBR_TEXTS:
+            with self.subTest(text=text):
+                self.assertEqual(plr.detect_khaeng_in_text(text)[0], "ฉะเชิงเทรา")
+        for name in ("สสญ.ฉท.", "แขวง สสญ.ฉท."):
+            with self.subTest(name=name):
+                self.assertEqual(plr.normalize_khaeng_name(name), "ฉะเชิงเทรา")
 
 
 HEAD = ["ลำดับ\nที่", "รหัส", "ระหว่างสถานี", "ชื่อถนน", "ศูนย์กลาง", "ระหว่าง\nเสาโทรเลข", "Longitude", "Latitude",
