@@ -3,7 +3,7 @@
 
 - เพิ่มเข้าฐานข้อมูลเดิมแบบ idempotent โดยไม่กระทบ 5 แขวงเดิมและไม่แตะ DEFAULT_ACCOUNTS ใน init_db.py
 - สร้างบัญชีผู้ใช้และ khaeng_setting (auto_apply_enabled = 1) ให้ครบ 5 แขวง
-- ปรับชื่อ 'แขวง สสญ.ฉท.' / 'สสญ.ฉท.' ที่เคยรับเข้ามาแล้วให้เป็น 'ฉะเชิงเทรา'
+- ปรับ khaeng_name 'แขวง สสญ.ฉท.' / 'สสญ.ฉท.' ที่เคยรับเข้ามาแล้วให้เป็น 'ฉะเชิงเทรา' โดยไม่แก้ข้อความต้นฉบับ (raw_text)
 - เลื่อนรูป 'other_district' ของ 5 แขวงเป็น 'report_ready' และสามารถ replay วันที่ระบุ (เช่น 2026-12-15) เพื่อสร้างข้อเสนอได้
 """
 
@@ -150,7 +150,8 @@ def import_crossing_khaengs(
             (username, khaeng, display_name, init_db.SEED_TIMESTAMP),
         )
 
-    # ปรับชื่อ 'แขวง สสญ.ฉท.' / 'สสญ.ฉท.' เดิมให้เป็น 'ฉะเชิงเทรา'
+    # ปรับชื่อ 'แขวง สสญ.ฉท.' / 'สสญ.ฉท.' เดิมใน khaeng_name ให้เป็น 'ฉะเชิงเทรา'
+    # ห้ามแก้ raw_text: เป็นข้อความ LINE ต้นฉบับ (หลักฐานต้นทาง) ตัวอ่านรายงานรู้จักตัวย่ออยู่แล้ว
     alias_placeholders = ",".join("?" for _ in CHACHOENGSAO_ALIASES)
     cur_img_norm = conn.execute(
         f"UPDATE line_image SET khaeng_name = 'ฉะเชิงเทรา' WHERE khaeng_name IN ({alias_placeholders})",
@@ -160,11 +161,6 @@ def import_crossing_khaengs(
         f"UPDATE line_message SET khaeng_name = 'ฉะเชิงเทรา' WHERE khaeng_name IN ({alias_placeholders})",
         CHACHOENGSAO_ALIASES,
     )
-    for alias in CHACHOENGSAO_ALIASES:
-        conn.execute(
-            "UPDATE line_message SET raw_text = REPLACE(raw_text, ?, 'ฉะเชิงเทรา') WHERE khaeng_name = 'ฉะเชิงเทรา' AND raw_text LIKE ?",
-            (alias, f"%{alias}%"),
-        )
 
     # อัปเดต triage_status ของรูปในระบบที่เคยติด other_district ให้พร้อมใช้งาน
     kh_placeholders = ",".join("?" for _ in new_khaeng_names)
