@@ -1896,6 +1896,29 @@
     return `เหลือ ${hrs} ชม. ${mins} นาที ก่อนลบอัตโนมัติ`;
   }
 
+  // ช่องวันที่ที่ไม่มีในปฏิทิน และคนแขวงยังไม่ได้เลือกวันที่ถูก
+  function missingDates(p) {
+    const ed = state.propEdits[p.id] || {};
+    return Object.keys(p.unreadable_dates || {}).filter(f => !ed[f]);
+  }
+
+  // รายงานประจำวันที่อ่านวันที่ไม่ได้ แสดงจนกว่าแขวงจะยืนยันข้อมูลของวันที่รับหรือหลังจากนั้น
+  function renderUnreadableReportSection(khaengName) {
+    const msgs = state.lineMessages.filter(m =>
+      m.khaeng_name === khaengName && !m.is_unsent && String(m.khaeng_note || '').startsWith('อ่านวันที่ไม่ได้') &&
+      !state.dailyConfirmations.some(c => c.khaeng === khaengName && c.confirm_date >= String(m.received_at).slice(0, 10)));
+    if (!msgs.length) return '';
+    return `
+      <section class="card" style="border-color:#F79009">
+        <h2 style="margin:0 0 6px;font-size:17px">รายงานประจำวันที่อ่านวันที่ไม่ได้ (${msgs.length} รายการ)</h2>
+        ${msgs.map(m => `
+          <div style="font-size:12px;color:var(--amber);margin:8px 0 4px">ข้อความ LINE #${m.id} · รับเข้า ${escapeHtml(formatThaiShortDate(m.received_at, false))} · ${escapeHtml(m.khaeng_note)}</div>
+          <pre style="margin:0;white-space:pre-wrap;font:inherit;font-size:13px;background:#F9FAFB;padding:8px;border-radius:6px">${escapeHtml(m.raw_text || '')}</pre>
+        `).join('')}
+      </section>
+    `;
+  }
+
   function renderProposalImagePreview(p) {
     const imgs = getProposalImages(p);
     if (!imgs.length) return '';
@@ -2253,7 +2276,7 @@
                 const autoAppliedProps = scopedProps.filter(p => p.status === 'auto_applied').slice().reverse();
                 const reviewedProps = scopedProps.filter(p => p.status !== 'pending' && p.status !== 'auto_applied');
                 const canBatchConfirm = p => {
-                  if (p.status !== 'pending' || !p.gate_id) return false;
+                  if (p.status !== 'pending' || !p.gate_id || missingDates(p).length) return false;
                   const g = findGateAnyById(p.gate_id);
                   if (p.proposal_kind === 'open_fault' && (p.km_match_status === 'ยกเลิกแล้ว' || (g && g.is_active === 0))) return false;
                   return p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress' || p.proposal_kind === 'registry_change';
@@ -2372,6 +2395,14 @@
                             </select>`)}</div>`
                           : '';
 
+                        const badDates = Object.entries((p.status === 'pending' && p.unreadable_dates) || {});
+                        const reviewReason = p.status !== 'pending' ? ''
+                          : badDates.length ? `อ่านวันที่ไม่ได้: ${[...new Set(badDates.map(([, v]) => v))].join(', ')} ไม่มีในปฏิทิน` : (payload.review_reason || '');
+                        const reasonHtml = reviewReason ? `<div class="banner banner-amber" style="margin-top:6px;padding:6px 8px;font-size:12px">${escapeHtml(reviewReason)}</div>` : '';
+                        const badDateHtml = (badDates.length && canEdit) ? `<div class="grid-mini" style="margin-top:6px">${badDates.map(([f, v]) =>
+                          field('peDate_' + f + p.id, `${f === 'cancelled_at' ? 'วันที่ยกเลิกขัดข้อง' : 'วันที่แจ้งขัดข้อง'}ที่ถูก (อ่านได้ ${v}) ข้อเสนอ #${p.id} *`, a =>
+                            `<input type="date" ${a} class="inp inp-prop-edit mini" data-id="${p.id}" data-field="${f}" value="${escapeHtml(ed[f] || '')}">`)).join('')}</div>` : '';
+
                         const isEditableKind = p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress';
                         let editBoxHtml = '';
                         if (p.status === 'pending' && canEdit && isEditableKind && state.propEditOpen[p.id]) {
@@ -2430,7 +2461,9 @@
                                 ${statusBadge}
                               </div>
                               <div style="font-size:13px">${detailHtml}</div>
+                              ${reasonHtml}
                               ${gateSelectHtml}
+                              ${badDateHtml}
                               ${statusChoiceHtml}
                               ${editBoxHtml}
                               ${actionHtml}
@@ -2524,6 +2557,7 @@
           </section>
         ` : ''}
       ` : ''}
+      ${state.apiMode ? renderUnreadableReportSection(u.name) : ''}
       ${state.apiMode ? renderUnknownLineQueueSection(u.name, canEdit) : ''}
       ${state.apiMode ? renderOtherImagesSection(u.name, canEdit) : ''}
       ${state.apiMode ? renderDistrictLineImagesSection(u.name) : ''}
@@ -3450,7 +3484,7 @@
         btnConfirmBatch.onclick = () => {
           const ids = Object.keys(state.propBatchSel).filter(k => state.propBatchSel[k]).map(Number).filter(pid => {
             const p = state.proposals.find(x => x.id === pid);
-            if (!p || p.status !== 'pending' || !p.gate_id) return false;
+            if (!p || p.status !== 'pending' || !p.gate_id || missingDates(p).length) return false;
             const g = findGateAnyById(p.gate_id);
             if (p.proposal_kind === 'open_fault' && (p.km_match_status === 'ยกเลิกแล้ว' || (g && g.is_active === 0))) return false;
             return true;
@@ -3509,7 +3543,7 @@
         btnConfirmAllMatched.onclick = () => {
           const matched = state.proposals.filter(p =>
             (p.khaeng_name ? p.khaeng_name === state.activeKhaeng : state.activeKhaeng === 'ขอนแก่น') &&
-            p.status === 'pending' && p.gate_id && p.km_match_status !== 'ยกเลิกแล้ว' &&
+            p.status === 'pending' && p.gate_id && !missingDates(p).length && p.km_match_status !== 'ยกเลิกแล้ว' &&
             (p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress')
           ).map(p => p.id);
           return runBatchConfirm(matched);
