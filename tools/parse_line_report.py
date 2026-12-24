@@ -10,6 +10,8 @@ import re
 from collections import Counter
 from typing import Any
 
+import daily_report_lines as drl
+
 THAI_DIGITS = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
 
 THAI_MONTHS = [
@@ -37,6 +39,10 @@ _THAI_DATE_PREFIX_RE = re.compile(
     r"(?:วัน\s*)?(?:จันทร์|อังคาร|พุธ|พฤหัสบดี|พฤหัส|ศุกร์|เสาร์|อาทิตย์)\s*(?:ที่\s*)?|"
     r"ประจำ\s*วันที่\s*|วันที่\s*)"
 )
+
+
+# จำนวนที่บอกคนหลังอ่านรายงานประจำวัน
+REPORT_COUNT_KEYS = ("items_count", "unread_count", "station_count", "inactive_count")
 
 
 def _strip_thai_date_prefix(raw: str) -> str:
@@ -285,8 +291,30 @@ def extract_telegram_and_date(text: str) -> tuple[str, str]:
     return tel, date_txt
 
 
+def _report_item(
+    raw_km: str, body: str, scope: str, report_date: str, gates: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """ข้อมูลของเครื่องกั้นหนึ่งเครื่องจากข้อความหนึ่งรายการ"""
+    km_res = match_km(raw_km, gates) if raw_km else {"status": "ไม่พบ กม.", "matched": False}
+    tel, fault_date = extract_telegram_and_date(body)
+    work_status = extract_work_status(body)
+    return {
+        "scope": scope or "ไม่ระบุ",
+        "raw_km": raw_km,
+        "km_match": km_res,
+        "km_display": km_res["matched_gate"]["km"] if km_res.get("matched") else raw_km,
+        "symptom": extract_symptom(body) or "ยังไม่ระบุ",
+        "cause": extract_cause(body),
+        "work_status": work_status or "—",
+        "telegram": tel or "—",
+        "date": fault_date or report_date,
+        "is_closed_today": work_status == "แก้ไขแล้ว",
+        "raw_text": body,
+    }
+
+
 def parse_line_message(text: str, gates: list[dict[str, Any]]) -> dict[str, Any]:
-    """อ่านข้อความรายงานประจำวันจาก LINE แล้วแยกข้อมูลแต่ละจุดพร้อมจับคู่ กม. กับทะเบียน"""
+    """อ่านเฉพาะรายการที่ขึ้นต้นแบบ "1)" ใช้กับข้อความแจ้งเหตุระหว่างวัน (รายงานประจำวันใช้ parse_daily_report)"""
     lines = [ln.strip() for ln in to_arabic(text).splitlines() if ln.strip()]
     report_date = ""
     scope_section = ""
@@ -326,25 +354,7 @@ def parse_line_message(text: str, gates: list[dict[str, Any]]) -> dict[str, Any]
 
             m_km = re.search(r"(?:กม\.?\s*)?((?:สทบ\.?\s*)?\d+(?:\+\d+(?:\.\d+)?|/\d+(?:-\d+)?))", body)
             raw_km = m_km.group(1).strip() if m_km else ""
-            km_res = match_km(raw_km, gates) if raw_km else {"status": "ไม่พบ กม.", "matched": False}
-            tel, fault_date = extract_telegram_and_date(body)
-            work_status = extract_work_status(body)
-            symptom = extract_symptom(body)
-            cause = extract_cause(body)
-
-            items.append({
-                "scope": scope_section or "ไม่ระบุ",
-                "raw_km": raw_km,
-                "km_match": km_res,
-                "km_display": km_res["matched_gate"]["km"] if km_res.get("matched") else raw_km,
-                "symptom": symptom or "ยังไม่ระบุ",
-                "cause": cause,
-                "work_status": work_status or "—",
-                "telegram": tel or "—",
-                "date": fault_date or report_date,
-                "is_closed_today": work_status == "แก้ไขแล้ว",
-                "raw_text": body,
-            })
+            items.append(_report_item(raw_km, body, scope_section, report_date, gates))
         i += 1
 
     return {
@@ -352,6 +362,32 @@ def parse_line_message(text: str, gates: list[dict[str, Any]]) -> dict[str, Any]
         "items_count": len(items),
         "items": items,
         "out_of_service": out_of_service,
+    }
+
+
+def parse_daily_report(text: str, gates: list[dict[str, Any]]) -> dict[str, Any]:
+    """อ่านรายงานประจำวันทุกรูปแบบที่พบ คืนรายการเครื่องกั้น พร้อมสิ่งที่แยกออกและบรรทัดที่อ่านไม่ออก"""
+    norm = to_arabic(text)
+    m_date = re.search(r"ประจำวันที่\s*(\d{1,2}\s*[^\d\s]+\s*\d{2,4})", norm)
+    report_date = normalize_thai_date(m_date.group(1)) if m_date else ""
+    entries = drl.read_entries(norm)
+    items = [
+        _report_item(km, e.text, e.scope, report_date, gates)
+        for e in entries if e.kind == drl.FAULT for km in e.kms
+    ]
+    unread = [{"text": e.text, "kms": e.kms, "reason": e.reason} for e in entries if e.kind == drl.UNREAD]
+    return {
+        "report_date": report_date,
+        "items_count": len(items),
+        "items": items,
+        "out_of_service": [
+            {"raw_km": km, "match": match_km(km, gates), "note": e.text}
+            for e in entries if e.kind == drl.NOT_IN_USE for km in e.kms
+        ],
+        "unread": unread,
+        "unread_count": len(unread),
+        "station_count": sum(e.kind == drl.STATION for e in entries),
+        "inactive_count": sum(len(e.kms) for e in entries if e.kind == drl.INACTIVE),
     }
 
 
@@ -813,19 +849,56 @@ def _build_type_mismatch_proposals(
     return out
 
 
+def _unread_line_proposal(unread: dict[str, Any], report_date: str, gates: list[dict[str, Any]]) -> dict[str, Any]:
+    """บรรทัดที่อ่านไม่ออก: ไม่ผูกเครื่องกั้นให้ จึงไม่มีทางนำเข้าอัตโนมัติ คนเลือกเครื่องกั้นเองหรือปัดตก"""
+    candidates: list[dict[str, Any]] = []
+    for km in unread["kms"]:
+        res = match_km(km, gates)
+        found = [_candidate_dict(res["matched_gate"], res["diff_m"])] if res["matched"] else res["candidates"]
+        candidates.extend(c for c in found if c["km"] not in {x["km"] for x in candidates})
+    return {
+        "proposal_kind": "open_fault",
+        "registry_change_kind": None,
+        "gate_id": None,
+        "fault_id": None,
+        "raw_km": unread["kms"][0] if len(unread["kms"]) == 1 else "",
+        "km_match_status": "กม. ไม่ตรงทะเบียน",
+        "km_diff_meters": None,
+        "proposed_payload": {
+            "unread_line": True,
+            "km": None,
+            "reason": unread["reason"],
+            "candidates": candidates,
+            "symptom": extract_symptom(unread["text"]) or "ยังไม่ระบุ",
+            "cause": extract_cause(unread["text"]),
+            "usability": "ใช้ไม่ได้",
+            "watchkeeper_status": "ยังไม่ระบุ",
+            "repair_status": "รอดำเนินการ",
+            "report_telegram": extract_telegram_and_date(unread["text"])[0] or "—",
+            "reported_at": extract_telegram_and_date(unread["text"])[1] or report_date,
+            "is_closed_today": False,
+            "note": f"บรรทัดที่ต้องให้คนตรวจ ({unread['text']})",
+            "raw_text": unread["text"],
+        },
+    }
+
+
 def generate_proposals_from_daily_report(
     text: str,
     gates: list[dict[str, Any]],
     open_faults: list[dict[str, Any]],
     retired_gates: list[dict[str, Any]] | None = None,
+    parsed: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     อ่านรายงานประจำวัน LINE แล้วจำแนกเป็นชุดข้อเสนอรอคนยืนยัน:
     - open_fault: เครื่องที่ยังไม่มีเหตุค้าง (หรือ กม. ไม่ตรงทะเบียนให้คนเลือก)
     - fault_progress: เครื่องที่มีเหตุค้างอยู่แล้ว (ไม่เปิดเหตุใหม่)
     - registry_change: เครื่องที่ระบุ 'ไม่ได้ใช้งาน' หรือยอดแยกชนิด/ทางคู่ไม่ตรงกับทะเบียน
+    - บรรทัดที่อ่านไม่ออก: open_fault ที่ไม่ผูกเครื่องกั้นและมี unread_line พร้อมเหตุผล
+    ส่ง parsed มาเองเมื่ออ่านข้อความด้วยตัวอ่านอื่นไว้แล้ว (ข้อความแจ้งเหตุระหว่างวัน)
     """
-    parsed = parse_line_message(text, gates)
+    parsed = parsed or parse_daily_report(text, gates)
     gate_id_by_km = {g["km"]: g.get("id") for g in gates}
     gate_by_id = {g.get("id"): g for g in gates if "id" in g}
 
@@ -918,9 +991,11 @@ def generate_proposals_from_daily_report(
     line_counts = parse_line_type_counts(text)
     proposals.extend(_build_type_mismatch_proposals(line_counts, gates))
 
+    proposals.extend(_unread_line_proposal(u, parsed["report_date"], gates) for u in parsed.get("unread", []))
+
     return {
         "report_date": parsed["report_date"],
-        "items_count": parsed["items_count"],
+        **{k: parsed.get(k, 0) for k in REPORT_COUNT_KEYS},
         "proposals": proposals,
     }
 
