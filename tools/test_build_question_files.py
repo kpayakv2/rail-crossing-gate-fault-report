@@ -74,7 +74,7 @@ class QuestionFiles(unittest.TestCase):
             self.assertEqual(len(codes), len(set(codes)))
 
     def test_adjusted_counts_and_preserved_ids(self):
-        want_counts = {"ลำชี": 20, "นครสวรรค์": 43, "ลำปาง": 19, "แก่งคอย": 29}
+        want_counts = {"ลำชี": 20, "นครสวรรค์": 43, "ลำปาง": 21, "แก่งคอย": 29}
         for khaeng, (_, wb, n_q, _) in self.data.items():
             self.assertEqual(n_q, want_counts[khaeng])
             codes = [r[0] for r in wb["คำถาม"].iter_rows(min_row=2, values_only=True)]

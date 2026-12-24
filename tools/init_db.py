@@ -17,6 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
+import gate_codes
 import normalize_registry as nr
 import parse_line_report as plr
 
@@ -182,8 +183,17 @@ CREATE TABLE gate (
     point_id TEXT,                       -- รหัสจุดในแอปแขวง (เช่น BP-AY-001)
     pending_confirm TEXT,                -- สรุปคำถามที่รอแขวงยืนยัน
     note TEXT,                           -- หมายเหตุ
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    gate_code TEXT,                      -- รหัสถาวร (เช่น ขอ-001) จาก data/gate_codes.json ไม่มี กม. และไม่เปลี่ยน
+    line TEXT,                           -- สาย (NULL = ต้นทางไม่มี)
+    road TEXT,                           -- ชื่อถนน (NULL = ต้นทางไม่มี)
+    source_file TEXT,                    -- ไฟล์ต้นทาง
+    source_sheet TEXT,                   -- ชีตหรือตารางในไฟล์ต้นทาง
+    source_row INTEGER,                  -- แถวในชีต (ไฟล์ PDF ใช้เลขลำดับในตาราง)
+    confirmed_by TEXT,                   -- คนของแขวงที่ยืนยันเครื่องนี้ (NULL = รอแขวงยืนยัน)
+    confirmed_at TEXT                    -- เวลาที่ยืนยัน
 );
+CREATE UNIQUE INDEX idx_gate_code ON gate(gate_code);
 
 -- 3. เหตุขัดข้อง
 CREATE TABLE fault (
@@ -567,6 +577,13 @@ def ensure_default_accounts(conn: sqlite3.Connection, updated_at: str = SEED_TIM
         )
 
 
+# ช่องของรหัสถาวร ที่มา และการยืนยันระดับเครื่อง (issue #55)
+GATE_IDENTITY_COLUMNS: dict[str, str] = {
+    "gate_code": "TEXT", "line": "TEXT", "road": "TEXT", "source_file": "TEXT", "source_sheet": "TEXT",
+    "source_row": "INTEGER", "confirmed_by": "TEXT", "confirmed_at": "TEXT",
+}
+
+
 def _add_column_if_missing(conn: sqlite3.Connection, table: str, col: str, ddl: str) -> None:
     cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
     if col not in cols:
@@ -782,6 +799,10 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
     _add_column_if_missing(conn, "app_basket", "station_item_id", "station_item_id INTEGER")
     _add_column_if_missing(conn, "gate", "point_id", "point_id TEXT")
     _add_column_if_missing(conn, "gate", "pending_confirm", "pending_confirm TEXT")
+    for col, col_type in GATE_IDENTITY_COLUMNS.items():
+        _add_column_if_missing(conn, "gate", col, f"{col} {col_type}")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_gate_code ON gate(gate_code)")
+    conn.execute("UPDATE gate SET gate_status = 'ยกเลิกแล้ว' WHERE is_active = 0 AND gate_status <> 'ยกเลิกแล้ว'")
     _add_column_if_missing(conn, "fault", "fixed_by", "fixed_by TEXT")
     _add_column_if_missing(conn, "fault", "has_damage", "has_damage TEXT")
     _add_column_if_missing(conn, "fault", "damage_amount", "damage_amount TEXT")
@@ -888,6 +909,7 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
           )
         """
     )
+    gate_codes.backfill(conn)
     ensure_default_accounts(conn, updated_at=ts)
     has_kk = conn.execute("SELECT 1 FROM gate WHERE khaeng = 'ขอนแก่น' LIMIT 1").fetchone()
     if has_kk:
@@ -1137,6 +1159,8 @@ def init_database(
                 ),
             )
             gate_id_by_km[g["km"]] = cur.lastrowid
+
+        gate_codes.backfill(conn)
 
         # 3. นำเข้าเหตุขัดข้องตัวอย่างของแขวงขอนแก่น (เปิดค้าง 6 + ประวัติปิดแล้ว 3 ของ กม.537+279.35)
         for sf in SEED_OPEN_FAULTS:

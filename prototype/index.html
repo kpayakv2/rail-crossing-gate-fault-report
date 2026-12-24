@@ -515,6 +515,15 @@
     return {
       id: g.id,
       seq: g.seq,
+      gate_code: g.gate_code || null,
+      point_id: g.point_id || null,
+      line: g.line || null,
+      road: g.road || null,
+      source_file: g.source_file || null,
+      source_sheet: g.source_sheet || null,
+      source_row: g.source_row || null,
+      confirmed_by: g.confirmed_by || null,
+      confirmed_at: g.confirmed_at || null,
       km: g.km,
       km_meters: g.km_meters,
       khaeng: g.khaeng,
@@ -2539,7 +2548,7 @@
   function gateSearchResult() {
     const q = toArabic(state.gateSearch).toLowerCase();
     return gateSearchPool().filter(g =>
-      !q || g.km.toLowerCase().includes(q) || g.between.toLowerCase().includes(q) || g.ton.toLowerCase().includes(q) || (g.khaeng || '').toLowerCase().includes(q)
+      !q || g.km.toLowerCase().includes(q) || (g.gate_code || '').includes(q) || (g.road || '').toLowerCase().includes(q) || g.between.toLowerCase().includes(q) || g.ton.toLowerCase().includes(q) || (g.khaeng || '').toLowerCase().includes(q)
     );
   }
 
@@ -2552,7 +2561,7 @@
 
   function repSearchResult() {
     const q = toArabic(state.repSearch).toLowerCase();
-    return repPool().filter(g => !q || g.km.toLowerCase().includes(q) || g.between.toLowerCase().includes(q)).slice(0, 40);
+    return repPool().filter(g => !q || g.km.toLowerCase().includes(q) || (g.gate_code || '').includes(q) || g.between.toLowerCase().includes(q)).slice(0, 40);
   }
 
   // ตัวเลือกเครื่องกั้น: ถ้าเครื่องที่เลือกอยู่ไม่ติดผลค้นหา ต้องบอกให้ชัดว่ายังเป็นเครื่องเดิม
@@ -2564,7 +2573,7 @@
     return keep + list.map(g => {
       const val = useId ? String(g.id || '') : g.km;
       const retTag = g.is_active === 0 ? ' [ยกเลิกแล้ว]' : '';
-      return `<option value="${escapeHtml(val)}" ${val === curVal ? 'selected' : ''}>[${escapeHtml(g.khaeng || 'ขอนแก่น')}] ${escapeHtml(g.type)} กม.${escapeHtml(g.km)} · ${escapeHtml(g.between)} (ตอน${escapeHtml(g.ton)})${retTag}</option>`;
+      return `<option value="${escapeHtml(val)}" ${val === curVal ? 'selected' : ''}>[${escapeHtml(g.khaeng || 'ขอนแก่น')}] ${g.gate_code ? escapeHtml(g.gate_code) + ' ' : ''}${escapeHtml(g.type)} กม.${escapeHtml(g.km)} · ${escapeHtml(g.between)} (ตอน${escapeHtml(g.ton)})${retTag}</option>`;
     }).join('');
   }
 
@@ -2581,6 +2590,24 @@
     const flags = Array.isArray(gate.pending_flags) ? gate.pending_flags : [];
     const hit = flags.some(f => f.field_name === fieldName);
     return hit ? ' <span class="pill pill-amber" style="font-size:11px;padding:1px 6px">รอแขวงยืนยัน</span>' : '';
+  }
+
+  function valueOrEmpty(v) {
+    return v == null || v === '' || v === 'ไม่มีข้อมูล' ? '<span class="muted-empty">ไม่มีข้อมูล</span>' : escapeHtml(v);
+  }
+
+  // เครื่องที่ยกเลิกแล้วค้นเจอได้ แต่ไม่นับรวมในยอดใช้งาน
+  function countText(gates) {
+    const retired = gates.filter(g => g.is_active === 0).length;
+    return `ใช้งาน ${gates.length - retired} เครื่อง${retired ? ` · ยกเลิกแล้ว ${retired}` : ''}`;
+  }
+
+  // ที่มาของข้อมูลเครื่องกั้น: ไฟล์ ชีต และแถว (ไฟล์ PDF ใช้เลขลำดับในตาราง)
+  function gateSourceText(gate) {
+    if (!gate.source_file) return '';
+    const name = String(gate.source_file).split('/').pop();
+    const rowWord = /\.pdf$/i.test(name) ? 'ลำดับที่' : 'แถว';
+    return `${name} · ${gate.source_sheet || ''} · ${rowWord} ${gate.source_row}`;
   }
 
   function renderGate() {
@@ -2617,7 +2644,9 @@
         <div>
           <h1 style="margin:0;font-size:26px;overflow-wrap:anywhere">เครื่องกั้น ${escapeHtml(gate.type)} กม.${escapeHtml(gate.km)} (${escapeHtml(gate.khaeng)})</h1>
           <div id="gateStatusLine" style="margin-top:4px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            ${gate.gate_code ? `<span class="pill pill-blue">รหัส ${escapeHtml(gate.gate_code)}</span>` : ''}
             ${gateStatusLabel}
+            ${gate.confirmed_at ? '' : '<span class="pill pill-amber">รอแขวงยืนยัน</span>'}
             ${(openInc && openInc.autoApplied) ? '<span class="pill pill-blue">นำเข้าอัตโนมัติจาก LINE</span>' : ''}
             <span style="font-size:14px;color:var(--muted)">${escapeHtml(gate.between)} · แขวง${escapeHtml(gate.khaeng)} · ตอน${escapeHtml(gate.ton)}</span>
           </div>
@@ -2634,12 +2663,12 @@
       <div class="card" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
         <label class="lab" style="flex:1 1 160px;min-width:0">กรองตามแขวง
           <select id="selGateKhaeng">
-            <option value="all" ${state.gateFilterKhaeng === 'all' ? 'selected' : ''}>ทุกแขวงที่มีทะเบียน (${allWithRet.length} เครื่อง)</option>
+            <option value="all" ${state.gateFilterKhaeng === 'all' ? 'selected' : ''}>ทุกแขวงที่มีทะเบียน (${countText(allWithRet)})</option>
             ${regKhaengNames.map(k => `<option value="${escapeHtml(k)}" ${state.gateFilterKhaeng === k ? 'selected' : ''}>แขวง${escapeHtml(k)}</option>`).join('')}
           </select>
         </label>
-        <label class="lab" style="flex:1 1 min(100%,220px);min-width:0">ค้นหาในทะเบียน (${pool.length} เครื่อง · กม. / สถานี / ตอน)
-          <input class="inp" id="inpGateSearch" value="${escapeHtml(state.gateSearch)}" placeholder="เช่น 537+279, น้ำพอง, อุดรธานี">
+        <label class="lab" style="flex:1 1 min(100%,220px);min-width:0">ค้นหาในทะเบียน (${countText(pool)} · รหัส / กม. / สถานี / ตอน / ถนน)
+          <input class="inp" id="inpGateSearch" value="${escapeHtml(state.gateSearch)}" placeholder="เช่น ขอ-001, 537+279, น้ำพอง">
         </label>
         <label class="lab" style="flex:2 1 min(100%,340px);min-width:0"><span>เลือกเครื่องกั้น (<span id="gateCount">${filtered.length}</span> เครื่อง)</span>
           <select id="selGateKm">${gateOptions(filtered, gate, useIdSel)}</select>
@@ -2699,7 +2728,7 @@
             ${field('geCaretaker', 'ผู้ดูแล', a => `<input class="inp mini inp-gate-edit" ${a} data-field="caretaker" value="${escapeHtml(state.gateEditForm.caretaker ?? gate.owner)}">`)}
             ${field('geWarranty', 'ประกันอุปกรณ์', a => `<input class="inp mini inp-gate-edit" ${a} data-field="warranty" value="${escapeHtml(state.gateEditForm.warranty ?? gate.warranty)}">`)}
             ${field('geStatus', 'สถานะทะเบียน', a => `<select class="mini inp-gate-edit" ${a} data-field="gate_status">${['ปกติ', 'ไม่ได้ใช้งาน', 'ไม่มีข้อมูล'].map(v => `<option value="${v}" ${(state.gateEditForm.gate_status ?? gate.gate_status) === v ? 'selected' : ''}>${v}</option>`).join('')}</select>`)}
-            ${field('gePosts', 'จำนวนเครื่อง/เสา', a => `<input class="inp mini inp-gate-edit" ${a} data-field="posts" value="${escapeHtml(state.gateEditForm.posts ?? gate.posts)}">`)}
+            ${field('gePosts', 'เสาโทรเลข', a => `<input class="inp mini inp-gate-edit" ${a} data-field="posts" value="${escapeHtml(state.gateEditForm.posts ?? gate.posts)}">`)}
             ${field('geLat', 'ละติจูด (lat)', a => `<input class="inp mini inp-gate-edit" ${a} data-field="lat" value="${escapeHtml(state.gateEditForm.lat ?? (gate.lat ?? ''))}">`)}
             ${field('geLng', 'ลองจิจูด (lng)', a => `<input class="inp mini inp-gate-edit" ${a} data-field="lng" value="${escapeHtml(state.gateEditForm.lng ?? (gate.lng ?? ''))}">`)}
             ${field('geNote', 'หมายเหตุ', a => `<input class="inp mini inp-gate-edit" ${a} data-field="note" value="${escapeHtml(state.gateEditForm.note ?? gate.note)}">`)}
@@ -2715,6 +2744,12 @@
         <section class="card">
           <h2 style="margin:0 0 12px;font-size:17px">ข้อมูลประจำตัวเครื่องกั้น (จากทะเบียนจริง)</h2>
           <dl style="margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:8px 16px;font-size:14px;overflow-wrap:anywhere">
+            <div><dt style="font-size:12px;color:var(--muted)">รหัสเครื่องกั้น</dt><dd style="margin:0"><strong>${valueOrEmpty(gate.gate_code)}</strong></dd></div>
+            <div><dt style="font-size:12px;color:var(--muted)">PointID ของแอปแขวง</dt><dd style="margin:0">${valueOrEmpty(gate.point_id)}</dd></div>
+            <div><dt style="font-size:12px;color:var(--muted)">กม.${pendingBadgeFor(gate, 'km')}</dt><dd style="margin:0">${escapeHtml(gate.km)}</dd></div>
+            <div><dt style="font-size:12px;color:var(--muted)">ระหว่างสถานี${pendingBadgeFor(gate, 'between_stations')}</dt><dd style="margin:0">${valueOrEmpty(gate.between)}</dd></div>
+            <div><dt style="font-size:12px;color:var(--muted)">สาย</dt><dd style="margin:0">${valueOrEmpty(gate.line)}</dd></div>
+            <div><dt style="font-size:12px;color:var(--muted)">ชื่อถนน</dt><dd style="margin:0">${valueOrEmpty(gate.road)}</dd></div>
             <div><dt style="font-size:12px;color:var(--muted)">ชนิด${pendingBadgeFor(gate, 'gate_type')}</dt><dd style="margin:0;font-weight:600">${escapeHtml(gate.type)}</dd></div>
             <div><dt style="font-size:12px;color:var(--muted)">ระบบ${pendingBadgeFor(gate, 'system_type')}</dt><dd style="margin:0">${gate.system === 'ไม่มีข้อมูล' ? '<span class="muted-empty">ไม่มีข้อมูล</span>' : escapeHtml(gate.system)}</dd></div>
             <div><dt style="font-size:12px;color:var(--muted)">ยี่ห้อ${pendingBadgeFor(gate, 'brand')}</dt><dd style="margin:0">${gate.brand === 'ไม่มีข้อมูล' ? '<span class="muted-empty">ไม่มีข้อมูล</span>' : escapeHtml(gate.brand)}</dd></div>
@@ -2724,10 +2759,21 @@
             <div><dt style="font-size:12px;color:var(--muted)">วันเปิดใช้${pendingBadgeFor(gate, 'open_date')}</dt><dd style="margin:0">${gate.open_date === 'ไม่มีข้อมูล' ? '<span class="muted-empty">ไม่มีข้อมูล</span>' : escapeHtml(gate.open_date)}</dd></div>
             <div><dt style="font-size:12px;color:var(--muted)">ผู้ดูแล${pendingBadgeFor(gate, 'caretaker')}</dt><dd style="margin:0">${gate.owner === 'ไม่มีข้อมูล' ? '<span class="muted-empty">ไม่มีข้อมูล</span>' : escapeHtml(gate.owner)}</dd></div>
             <div><dt style="font-size:12px;color:var(--muted)">ประกันอุปกรณ์${pendingBadgeFor(gate, 'warranty')}</dt><dd style="margin:0">${gate.warranty === 'ไม่มีข้อมูล' ? '<span class="muted-empty">ไม่มีข้อมูล</span>' : escapeHtml(gate.warranty)}</dd></div>
-            <div><dt style="font-size:12px;color:var(--muted)">จำนวนเครื่อง/เสา${pendingBadgeFor(gate, 'posts')}</dt><dd style="margin:0">${gate.posts === 'ไม่มีข้อมูล' ? '<span class="muted-empty">ไม่มีข้อมูล</span>' : escapeHtml(gate.posts)}</dd></div>
+            <div><dt style="font-size:12px;color:var(--muted)">พิกัด${pendingBadgeFor(gate, 'lat')}</dt><dd style="margin:0">${valueOrEmpty(gate.lat != null && gate.lng != null ? `${gate.lat}, ${gate.lng}` : null)}</dd></div>
+            <div><dt style="font-size:12px;color:var(--muted)">เสาโทรเลข${pendingBadgeFor(gate, 'posts')}</dt><dd style="margin:0">${valueOrEmpty(gate.posts)}</dd></div>
             <div><dt style="font-size:12px;color:var(--muted)">สถานะทะเบียน${pendingBadgeFor(gate, 'gate_status')}</dt><dd style="margin:0">${escapeHtml(gate.gate_status)}</dd></div>
             <div><dt style="font-size:12px;color:var(--muted)">หมายเหตุ${pendingBadgeFor(gate, 'note')}</dt><dd style="margin:0">${gate.note === 'ไม่มีข้อมูล' ? '<span class="muted-empty">ไม่มีข้อมูล</span>' : escapeHtml(gate.note)}</dd></div>
           </dl>
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);font-size:13px;overflow-wrap:anywhere">
+            <h3 style="font-size:13px;margin:0 0 4px">ที่มาและการยืนยัน</h3>
+            <div id="gateSource">ข้อมูลตั้งต้นจาก: ${valueOrEmpty(gateSourceText(gate))}</div>
+            <div id="gateConfirm" style="margin-top:4px">${gate.confirmed_at
+              ? `ยืนยันแล้วโดย ${escapeHtml(gate.confirmed_by)} เมื่อ ${escapeHtml(formatThaiShortDate(gate.confirmed_at, true))}`
+              : 'ยังไม่มีคนของแขวงยืนยันเครื่องนี้'}</div>
+            ${(!gate.confirmed_at && canEdit && state.apiReady) ? (pendingFlags.length
+              ? '<div style="margin-top:4px;color:var(--muted)">ตอบคำถามที่ค้างให้ครบก่อน จึงจะยืนยันทั้งเครื่องได้</div>'
+              : `<button type="button" class="btn btn-outline btn-sm" id="btnConfirmGate" data-id="${gate.id}" style="margin-top:8px">ยืนยันว่าข้อมูลเครื่องนี้ถูกต้อง</button>`) : ''}
+          </div>
         </section>
 
         <section class="card">
@@ -2744,7 +2790,7 @@
             <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
               <h3 style="font-size:13px;margin:0">ประวัติปรับทะเบียน (${regHist.length})</h3>
               <ul style="margin:6px 0 0;padding-left:18px;font-size:13px">
-                ${regHist.map(rh => `<li>${escapeHtml(rh.field_name)}: ${escapeHtml(rh.old_value)} → ${escapeHtml(rh.new_value)} (ยืนยันโดย ${escapeHtml(rh.confirmed_by)} · ${escapeHtml(rh.source_date || '')}${rh.reason ? ' · ' + escapeHtml(rh.reason) : ''})</li>`).join('')}
+                ${regHist.map(rh => `<li>${rh.field_name === 'confirmed_at' ? 'การยืนยันเครื่องกั้น' : escapeHtml(rh.field_name)}: ${escapeHtml(rh.old_value)} → ${escapeHtml(rh.new_value)} (ยืนยันโดย ${escapeHtml(rh.confirmed_by)} · ${escapeHtml(rh.source_date || '')}${rh.reason ? ' · ' + escapeHtml(rh.reason) : ''})</li>`).join('')}
               </ul>
             </div>` : ''}
         </section>
@@ -3838,6 +3884,21 @@
           render();
         };
       }
+      const btnConfirmGate = document.getElementById('btnConfirmGate');
+      if (btnConfirmGate) btnConfirmGate.onclick = async () => {
+        const recorderName = currentRecorderName(msg => { state.gateEditErr = msg; state.gateEditFlash = ''; });
+        if (!recorderName) { render(); return; }
+        state.gateEditErr = state.gateEditFlash = '';
+        try {
+          await apiRequest('POST', `/api/gates/${btnConfirmGate.dataset.id}/confirm`, { recorder_name: recorderName });
+          await loadFromApi();
+          state.gateEditFlash = `ยืนยันข้อมูลเครื่องกั้น ${curGate.gate_code || ''} กม.${curGate.km} แล้ว`;
+        } catch (err) {
+          state.gateEditErr = err.message || 'ไม่สามารถยืนยันเครื่องกั้นได้';
+        }
+        focusNext('#gateEditErr', '#gateEditFlash');
+        render();
+      };
       const inpReactR = document.getElementById('inpReactivateReason');
       if (inpReactR) inpReactR.oninput = e => { state.reactivateReason = e.target.value; };
       const selReactS = document.getElementById('selReactivateStatus');

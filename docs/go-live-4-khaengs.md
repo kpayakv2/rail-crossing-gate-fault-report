@@ -130,6 +130,11 @@ python tools\backup_gate_data.py restore --backup-dir C:\gate-backups\before-4-k
   ```powershell
   python tools\manage_accounts.py fix-km --db C:\gate-data\khonkaen.db --gate-id <GATE_ID> --new-km "621+204.80" --reason "แขวงลำปางแจ้งแก้เลข กม. ตามแบบ"
   ```
+- **ดูเครื่องที่ยังไม่มีรหัสถาวร และตั้งรหัสให้** (ใช้เมื่ออัปเกรดแล้วระบบจับคู่เองไม่ได้ รหัสเลือกจาก `data/gate_codes.json`):
+  ```powershell
+  python tools\gate_codes.py --db C:\gate-data\khonkaen.db
+  python tools\gate_codes.py --db C:\gate-data\khonkaen.db --gate-id <GATE_ID> --code "ขอ-007"
+  ```
 - **ทำเครื่องหมายเครื่องกั้นว่ายกเลิกแล้ว (ต้องไม่มีเหตุขัดข้องค้างอยู่):**
   ```powershell
   python tools\manage_accounts.py retire-gate --db C:\gate-data\khonkaen.db --gate-id <GATE_ID> --reason "แขวงแจ้งรื้อถอนทางผ่านแล้ว"

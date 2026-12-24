@@ -158,9 +158,10 @@ def enqueue_basket(
         point_id = st["station_id"] if st else None
         point_kind = "station"
     elif gate_id is not None:
-        g = conn.execute("SELECT point_id, km FROM gate WHERE id = ?", (gate_id,)).fetchone()
+        g = conn.execute("SELECT point_id FROM gate WHERE id = ?", (gate_id,)).fetchone()
         if g:
-            point_id = (g["point_id"] or g["km"] or "").strip() or None
+            # ไม่มี PointID ให้เว้นว่าง ห้ามใช้ กม. แทน
+            point_id = (g["point_id"] or "").strip() or None
     tg1_from, tg1_no = split_telegram(tg1_raw)
     tg2_from, tg2_no = split_telegram(tg2_raw)
     basket_id = _next_basket_id(conn, ts)

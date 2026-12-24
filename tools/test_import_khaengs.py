@@ -74,7 +74,7 @@ class TestImport(unittest.TestCase):
                 "SELECT khaeng, COUNT(*) AS cnt FROM gate WHERE is_active = 0 GROUP BY khaeng"
             )
         }
-        self.assertEqual(retired_by_khaeng, {"ลำชี": 3, "นครสวรรค์": 12})
+        self.assertEqual(retired_by_khaeng, {"ลำชี": 3, "นครสวรรค์": 12, "ลำปาง": 2})
         retired_statuses = {
             r["gate_status"]
             for r in self.conn.execute("SELECT DISTINCT gate_status FROM gate WHERE is_active = 0")
