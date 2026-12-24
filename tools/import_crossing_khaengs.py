@@ -19,6 +19,7 @@ from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
+import gate_codes
 import init_db
 import server
 
@@ -35,7 +36,7 @@ CROSSING_KHAENGS: list[tuple[str, str, str, str]] = [
     ("ศรีราชา", "registry_sriracha.json", "sriracha", "สสญ.ศช. (ศรีราชา)"),
     ("หัวหิน", "registry_huahin.json", "huahin", "สสญ.หห. (หัวหิน)"),
     ("ทุ่งสง", "registry_thungsong.json", "thungsong", "สสญ.ทส. (ทุ่งสง)"),
-    ("หาดใหญ่", "registry_hatyai.json", "hatyai", "สสญ.หด. (หาดใหญ่)"),
+    ("หาดใหญ่", "registry_hatyai.json", "hatyai", "สสญ.หใ. (หาดใหญ่)"),
 ]
 
 CHACHOENGSAO_ALIASES = ("แขวง สสญ.ฉท.", "สสญ.ฉท.")
@@ -43,6 +44,26 @@ CHACHOENGSAO_ALIASES = ("แขวง สสญ.ฉท.", "สสญ.ฉท.")
 
 def _now_iso() -> str:
     return dt.datetime.now(TZ_BKK).isoformat(timespec="seconds")
+
+
+PENDING_TEXT = "ข้อมูลตั้งต้นจากบัญชีทางผ่าน รฟท. รอแขวงยืนยัน"
+PENDING_TON_TEXT = PENDING_TEXT + " · ตอนใส่ตามแถวใกล้เคียงในบัญชี"
+
+
+def _move_gate(conn: sqlite3.Connection, row: sqlite3.Row | tuple[Any, ...], khaeng: str, ton: str, ts: str) -> None:
+    """ย้ายเครื่องที่เคยแบ่งแขวงผิด โดยใช้แถวเดิม เหตุขัดข้องจึงตามไปด้วย"""
+    gate_id, old_khaeng, old_ton = row
+    conn.execute("UPDATE gate SET khaeng = ?, ton = ?, updated_at = ? WHERE id = ?", (khaeng, ton, ts, gate_id))
+    for field, old, new in (("khaeng", old_khaeng, khaeng), ("ton", old_ton, ton)):
+        conn.execute(
+            """
+            INSERT INTO registry_history (
+                gate_id, change_kind, field_name, old_value, new_value, source_date, source_label,
+                reason, confirmed_by, confirmed_at, account_username
+            ) VALUES (?, 'khaeng_fix', ?, ?, ?, ?, 'บัญชีทางผ่าน รฟท.', 'แบ่งแขวงใหม่ตามช่องแขวงของบัญชีต้นทาง', 'ระบบนำเข้าทะเบียน', ?, 'admin')
+            """,
+            (gate_id, field, old, new, ts[:10], ts),
+        )
 
 
 def import_crossing_khaengs(
@@ -59,7 +80,9 @@ def import_crossing_khaengs(
     ts = _now_iso()
 
     added_gates: dict[str, int] = {}
+    moved_gates: list[str] = []
     new_khaeng_names = [k for k, _, _, _ in CROSSING_KHAENGS]
+    gate_codes.require_all_coded(conn, new_khaeng_names)
 
     for khaeng, filename, username, display_name in CROSSING_KHAENGS:
         reg_path = src_dir / filename
@@ -67,22 +90,21 @@ def import_crossing_khaengs(
         center_row = conn.execute("SELECT center FROM unit_ton WHERE khaeng = ? LIMIT 1", (khaeng,)).fetchone()
         center = center_row[0] if center_row else "ส่วนภูมิภาค"
 
-        existing_keys = {
-            (r[0], r[1])
-            for r in conn.execute("SELECT km, between_stations FROM gate WHERE khaeng = ?", (khaeng,)).fetchall()
-        }
         added = 0
-        for g in reg.get("gates", []):
-            key = (g["km"], g["between"])
-            if key in existing_keys:
+        for g, entry in zip(reg["gates"], gate_codes.require_entries(reg)):
+            row = conn.execute("SELECT id, khaeng, ton FROM gate WHERE gate_code = ?", (entry["code"],)).fetchone()
+            if row:
+                if row[1] != khaeng:
+                    _move_gate(conn, row, khaeng, g["ton"], ts)
+                    moved_gates.append(entry["code"])
                 continue
-            conn.execute(
+            cur = conn.execute(
                 """
                 INSERT INTO gate (
                     seq, km, km_meters, center, division, khaeng, ton, between_stations,
                     gate_type, system_type, brand, installer, double_track, open_date, date_warning,
                     caretaker, warranty, gate_status, lat, lng, is_active, posts, note, updated_at, pending_confirm
-                ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ปกติ', ?, ?, 1, ?, ?, ?, 'ข้อมูลตั้งต้นจากบัญชีทางผ่าน รฟท. รอแขวงยืนยัน')
+                ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ปกติ', ?, ?, 1, ?, ?, ?, ?)
                 """,
                 (
                     g["seq"],
@@ -106,9 +128,10 @@ def import_crossing_khaengs(
                     g.get("posts"),
                     g.get("note"),
                     init_db.SEED_TIMESTAMP,
+                    PENDING_TON_TEXT if g["ton_uncertain"] else PENDING_TEXT,
                 ),
             )
-            existing_keys.add(key)
+            gate_codes.stamp(conn, cur.lastrowid, entry)
             added += 1
         added_gates[khaeng] = added
 
@@ -201,6 +224,7 @@ def import_crossing_khaengs(
 
     return {
         "added_gates": added_gates,
+        "moved_gates": moved_gates,
         "normalized_images": cur_img_norm.rowcount,
         "normalized_messages": cur_msg_norm.rowcount,
         "promoted_ready_images": cur_ready.rowcount,
@@ -243,6 +267,8 @@ def main() -> None:
 
     for khaeng, cnt in res["added_gates"].items():
         print(f"[OK] {khaeng}: เพิ่ม {cnt} เครื่อง")
+    if res["moved_gates"]:
+        print(f"[OK] ย้ายแขวงตามบัญชีต้นทาง: {', '.join(res['moved_gates'])}")
     print(
         f"[OK] normalized_images={res['normalized_images']} "
         f"normalized_messages={res['normalized_messages']} "

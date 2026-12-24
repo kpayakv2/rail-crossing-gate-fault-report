@@ -294,6 +294,15 @@ class TestParseLineReport(unittest.TestCase):
         self.assertEqual(plr.normalize_khaeng_name("สสญ.กค."), "แก่งคอย")
         self.assertEqual(plr.normalize_khaeng_name("แขวงบำรุงรักษาอาณัติสัญญาณแก่งคอย"), "แก่งคอย")
 
+    def test_hatyai_abbreviation_is_recognized(self) -> None:
+        for raw in ("หใ", "สสญ.หใ.", "แขวง สสญ.หใ.", "สสญ.หใ. (หาดใหญ่)", "สสญ.หด."):
+            with self.subTest(raw=raw):
+                self.assertEqual(plr.normalize_khaeng_name(raw), "หาดใหญ่")
+        self.assertEqual(
+            plr.detect_khaeng_in_text("รายงานเครื่องกั้นชำรุด สสญ.หใ.\nวันที่ 15 ธันวาคม 2569"),
+            ("หาดใหญ่", ["หาดใหญ่"]),
+        )
+
         k1, _ = plr.detect_khaeng_in_text("รายงานเครื่องกั้น สสญ.กค. ประจำวันที่ 10 พ.ย. 69\nไม่พบเหตุขัดข้อง")
         self.assertEqual(k1, "แก่งคอย")
         k2, _ = plr.detect_khaeng_in_text("แขวงลำปาง\nประจำวันที่ 10 พ.ย. 69\n1) กม.621+204.80 คานลงแล้วไม่ขึ้น")

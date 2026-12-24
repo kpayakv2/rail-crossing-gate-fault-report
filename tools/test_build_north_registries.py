@@ -91,6 +91,12 @@ class TestLampang(unittest.TestCase):
     def test_owner_is_not_guessed(self) -> None:
         self.assertEqual({g["owner"] for g in self.reg["gates"]}, {"ไม่มีข้อมูล"})
 
+    def test_cancelled_gates_are_kept_apart(self) -> None:
+        got = [(g["km"], g["type"], g["ton"], g["source_row"]) for g in self.reg["retired"]]
+        self.assertEqual(got, [("492+902.72", "ไม่มีข้อมูล", "ศิลาอาสน์", 42), ("723+802.20", "ก.1", "เชียงใหม่", 168)])
+        self.assertIn("ใช้สะพานยกระดับแทน", self.reg["retired"][0]["note"])
+        self.assertIn("29 มี.ค. 65", self.reg["retired"][1]["note"])
+
     def test_saved_file_is_current(self) -> None:
         saved = json.loads((ROOT / "data" / "registry_lampang.json").read_text(encoding="utf-8"))
         self.assertEqual(saved, self.reg)

@@ -21,6 +21,7 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
 import build_crossing_registries as bcr
+import gate_codes
 import init_db
 import normalize_registry as nr
 
@@ -57,82 +58,46 @@ def build_ayutthaya_draft_registry(
     xlsx_path: pathlib.Path = SOURCE_XLSX,
     units_path: pathlib.Path = UNITS_JSON,
 ) -> dict[str, Any]:
-    """สร้างทะเบียนร่างแขวงอยุธยาจากบัญชีทางผ่าน รฟท. พร้อม PointID ชั่วคราว BP-AY-001.."""
+    """สร้างทะเบียนร่างแขวงอยุธยาจากบัญชีทางผ่าน รฟท. โดยแบ่งตามช่องแขวงในบัญชี"""
     units_data = json.loads(units_path.read_text(encoding="utf-8"))["units"]
     unit = next((u for u in units_data if u["name"] == "อยุธยา"), None)
 
     gates: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
     wb = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
     try:
-        ranges = (
-            ("สายเหนือ", 69000.0, 145000.0),
-            ("สายตะวันออกเฉียงเหนือ", 89000.0, 96000.0),
-        )
-        for sheet_name, m_min, m_max in ranges:
-            ws = wb[sheet_name]
-            for row_num, row in enumerate(ws.iter_rows(values_only=True), 1):
-                if row_num <= 3:
+        for sheet_name in ("สายเหนือ", "สายตะวันออกเฉียงเหนือ"):
+            for r in bcr.read_ledger_rows(wb[sheet_name], sheet_name):
+                g = r["gate"]
+                if r["khaeng"] != "อยุธยา" or not r["type"]:
                     continue
-                vals = list(row[:15]) + [None] * max(0, 15 - len(row[:15]))
-                gate_type, illegal_tag = bcr.extract_gate_type(vals[8])
-                if not gate_type:
+                if g["km"] is None:
+                    skipped.append(bcr.skipped_row(g, "อ่าน กม. ไม่ออก"))
                     continue
-                km_parsed = bcr.parse_crossing_km(vals[4])
-                if not km_parsed:
-                    continue
-                km, km_meters = km_parsed
-                if not (m_min <= km_meters <= m_max):
-                    continue
-                between = bcr._clean_cell(vals[2]) or NO_DATA
-                road = bcr._clean_cell(vals[3])
-                posts = bcr._clean_cell(vals[5]) or NO_DATA
-                lat, lon = bcr.parse_thailand_coords(vals[6], vals[7])
-                district = bcr._clean_cell(vals[13])
-                province = bcr._clean_cell(vals[14])
-                gates.append(
-                    {
-                        "km": km,
-                        "km_raw": bcr._clean_cell(vals[4]) or km,
-                        "km_meters": km_meters,
-                        "khaeng": "อยุธยา",
-                        "center": "ส่วนกลาง",
-                        "line": sheet_name,
-                        "ton": _ton_for_ayutthaya(sheet_name, km_meters),
-                        "between": between,
-                        "type": gate_type,
-                        "system": NO_DATA,
-                        "brand": NO_DATA,
-                        "installer": NO_DATA,
-                        "double_track": NO_DATA,
-                        "open_date": NO_DATA,
-                        "date_warning": None,
-                        "owner": NO_DATA,
-                        "warranty": NO_DATA,
-                        "posts": posts,
-                        "lat": lat,
-                        "lon": lon,
-                        "note": bcr._build_note(road, district, province, illegal_tag),
-                        "source_row": row_num,
-                    }
-                )
+                gates.append({
+                    **g,
+                    "center": "ส่วนกลาง",
+                    "ton": _ton_for_ayutthaya(sheet_name, g["km_meters"]),
+                    "point_id": None,  # บัญชีทางผ่านไม่มี PointID ห้ามสร้างขึ้นเอง
+                })
     finally:
         wb.close()
 
     gates.sort(key=lambda g: (g["km_meters"], g["line"]))
     for idx, g in enumerate(gates, 1):
         g["seq"] = idx
-        g["point_id"] = f"BP-AY-{idx:03d}"
 
     return {
         "_draft": True,
-        "_note": "ทะเบียนร่างสำหรับโปรโตไทป์อยุธยา ใช้ PointID ชั่วคราว BP-AY-xxx จนกว่าจะนำเข้าไฟล์จริง 24 เครื่องจาก สสญ.อย.",
-        "_source_file": str(xlsx_path.name),
+        "_note": "ทะเบียนร่างสำหรับโปรโตไทป์อยุธยา ช่อง PointID ว่างจนกว่าจะนำเข้าไฟล์จริงจาก สสญ.อย.",
+        "_source": bcr.SOURCE_LABEL,
         "khaeng": "อยุธยา",
         "center": "ส่วนกลาง",
         "total": len(gates),
         "unit_expected_total": unit["total"] if unit else 24,
         "by_type": {t: sum(1 for g in gates if g["type"] == t) for t in bcr.TYPES},
         "gates": gates,
+        "skipped": skipped,
     }
 
 
@@ -151,8 +116,8 @@ def import_real_ayutthaya_registry(src_path: pathlib.Path) -> dict[str, Any]:
     for idx, r in enumerate(rows, 1):
         raw_km = r.get("km") or r.get("KM") or r.get("กม.") or ""
         km, km_m, _ = nr.normalize_km(raw_km)
-        gate_type = str(r.get("type") or r.get("gate_type") or r.get("Category") or r.get("ชนิด") or "ก.1").strip()
-        point_id = str(r.get("point_id") or r.get("PointID") or f"BP-AY-{idx:03d}").strip()
+        gate_type = str(r.get("type") or r.get("gate_type") or r.get("Category") or r.get("ชนิด") or NO_DATA).strip()
+        point_id = str(r.get("point_id") or r.get("PointID") or "").strip() or None
         gates.append(
             {
                 "seq": idx,
@@ -162,7 +127,7 @@ def import_real_ayutthaya_registry(src_path: pathlib.Path) -> dict[str, Any]:
                 "km_meters": km_m,
                 "khaeng": "อยุธยา",
                 "center": "ส่วนกลาง",
-                "ton": str(r.get("ton") or r.get("ตอน") or "อยุธยา").strip(),
+                "ton": str(r.get("ton") or r.get("ตอน") or NO_DATA).strip(),
                 "between": str(r.get("between") or r.get("between_stations") or r.get("BetweenStations") or NO_DATA).strip(),
                 "type": gate_type,
                 "system": str(r.get("system") or r.get("system_type") or NO_DATA).strip(),
@@ -177,13 +142,16 @@ def import_real_ayutthaya_registry(src_path: pathlib.Path) -> dict[str, Any]:
                 "lat": r.get("lat"),
                 "lon": r.get("lon") or r.get("lng"),
                 "note": str(r.get("note") or "").strip(),
+                "line": str(r.get("line") or r.get("สาย") or NO_DATA).strip(),
+                "road": str(r.get("road") or r.get("ชื่อถนน") or NO_DATA).strip(),
+                "source_row": idx + 1 if src_path.suffix.lower() == ".csv" else idx,
             }
         )
 
     return {
         "_draft": False,
         "_note": "ทะเบียนจริงแขวงอยุธยาสำหรับโปรโตไทป์ (ไม่มีข้อมูลส่วนบุคคล)",
-        "_source_file": src_path.name,
+        "_source": src_path.name,
         "khaeng": "อยุธยา",
         "center": "ส่วนกลาง",
         "total": len(gates),
@@ -326,9 +294,9 @@ def init_ayutthaya_proto_db(
                     g.get("center") or "ส่วนกลาง",
                     None,
                     "อยุธยา",
-                    g.get("ton") or "อยุธยา",
+                    g.get("ton") or NO_DATA,
                     g.get("between") or NO_DATA,
-                    g.get("type") or "ก.1",
+                    g.get("type") or NO_DATA,
                     g.get("system") or NO_DATA,
                     g.get("brand") or NO_DATA,
                     g.get("installer") or NO_DATA,
@@ -346,6 +314,7 @@ def init_ayutthaya_proto_db(
                 ),
             )
 
+        gate_codes.backfill(conn)
         stations_count = seed_stations(conn, stations_path)
 
         conn.execute(
@@ -381,6 +350,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="สร้างทะเบียนร่างอยุธยา (JSON) และ/หรือฐานข้อมูลโปรโตไทป์")
     parser.add_argument("--out", default=str(DEFAULT_OUT_JSON), help="ปลายทาง JSON ทะเบียนอยุธยา")
     parser.add_argument("--import-real", default=None, help="นำเข้าไฟล์จริง (.json / .csv) ที่มี PointID แทนทะเบียนร่าง")
+    parser.add_argument("--xlsx", type=pathlib.Path, default=SOURCE_XLSX, help="ไฟล์บัญชีทางผ่าน (ไม่อยู่ในรีโป)")
     parser.add_argument("--init-db", default=None, help="พาธ SQLite ปลายทางถ้าต้องการสร้างฐานข้อมูลด้วย")
     parser.add_argument("--import-stations", default=None, help="ไฟล์ส่งออกของแอปแขวง (.xlsx) อ่านแผ่น Stations เป็นทะเบียนสถานี")
     parser.add_argument("--seed-stations-into", default=None, help="พาธ SQLite ที่มีอยู่แล้ว ใส่/อัปเดตทะเบียนสถานีโดยไม่ล้างข้อมูลอื่น แล้วจบ")
@@ -406,7 +376,8 @@ def main() -> None:
     if args.import_real:
         reg = import_real_ayutthaya_registry(pathlib.Path(args.import_real))
     else:
-        reg = build_ayutthaya_draft_registry()
+        reg = build_ayutthaya_draft_registry(args.xlsx)
+        bcr.print_skipped("อยุธยา", reg["skipped"])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(reg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"[OK] เขียน {out_path}: {reg['total']} เครื่อง (draft={reg['_draft']}, เป้าหมายในเขตพื้นที่={reg['unit_expected_total']})")

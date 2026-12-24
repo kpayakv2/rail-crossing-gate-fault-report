@@ -268,6 +268,20 @@ class TestOldFormatUnchanged(DailyReportCase):
         self.assertEqual((new["items_count"], new["unread_count"], new["station_count"]), (8, 0, 0))
 
 
+class TestHatYaiAbbreviation(unittest.TestCase):
+    def test_new_abbreviation_heading_and_telegram(self) -> None:
+        reg = json.loads((ROOT / "data" / "registry_hatyai.json").read_text(encoding="utf-8"))
+        gates = [{**g, "id": i} for i, g in enumerate(reg["gates"], start=1)]
+        a, b = gates[0]["km"], gates[3]["km"]
+        text = f"แจ้งสถานะเครื่องกั้นถนน สสญ.หใ.\nประจำวันที่ 5 ธ.ค. 69\n{a} คานไม่ลง โทรเลข หใ.12 ลว.4 ธ.ค.69\n2.1.1 กม.{b}. คานลงช้า\n"
+        self.assertEqual(srv.classify_line_text(text), "daily_report")
+        self.assertEqual(plr.detect_khaeng_in_text(text)[0], "หาดใหญ่")
+        res = plr.generate_proposals_from_daily_report(text, gates, [])
+        self.assertEqual([p["gate_id"] for p in res["proposals"]], [1, 4])
+        self.assertEqual(res["unread_count"], 0)
+        self.assertEqual(res["proposals"][0]["proposed_payload"]["report_telegram"], "หใ.12")
+
+
 class TestClassify(unittest.TestCase):
     def test_chat_mentioning_daily_date_is_not_a_report(self) -> None:
         for text in (
@@ -325,6 +339,43 @@ class TestIngest(unittest.TestCase):
         self.assertEqual((res["items_count"], res["unread_count"], res["inactive_count"]), (0, 2, 1))
         self.assertEqual([p["status"] for p in res["created_proposals"]], ["pending", "pending"])
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM fault").fetchone()[0], before)
+
+    def daily_state(self) -> tuple[list[str], int, str]:
+        """(สถานะข้อเสนอ, จำนวนการยืนยันประจำวัน, เหตุผลที่ข้อความล่าสุด)"""
+        return (
+            [r[0] for r in self.conn.execute("SELECT status FROM proposal WHERE line_message_id IS NOT NULL ORDER BY id")],
+            self.conn.execute("SELECT COUNT(*) FROM daily_confirmation WHERE line_message_id IS NOT NULL").fetchone()[0],
+            self.conn.execute("SELECT khaeng_note FROM line_message ORDER BY id DESC LIMIT 1").fetchone()[0] or "",
+        )
+
+    def test_impossible_report_date_waits_in_every_format(self) -> None:
+        before = self.daily_state()[0]
+        res = self.ingest(
+            "แจ้งสถานะเครื่องกั้นถนน แขวงขอนแก่น\nประจำวันที่ 31 พ.ย. 69\n"
+            "กม.539+715.50. คานลงช้า\n2.1.1 481+724.00 คานไม่ลง โทรเลข ทด.01 ลว.4 ธ.ค.69\nบ้านสมมติ คานไม่ลง\n",
+            auto_apply=True,
+        )
+        self.assertEqual((res["report_date"], res["items_count"], res["unread_count"]), ("31 พ.ย. 69", 2, 1))
+        statuses, confirmed, note = self.daily_state()
+        # รายการที่ไม่มีวันของตัวเองใช้วันที่รายงานซึ่งผิด จึงรอ ส่วนรายการที่มีวันจริงของตัวเองนำเข้าได้
+        self.assertEqual(statuses[len(before):], ["pending", "auto_applied", "pending"])
+        self.assertEqual(confirmed, 0)
+        self.assertIn("อ่านวันที่ไม่ได้", note)
+        waiting = [json.loads(p["proposed_payload_json"]) for p in res["created_proposals"] if p["status"] == "pending"]
+        for payload in waiting:
+            self.assertIn("31 พ.ย. 69", payload["review_reason"])
+        self.assertTrue(waiting[1]["unread_line"] and waiting[1]["reason"])
+        self.assertEqual(len(srv.latest_daily_report_reads(self.conn)), 1)
+
+    def test_impossible_item_date_waits_without_stopping_the_rest(self) -> None:
+        before = self.daily_state()[0]
+        self.ingest(
+            HEAD + "กม.539+715.50 คานลงช้า โทรเลข ทด.01 ลว.31 พ.ย.69\n481+724.00 คานไม่ลง โทรเลข ทด.02 ลว.4 ธ.ค.69\n",
+            auto_apply=True,
+        )
+        statuses, confirmed, _ = self.daily_state()
+        self.assertEqual(statuses[len(before):], ["pending", "auto_applied"])
+        self.assertEqual(confirmed, 1)
 
     def test_latest_report_summary_for_khaeng_page(self) -> None:
         self.ingest(HEAD + "1) กม.539+715.50 คานลงช้า\nบ้านสมมติ คานไม่ลง\n")

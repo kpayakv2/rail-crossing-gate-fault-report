@@ -5,11 +5,13 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import pathlib
 import re
 import sys
-from typing import Any
+from collections import Counter
+from typing import Any, Iterator
 
 import openpyxl
 
@@ -25,6 +27,7 @@ if hasattr(sys.stderr, "reconfigure"):
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE_XLSX = ROOT / "data" / "source" / "บัญชีทางผ่าน" / "บัญชีทางผ่านการรถไฟแห่งประเทศไทย มกราคม.xlsx"
+SOURCE_LABEL = "data/source/บัญชีทางผ่าน/บัญชีทางผ่านการรถไฟแห่งประเทศไทย มกราคม.xlsx"
 UNITS_JSON = ROOT / "data" / "units_all_tons.json"
 CANONICAL_TYPE_SET = set(TYPES)
 
@@ -36,7 +39,15 @@ KHAENG_OUTPUTS: list[tuple[str, str, str]] = [
     ("หาดใหญ่", "สายใต้", "registry_hatyai.json"),
 ]
 
+# ช่อง "ในพื้นที่ สสญ." (คอลัมน์ P) คือตัวบอกแขวงของแต่ละแถว
+KHAENG_COL = 15
+KHAENG_BY_CELL = {
+    "สสญ.ฉท.": "ฉะเชิงเทรา", "สสญ.ศช.": "ศรีราชา", "สสญ.หห.": "หัวหิน", "สสญ.ทส.": "ทุ่งสง",
+    "สสญ.หใ.": "หาดใหญ่", "สสญ.อย.": "อยุธยา",
+}
+
 # แผนที่ช่วงแถวใน Excel -> (แขวง, ตอนตาม unit_ton.short_name, รหัสสาย/แขนง)
+# ใช้หา "ตอน" กับแขนงเท่านั้น แขวงอ่านจากช่องแขวงของแถวเสมอ
 RANGE_RULES: dict[str, list[tuple[int, int, str, str, str]]] = {
     "สายตะวันออก": [
         (54, 74, "ฉะเชิงเทรา", "ฉะเชิงเทรา", "main_east"),
@@ -163,11 +174,65 @@ def _build_note(road: str, district: str, province: str, illegal_tag: str | None
     return " · ".join(parts)
 
 
-def _match_range(sheet_name: str, row_num: int) -> tuple[str, str, str] | None:
-    for r1, r2, khaeng, ton, branch in RANGE_RULES.get(sheet_name, []):
-        if r1 <= row_num <= r2:
-            return khaeng, ton, branch
-    return None
+def _ton_for_row(sheet_name: str, row_num: int, khaeng: str) -> tuple[str, str, bool]:
+    """คืน (ตอน, แขนง, ไม่แน่ใจ) จากช่วงแถวของแขวงนั้น แถวนอกช่วงใช้ช่วงที่ใกล้ที่สุดและให้แขวงยืนยัน"""
+    def gap(rule: tuple[int, int, str, str, str]) -> int:
+        return max(rule[0] - row_num, row_num - rule[1], 0)
+
+    rule = min((r for r in RANGE_RULES[sheet_name] if r[2] == khaeng), key=gap)
+    return rule[3], rule[4], gap(rule) > 0
+
+
+def read_ledger_rows(ws: Any, sheet_name: str) -> Iterator[dict[str, Any]]:
+    """อ่านทุกแถวของบัญชีทางผ่านหนึ่งแผ่น แถวที่ไม่รู้แขวง ชนิด หรือ กม. ได้ค่า None ให้ผู้เรียกตัดสิน"""
+    for row_num, row in enumerate(ws.iter_rows(values_only=True), 1):
+        if row_num <= 3:
+            continue
+        vals = (list(row) + [None] * (KHAENG_COL + 1))[:KHAENG_COL + 1]
+        gate_type, illegal_tag = extract_gate_type(vals[8])
+        km_parsed = parse_crossing_km(vals[4])
+        lat, lon = parse_thailand_coords(vals[6], vals[7])
+        road = _clean_cell(vals[3])
+        khaeng_cell = _clean_cell(vals[KHAENG_COL])
+        yield {
+            "khaeng_cell": khaeng_cell,
+            "khaeng": KHAENG_BY_CELL.get(khaeng_cell),
+            "type_cell": _clean_cell(vals[8]),
+            "type": gate_type,
+            "gate": {
+                "km": km_parsed[0] if km_parsed else None,
+                "km_raw": _clean_cell(vals[4]) or (km_parsed[0] if km_parsed else NO_DATA),
+                "km_meters": km_parsed[1] if km_parsed else None,
+                "khaeng": KHAENG_BY_CELL.get(khaeng_cell),
+                "line": sheet_name,
+                "between": _clean_cell(vals[2]) or NO_DATA,
+                "road": road or NO_DATA,
+                "type": gate_type,
+                "system": NO_DATA,
+                "brand": NO_DATA,
+                "installer": NO_DATA,
+                "double_track": NO_DATA,
+                "open_date": NO_DATA,
+                "date_warning": None,
+                "owner": NO_DATA,
+                "warranty": NO_DATA,
+                "posts": _clean_cell(vals[5]) or NO_DATA,
+                "lat": lat,
+                "lon": lon,
+                "note": _build_note(road, _clean_cell(vals[13]), _clean_cell(vals[14]), illegal_tag),
+                "source_row": row_num,
+            },
+        }
+
+
+def skipped_row(gate: dict[str, Any], reason: str) -> dict[str, Any]:
+    """แถวที่มีชนิดเครื่องกั้นแต่ไม่ได้เข้าทะเบียน เก็บไว้ให้คนตรวจ"""
+    return {k: gate[k] for k in ("line", "source_row", "km_raw", "between", "type")} | {"reason": reason}
+
+
+def print_skipped(khaeng: str, skipped: list[dict[str, Any]]) -> None:
+    for s in skipped:
+        print(f"     [ข้าม] {khaeng} {s['line']} แถว {s['source_row']} กม.{s['km_raw']} {s['type']}: {s['reason']}")
 
 
 def build_all(
@@ -178,65 +243,41 @@ def build_all(
     unit_by_name = {u["name"]: u for u in units_data}
 
     collected: dict[str, list[dict[str, Any]]] = {k: [] for k, _, _ in KHAENG_OUTPUTS}
-    east_main_kms: list[float] = []
+    skipped: dict[str, list[dict[str, Any]]] = {k: [] for k in collected}
+    not_gate: dict[str, Counter[str]] = {k: Counter() for k in collected}
+    other_units: dict[str, Counter[str]] = {"สายตะวันออก": Counter(), "สายใต้": Counter()}
+    east_main: list[tuple[float, int]] = []
 
     wb = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
     try:
-        for sheet_name in ("สายตะวันออก", "สายใต้"):
-            ws = wb[sheet_name]
-            for row_num, row in enumerate(ws.iter_rows(values_only=True), 1):
-                if row_num <= 3:
+        for sheet_name in other_units:
+            for r in read_ledger_rows(wb[sheet_name], sheet_name):
+                g, khaeng = r["gate"], r["khaeng"]
+                row_num = g["source_row"]
+                if khaeng not in collected:
+                    if r["type"] and not r["khaeng_cell"]:
+                        # ไม่รู้แขวง จึงแจ้งไว้กับแขวงของช่วงแถวที่ใกล้ที่สุดให้คนตรวจ
+                        near = min(RANGE_RULES[sheet_name], key=lambda x: max(x[0] - row_num, row_num - x[1], 0))[2]
+                        skipped[near].append(skipped_row(g, "ช่องแขวงในบัญชีว่าง"))
+                    elif r["type"]:
+                        other_units[sheet_name][r["khaeng_cell"]] += 1
                     continue
-                matched = _match_range(sheet_name, row_num)
-                if not matched:
+                if not r["type"]:
+                    not_gate[khaeng][r["type_cell"] or "ช่องชนิดว่าง"] += 1
                     continue
-                khaeng, ton, branch = matched
-                vals = list(row[:15]) + [None] * max(0, 15 - len(row[:15]))
-                gate_type, illegal_tag = extract_gate_type(vals[8])
-                if not gate_type:
+                if g["km"] is None:
+                    skipped[khaeng].append(skipped_row(g, "อ่าน กม. ไม่ออก"))
                     continue
-                km_parsed = parse_crossing_km(vals[4])
-                if not km_parsed:
-                    continue
-                km, km_meters = km_parsed
-
+                ton, branch, uncertain = _ton_for_row(sheet_name, row_num, khaeng)
                 if branch == "main_east":
-                    east_main_kms.append(km_meters)
+                    east_main.append((g["km_meters"], row_num))
                 elif branch == "main_east_dup":
-                    if any(abs(km_meters - m) <= 100.0 for m in east_main_kms):
+                    same = next((n for m, n in east_main if abs(g["km_meters"] - m) <= 100.0), None)
+                    if same:
+                        skipped[khaeng].append(skipped_row(g, f"ซ้ำกับแถว {same} (ห่างกันไม่เกิน 100 ม.)"))
                         continue
-
-                between = _clean_cell(vals[2]) or NO_DATA
-                road = _clean_cell(vals[3])
-                posts = _clean_cell(vals[5]) or NO_DATA
-                lat, lon = parse_thailand_coords(vals[6], vals[7])
-                district = _clean_cell(vals[13])
-                province = _clean_cell(vals[14])
-
-                collected[khaeng].append({
-                    "km": km,
-                    "km_raw": _clean_cell(vals[4]) or km,
-                    "km_meters": km_meters,
-                    "khaeng": khaeng,
-                    "line": sheet_name,
-                    "branch": "main_east" if branch == "main_east_dup" else branch,
-                    "ton": ton,
-                    "between": between,
-                    "type": gate_type,
-                    "system": NO_DATA,
-                    "brand": NO_DATA,
-                    "installer": NO_DATA,
-                    "double_track": NO_DATA,
-                    "open_date": NO_DATA,
-                    "date_warning": None,
-                    "owner": NO_DATA,
-                    "warranty": NO_DATA,
-                    "posts": posts,
-                    "lat": lat,
-                    "lon": lon,
-                    "note": _build_note(road, district, province, illegal_tag),
-                    "source_row": row_num,
-                })
+                    branch = "main_east"
+                collected[khaeng].append({**g, "branch": branch, "ton": ton, "ton_uncertain": uncertain})
     finally:
         wb.close()
 
@@ -249,7 +290,7 @@ def build_all(
         by_type = {t: sum(1 for g in gates if g["type"] == t) for t in TYPES}
         ton_compare = compare_tons(gates, unit)
         results[khaeng] = {
-            "_source": "data/source/บัญชีทางผ่าน/บัญชีทางผ่านการรถไฟแห่งประเทศไทย มกราคม.xlsx",
+            "_source": SOURCE_LABEL,
             "_sheet": sheet_name,
             "_status": f"ร่างจากบัญชีทางผ่าน รฟท. รอแขวง{khaeng}ยืนยัน",
             "khaeng": khaeng,
@@ -259,12 +300,17 @@ def build_all(
             "ton_compare": ton_compare,
             "gates": gates,
             "retired": [],
+            "skipped": skipped[khaeng],
+            "not_gate_rows": dict(not_gate[khaeng]),
+            "other_unit_rows": dict(other_units[sheet_name]),
         }
     return results
 
 
 def main() -> None:
-    results = build_all()
+    parser = argparse.ArgumentParser(description="สร้างทะเบียนร่าง 5 แขวงจากบัญชีทางผ่าน")
+    parser.add_argument("--xlsx", type=pathlib.Path, default=SOURCE_XLSX, help="ไฟล์บัญชีทางผ่าน (ไม่อยู่ในรีโป)")
+    results = build_all(parser.parse_args().xlsx)
     data_dir = ROOT / "data"
     for khaeng, _sheet, filename in KHAENG_OUTPUTS:
         reg = results[khaeng]
@@ -274,6 +320,16 @@ def main() -> None:
             f"[OK] {filename}: {reg['total']} เครื่อง "
             f"(เขตพื้นที่ สส. {reg['area_file_total']}) | {reg['by_type']}"
         )
+        print_skipped(khaeng, reg["skipped"])
+        print(f"     [ไม่ใช่เครื่องกั้น] {reg['not_gate_rows']}")
+        print(f"     [แถวของหน่วยอื่นใน{_sheet}] {reg['other_unit_rows']}")
+        for g in reg["gates"]:
+            if g["ton_uncertain"]:
+                print(f"     [ตรวจตอน] แถว {g['source_row']} กม.{g['km']} อยู่นอกช่วงแถวที่รู้ ใส่ตอน{g['ton']}ตามแถวใกล้เคียง")
+        for t in reg["ton_compare"]:
+            if t["registry"] != t["area_file"]:
+                print(f"     [ยอดต่าง] ตอน{t['ton']}: บัญชีทางผ่าน {t['registry']} / ไฟล์เขตพื้นที่ {t['area_file']}")
+    print("ต่อไปให้รัน python tools/gate_codes.py เพื่อออกรหัสให้เครื่องใหม่")
 
 
 if __name__ == "__main__":

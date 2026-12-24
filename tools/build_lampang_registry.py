@@ -23,6 +23,8 @@ SOURCE = "data/source/ข้อมูลเครื่องกั้นถน�
 SHEET = "ทะเบียนข้อมูลอุปกรณ์ทั้งหมดที่ท"
 NEWER_SHEET = "คัดให้ วสญ.1 30.6.69"
 OLDER_SHEET = "ให้พี่หนึงเข้าสอบ9.3.69"
+CANCELLED_SHEET = "24.3.68 ทั้งหมด+ชุดกุญแจ"  # ชีตล่าสุดที่หมายเหตุเขียนว่ายกเลิก
+K1_SHEET = "8.6.64แยก ก.1"
 
 HEADS = {3: "ลำดับ เครื่องกั้นฯ", 8: "ระหว่างสถานี", 9: "ศูนย์กลางทางผ่าน และสถานี", 10: "ระหว่าง เสาโทรเลข",
          12: "ลองติจูด", 13: "ละติจูด", 15: "ประเภท ทางผ่าน", 28: "ประเภทเครื่องกั้น", 51: "บริษัท",
@@ -141,6 +143,51 @@ def build_gate(ws: Any, r: int) -> dict[str, Any]:
     }
 
 
+def cancelled_gates(wb: Any, active_kms: set[str]) -> list[dict[str, Any]]:
+    """เครื่องที่หมายเหตุเขียนว่ายกเลิก ชีตหลักไม่ให้ลำดับแล้ว จึงอ่านจากชีต 24.3.68"""
+    ws = wb[CANCELLED_SHEET]
+    if clean(ws.cell(1, 41).value) != "หมายเหตุ" or not clean(ws.cell(1, 6).value).startswith("ศูนย์กลาง"):
+        raise ValueError(f"หัวตารางชีต {CANCELLED_SHEET} เปลี่ยนไป")
+    k1 = {str(wb[K1_SHEET].cell(r, 4).value).removeprefix("กม.").strip() for r in range(4, wb[K1_SHEET].max_row + 1)}
+    out = []
+    for r in range(4, ws.max_row + 1):
+        note = clean(ws.cell(r, 41).value)
+        if "ยกเลิก" not in note:
+            continue
+        raw_km = str(ws.cell(r, 6).value)
+        km, meters, _ = nr.normalize_km(raw_km.removeprefix("กม."))
+        if km in active_kms:
+            continue
+        open_text, open_warning = read_date(ws.cell(r, 38).value)
+        lat, lon = ws.cell(r, 9).value, ws.cell(r, 10).value
+        out.append({
+            "seq": None,
+            "source_sheet": CANCELLED_SHEET,
+            "source_row": r,
+            "km": km,
+            "km_raw": raw_km,
+            "km_meters": meters,
+            "khaeng": "ลำปาง",
+            "ton": clean(ws.cell(r, 32).value),
+            "between": clean(ws.cell(r, 5).value),
+            "type": "ก.1" if km in k1 else NO_DATA,
+            "system": NO_DATA,
+            "brand": clean(ws.cell(r, 35).value),
+            "installer": clean(ws.cell(r, 34).value),
+            "double_track": NO_DATA,
+            "open_date": open_text,
+            "date_warning": open_warning,
+            "owner": NO_DATA,
+            "warranty": NO_DATA,
+            "note": note,
+            "posts": clean(ws.cell(r, 7).value),
+            "lat": float(lat) if lat else None,
+            "lon": float(lon) if lon else None,
+            "road": clean(ws.cell(r, 4).value),
+        })
+    return out
+
+
 def build(xlsx: pathlib.Path, unit: dict[str, Any]) -> dict[str, Any]:
     wb = openpyxl.load_workbook(xlsx, data_only=True)
     ws = wb[SHEET]
@@ -158,6 +205,8 @@ def build(xlsx: pathlib.Path, unit: dict[str, Any]) -> dict[str, Any]:
     newer, older = set(sheet_kms(wb[NEWER_SHEET])), set(sheet_kms(wb[OLDER_SHEET]))
     moved = {"main_only": sorted(kms - newer), "newer_only": sorted(newer - kms)}
     added = sorted(kms - older)
+
+    retired = cancelled_gates(wb, kms)
 
     codes = ["วันเปิดใช้", "ชนิด", "ชื่อสถานี", "เสาโทรเลข", "วันขัดกัน"]
     by_code = {c: [g["km"] for g in gates if any(w["code"] == c for w in g["warnings"])] for c in codes}
@@ -200,6 +249,8 @@ def build(xlsx: pathlib.Path, unit: dict[str, Any]) -> dict[str, Any]:
         "warning_counts": {c: len(v) for c, v in by_code.items()},
         "questions_for_khaeng": questions,
         "gates": gates,
+        "retired_total": len(retired),
+        "retired": retired,
     }
 
 

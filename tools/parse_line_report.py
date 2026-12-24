@@ -391,29 +391,45 @@ def parse_daily_report(text: str, gates: list[dict[str, Any]]) -> dict[str, Any]
     }
 
 
-def date_to_iso(raw: str | None) -> str | None:
-    """แปลงวันที่ไทยหรือ YYYY-MM-DD เป็น YYYY-MM-DD สำหรับเทียบความต่างวันที่"""
-    if not raw:
-        return None
-    s = _strip_thai_date_prefix(normalize_thai_date(str(raw)))
+def _date_parts(raw: str | None, *, slash: bool) -> tuple[int, int, int] | None:
+    """แยกวันที่ที่รู้จักรูปแบบเป็น (ปี ค.ศ., เดือน, วัน) โดยยังไม่ตรวจว่ามีในปฏิทินหรือไม่"""
+    s = _strip_thai_date_prefix(normalize_thai_date(str(raw or "")))
     m_iso = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", s)
-    if m_iso:
-        y = int(m_iso.group(1))
-        if y >= 2400:
-            y -= 543
-        return dt.date(y, int(m_iso.group(2)), int(m_iso.group(3))).isoformat()
+    m_slash = re.fullmatch(r"(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})", s) if slash else None
     m_th = re.fullmatch(r"(\d{1,2})\s*([^\d\s]+)\s*(\d{2,4})", s)
-    if m_th:
-        d = int(m_th.group(1))
-        mon = m_th.group(2)
-        y = int(m_th.group(3))
-        if mon in THAI_MONTH_MAP:
-            if y < 100:
-                y = 2500 + y - 543
-            elif y >= 2400:
-                y -= 543
-            return dt.date(y, THAI_MONTH_MAP[mon], d).isoformat()
-    return None
+    if m_iso:
+        y, m, d = (int(x) for x in m_iso.groups())
+    elif m_slash:
+        d, m, y = (int(x) for x in m_slash.groups())
+    elif m_th and m_th.group(2) in THAI_MONTH_MAP:
+        d, m, y = int(m_th.group(1)), THAI_MONTH_MAP[m_th.group(2)], int(m_th.group(3))
+    else:
+        return None
+    if y < 100 and not m_iso:
+        y += 2500 - 543
+    elif y >= 2400:
+        y -= 543
+    return y, m, d
+
+
+def date_to_iso(raw: str | None, *, slash: bool = False) -> str | None:
+    """แปลงวันที่ไทยหรือ YYYY-MM-DD เป็น YYYY-MM-DD (อ่านไม่ได้หรือไม่มีในปฏิทิน = None) slash=True รับ 10/11/2569 ด้วย"""
+    parts = _date_parts(raw, slash=slash)
+    if parts is None:
+        return None
+    try:
+        return dt.date(*parts).isoformat()
+    except ValueError:
+        return None
+
+
+def is_impossible_date(raw: str | None) -> bool:
+    """รูปแบบเป็นวันที่ แต่ไม่มีวันนั้นในปฏิทิน เช่น 31 พ.ย. (รูปแบบที่ไม่รู้จักไม่นับ)"""
+    return _date_parts(raw, slash=True) is not None and date_to_iso(raw, slash=True) is None
+
+
+def unreadable_date_reason(*raw_dates: str) -> str:
+    return f"อ่านวันที่ไม่ได้: {', '.join(dict.fromkeys(raw_dates))} ไม่มีในปฏิทิน"
 
 
 def iso_to_thai_short(iso_str: str | None) -> str:
@@ -473,6 +489,7 @@ KHAENG_ALIAS_MAP: dict[str, str] = {
     "ทุ่งสง": "ทุ่งสง",
     "ทส": "ทุ่งสง",
     "หาดใหญ่": "หาดใหญ่",
+    "หใ": "หาดใหญ่",
     "หด": "หาดใหญ่",
     "ฉะเชิงเทรา": "ฉะเชิงเทรา",
     "ฉช": "ฉะเชิงเทรา",

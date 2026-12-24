@@ -3,7 +3,7 @@
 
 - ใช้สร้างฐานข้อมูลเดโมแยก (data/runtime/all-khaeng.db) หรือเพิ่มเข้าฐานเดิม (--data-dir / --db) โดยไม่ล้างข้อมูลขอนแก่น
 - ใช้ค่าที่กานแก้ 5 ข้อตามมติ grill ข้อ 13–14 พร้อมบันทึก registry_history
-- ตั้งสถานะเครื่องกั้น (13 เครื่อง 'ไม่มีข้อมูล', 10 เครื่องนครสวรรค์ 'ไม่ได้ใช้งาน', 15 เครื่อง 'ยกเลิกแล้ว')
+- ตั้งสถานะเครื่องกั้น (13 เครื่อง 'ไม่มีข้อมูล', 10 เครื่องนครสวรรค์ 'ไม่ได้ใช้งาน', 17 เครื่อง 'ยกเลิกแล้ว')
 - ติดป้าย 'รอแขวงยืนยัน' รายช่องในตาราง gate_pending_flag (เฉพาะช่องที่มีค่า ไม่ติดที่ช่อง 'ไม่มีข้อมูล' ยกเว้นสถานะ 13 เครื่อง)
 - ใส่เหตุค้างลำปาง 4 เครื่องจาก 151.pdf เป็นข้อเสนอ pending และตั้ง khaeng_setting ของ 4 แขวงใหม่
 """
@@ -21,6 +21,7 @@ from typing import Any
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import build_question_files as q
+import gate_codes
 import init_db
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -157,10 +158,12 @@ def import_khaeng(
     *,
     live_since: str | None = None,
 ) -> int:
-    """นำเข้าหนึ่งแขวง เครื่องที่มีอยู่แล้ว (แขวงและ กม. เดียวกัน) จะข้าม ไม่เขียนทับ"""
+    """นำเข้าหนึ่งแขวง เครื่องที่มีรหัสนี้อยู่แล้วจะข้าม ไม่เขียนทับ แม้ กม. ในฐานจะถูกแก้ไปแล้ว"""
     init_db.migrate_db(conn, now_str=init_db.SEED_TIMESTAMP)
     khaeng = reg["khaeng"]
-    have = {r[0] for r in conn.execute("SELECT km FROM gate WHERE khaeng = ?", (khaeng,))}
+    gate_codes.require_all_coded(conn, [khaeng])
+    entries = gate_codes.require_entries(reg)
+    have = {r[0] for r in conn.execute("SELECT gate_code FROM gate WHERE gate_code IS NOT NULL")}
     center_row = conn.execute("SELECT center FROM unit_ton WHERE khaeng = ?", (khaeng,)).fetchone()
     if not center_row:
         raise ValueError(f"ไม่พบข้อมูล unit_ton ของแขวง {khaeng}")
@@ -168,11 +171,11 @@ def import_khaeng(
 
     added_active = 0
     # 1. นำเข้าเครื่องกั้นที่ใช้งาน (is_active = 1)
-    for g in reg["gates"]:
+    for g, entry in zip(reg["gates"], entries):
         orig_km = g["km"]
         fix = RESOLVED_FIXES.get((khaeng, orig_km))
         km_val = fix["new_value"] if (fix and fix["field"] == "km") else orig_km
-        if km_val in have or orig_km in have:
+        if entry["code"] in have:
             continue
 
         km_meters_val = fix["new_km_meters"] if (fix and fix["field"] == "km") else g["km_meters"]
@@ -222,7 +225,7 @@ def import_khaeng(
             ),
         )
         gid = cur.lastrowid
-        have.add(km_val)
+        gate_codes.stamp(conn, gid, entry)
         added_active += 1
 
         if fix:
@@ -250,13 +253,13 @@ def import_khaeng(
                 )
 
     # 2. นำเข้าเครื่องกั้นที่ยกเลิกแล้ว (is_active = 0, gate_status = 'ยกเลิกแล้ว')
-    for g in reg.get("retired", []):
+    for g, entry in zip(reg.get("retired", []), entries[len(reg["gates"]):]):
         orig_km = g["km"]
-        if orig_km in have:
+        if entry["code"] in have:
             continue
         gate_type_val = g["type"] if g.get("type") in q.TYPES else ND
         posts_val = _clean_opt_text(g.get("posts"))
-        conn.execute(
+        cur = conn.execute(
             """
             INSERT INTO gate (
                 seq, km, km_meters, center, division, khaeng, ton, between_stations, gate_type, system_type,
@@ -288,19 +291,19 @@ def import_khaeng(
                 init_db.SEED_TIMESTAMP,
             ),
         )
-        have.add(orig_km)
+        gate_codes.stamp(conn, cur.lastrowid, entry)
 
     # 3. สร้างป้าย "รอแขวงยืนยัน" รายช่อง (gate_pending_flag)
     cur_g = conn.execute("SELECT * FROM gate WHERE khaeng = ?", (khaeng,))
     col_names = [d[0] for d in cur_g.description]
     gate_rows = cur_g.fetchall()
-    gate_by_km: dict[str, dict[str, Any]] = {}
-    for row in gate_rows:
-        d = dict(zip(col_names, row))
-        gate_by_km[d["km"]] = d
-    for (fix_k, orig_km), fix in RESOLVED_FIXES.items():
-        if fix_k == khaeng and fix["field"] == "km" and fix["new_value"] in gate_by_km:
-            gate_by_km[orig_km] = gate_by_km[fix["new_value"]]
+    gate_by_code = {d["gate_code"]: d for d in (dict(zip(col_names, row)) for row in gate_rows)}
+    # หาแถวในฐานจาก กม. ของทะเบียนต้นทาง ผ่านรหัส จึงยังเจอแม้ กม. ในฐานถูกแก้
+    gate_by_km: dict[str, dict[str, Any]] = {
+        g["km"]: gate_by_code[e["code"]]
+        for g, e in zip([*reg["gates"], *reg.get("retired", [])], entries)
+        if e["code"] in gate_by_code
+    }
 
     touched_gate_ids: set[int] = set()
     for i, row in enumerate(q.QUESTIONS[khaeng](reg), 1):

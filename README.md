@@ -80,6 +80,9 @@ data/registry_lamchi.json  ทะเบียนเครื่องกั้�
 data/registry_nakhonsawan.json  ทะเบียนเครื่องกั้นแขวงนครสวรรค์ (ร่าง รอแขวงยืนยัน)
 data/registry_lampang.json  ทะเบียนเครื่องกั้นแขวงลำปาง (ร่าง รอแขวงยืนยัน)
 data/registry_kaengkhoi.json  ทะเบียนเครื่องกั้นแขวงแก่งคอย (ร่าง รอแขวงยืนยัน)
+data/gate_codes.json  รหัสถาวรของเครื่องกั้นทุกเครื่อง (ห้ามลบหรือเปลี่ยนรหัสที่ออกแล้ว)
+tools/gate_codes.py  ออกรหัสให้เครื่องใหม่หลังสร้างทะเบียน และเติมรหัสในฐานเก่า
+tools/build_crossing_registries.py  สร้างทะเบียนร่าง 5 แขวงจากบัญชีทางผ่าน (ระบุไฟล์ด้วย --xlsx)
 tools/parse_line_report.py  ตัวแยกข้อความและจับคู่ กม. จากรายงาน LINE / OCR JSON
 tools/build_lamchi_registry.py  สร้างทะเบียนลำชีจาก Excel ใน data/source/
 tools/build_nakhonsawan_registry.py, tools/build_lampang_registry.py  สร้างทะเบียนนครสวรรค์และลำปาง

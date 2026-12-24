@@ -184,6 +184,7 @@ def build_khonkaen_registry(xlsx_path: pathlib.Path) -> dict[str, Any]:
 
         gates.append({
             "seq": int(seq),
+            "source_row": r,
             "km": km_norm,
             "km_raw": str(raw_km),
             "km_meters": km_meters,
@@ -204,6 +205,7 @@ def build_khonkaen_registry(xlsx_path: pathlib.Path) -> dict[str, Any]:
 
     return {
         "_source": "data/source/ข้อมูลเครื่องกั้นถนน-สสญ.ขอ.xlsx",
+        "_sheet": ws_all.title,
         "khaeng": "ขอนแก่น",
         "total": len(gates),
         "km_normalized_count": len(km_changes),
