@@ -82,6 +82,26 @@ class TestCrossingRegistries(unittest.TestCase):
         cc_kms = {g["km"] for g in by_khaeng["ฉะเชิงเทรา"]["gates"]}
         self.assertIn("045+448.40", cc_kms)
 
+    def test_hatyai_account_name_is_fixed_in_new_and_old_db(self) -> None:
+        names = {k: name for k, _, _, name in ick.CROSSING_KHAENGS}
+        self.assertEqual(names["หาดใหญ่"], "สสญ.หใ. (หาดใหญ่)")
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = pathlib.Path(tmp) / "old.db"
+            init_db.init_database(db_path=db_path, export_sql_file=False)
+            conn = sqlite3.connect(db_path)
+            conn.row_factory = sqlite3.Row
+            try:
+                conn.execute(
+                    "INSERT INTO account (username, role, khaeng, display_name, password_hash, updated_at)"
+                    " VALUES ('hatyai', 'khaeng', 'หาดใหญ่', 'สสญ.หด. (หาดใหญ่)', 'hash-เดิม', 'x')"
+                )
+                conn.commit()
+                init_db.migrate_db(conn)
+                row = conn.execute("SELECT display_name, password_hash FROM account WHERE username = 'hatyai'").fetchone()
+                self.assertEqual(tuple(row), ("สสญ.หใ. (หาดใหญ่)", "hash-เดิม"))
+            finally:
+                conn.close()
+
     def test_02_import_into_temp_db_idempotent_and_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
             db_path = pathlib.Path(tmp_str) / "test_gate.db"

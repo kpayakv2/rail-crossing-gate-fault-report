@@ -36,7 +36,7 @@ CROSSING_KHAENGS: list[tuple[str, str, str, str]] = [
     ("ศรีราชา", "registry_sriracha.json", "sriracha", "สสญ.ศช. (ศรีราชา)"),
     ("หัวหิน", "registry_huahin.json", "huahin", "สสญ.หห. (หัวหิน)"),
     ("ทุ่งสง", "registry_thungsong.json", "thungsong", "สสญ.ทส. (ทุ่งสง)"),
-    ("หาดใหญ่", "registry_hatyai.json", "hatyai", "สสญ.หด. (หาดใหญ่)"),
+    ("หาดใหญ่", "registry_hatyai.json", "hatyai", "สสญ.หใ. (หาดใหญ่)"),
 ]
 
 CHACHOENGSAO_ALIASES = ("แขวง สสญ.ฉท.", "สสญ.ฉท.")

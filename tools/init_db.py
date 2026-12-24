@@ -910,6 +910,10 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
         """
     )
     gate_codes.backfill(conn)
+    # ฐานเก่าสร้างบัญชีหาดใหญ่ด้วยตัวย่อผิด เปลี่ยนเฉพาะชื่อที่แสดง ไม่แตะรหัสผ่าน
+    conn.execute(
+        "UPDATE account SET display_name = 'สสญ.หใ. (หาดใหญ่)' WHERE username = 'hatyai' AND display_name = 'สสญ.หด. (หาดใหญ่)'"
+    )
     ensure_default_accounts(conn, updated_at=ts)
     has_kk = conn.execute("SELECT 1 FROM gate WHERE khaeng = 'ขอนแก่น' LIMIT 1").fetchone()
     if has_kk:
