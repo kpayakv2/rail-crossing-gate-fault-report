@@ -39,6 +39,7 @@ if str(ROOT / "tools") not in sys.path:
 
 import init_db
 import line_pattern as lp
+import daily_report_lines as drl
 import parse_line_report as plr
 import basket as bsk
 import build_ayutthaya_proto as bap
@@ -223,8 +224,13 @@ def compute_repeat_faults(faults: list[dict[str, Any]]) -> dict[int, dict[str, A
 def classify_line_text(text: str) -> str:
     """จำแนกชนิดข้อความ LINE: 'daily_report' | 'incident' | 'other'"""
     s = plr.to_arabic(text)
-    if any(k in s for k in ("แจ้งสถานะเครื่องกั้น", "ประจำวันที่", "นอกทางโครงการทางคู่", "ในเขตโครงการทางคู่")):
+    if any(k in s for k in ("แจ้งสถานะเครื่องกั้น", "นอกทางโครงการทางคู่", "ในเขตโครงการทางคู่")):
         return "daily_report"
+    if "ประจำวันที่" in s:
+        if drl.looks_like_report(s):
+            return "daily_report"
+        if drl.is_roster(s):
+            return "other"
     if (
         re.search(r"(?:กม\.?|สทบ\.?)\s*\d+(?:\+\d+(?:\.\d+)?|/\d+(?:-\d+)?)", s)
         or "โทรเลข" in s
@@ -813,13 +819,13 @@ def ingest_daily_report_into_db(
 ) -> dict[str, Any]:
     """อ่านรายงานประจำวัน LINE เทียบกับฐานข้อมูลเฉพาะแขวงที่ระบุ แล้วบันทึกข้อเสนอ (และนำเข้าอัตโนมัติเมื่อเปิดใช้งาน)"""
     if not khaeng_name:
-        return {"report_date": "", "items_count": 0, "created_proposals": [], "auto_applied_count": 0, "has_registry": False}
+        return {"report_date": "", **dict.fromkeys(plr.REPORT_COUNT_KEYS, 0), "created_proposals": [], "auto_applied_count": 0, "has_registry": False}
     if is_before_live_since(conn, khaeng_name, received_at):
-        return {"report_date": "", "items_count": 0, "created_proposals": [], "auto_applied_count": 0, "skipped_before_live": True, "has_registry": True}
+        return {"report_date": "", **dict.fromkeys(plr.REPORT_COUNT_KEYS, 0), "created_proposals": [], "auto_applied_count": 0, "skipped_before_live": True, "has_registry": True}
 
     gates, retired_gates, open_faults = _load_khaeng_scope_data(conn, khaeng_name)
     if not gates:
-        return {"report_date": "", "items_count": 0, "created_proposals": [], "auto_applied_count": 0, "has_registry": False}
+        return {"report_date": "", **dict.fromkeys(plr.REPORT_COUNT_KEYS, 0), "created_proposals": [], "auto_applied_count": 0, "has_registry": False}
 
     generated = plr.generate_proposals_from_daily_report(raw_text, gates, open_faults, retired_gates=retired_gates)
     created = _dedup_and_insert_proposals(
@@ -843,11 +849,38 @@ def ingest_daily_report_into_db(
         )
     return {
         "report_date": generated["report_date"],
-        "items_count": generated["items_count"],
+        **{k: generated[k] for k in plr.REPORT_COUNT_KEYS},
         "created_proposals": created,
         "auto_applied_count": auto_applied_count,
         "has_registry": True,
     }
+
+
+def latest_daily_report_reads(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """จำนวนที่อ่านได้จากรายงานประจำวันแบบข้อความฉบับล่าสุดของแต่ละแขวง (อ่านซ้ำจากข้อความที่เก็บไว้)"""
+    rows = conn.execute(
+        """
+        SELECT khaeng_name, raw_text, received_at FROM line_message
+        WHERE id IN (
+            SELECT MAX(id) FROM line_message
+            WHERE message_kind = 'daily_report' AND khaeng_status = 'resolved' AND is_unsent = 0
+              AND khaeng_name IS NOT NULL AND raw_text NOT LIKE '[รูปรายงาน%'
+            GROUP BY khaeng_name
+        )
+        """
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        if is_before_live_since(conn, r["khaeng_name"], r["received_at"]):
+            continue
+        parsed = plr.parse_daily_report(r["raw_text"], [])
+        out.append({
+            "khaeng_name": r["khaeng_name"],
+            "received_at": r["received_at"],
+            "report_date": parsed["report_date"],
+            **{k: parsed[k] for k in plr.REPORT_COUNT_KEYS},
+        })
+    return out
 
 
 def ingest_incident_text_into_db(
@@ -871,7 +904,9 @@ def ingest_incident_text_into_db(
 
     parsed = plr.parse_line_message(raw_text, gates)
     if parsed["items"]:
-        generated = plr.generate_proposals_from_daily_report(raw_text, gates, open_faults, retired_gates=retired_gates)
+        generated = plr.generate_proposals_from_daily_report(
+            raw_text, gates, open_faults, retired_gates=retired_gates, parsed=parsed
+        )
         proposals = generated["proposals"]
     else:
         norm = plr.to_arabic(raw_text)
@@ -1567,6 +1602,7 @@ def build_bootstrap_payload(conn: sqlite3.Connection, account: dict[str, Any] | 
         "daily_confirmations": daily_confirmations,
         "khaeng_settings": khaeng_settings,
         "line_messages": line_messages,
+        "daily_report_reads": latest_daily_report_reads(conn),
         "line_images": line_images,
         "server_today": dt.datetime.now(TZ_BKK).date().isoformat(),
     }
@@ -5499,7 +5535,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 {
                     "line_message": msg_row,
                     "report_date": ingest_res["report_date"],
-                    "items_count": ingest_res["items_count"],
+                    **{k: ingest_res[k] for k in plr.REPORT_COUNT_KEYS},
                     "proposals": ingest_res["created_proposals"],
                     "created_proposals": ingest_res["created_proposals"],
                 },
