@@ -655,6 +655,13 @@ def _refresh_gate_pending_confirm(conn: sqlite3.Connection, gate_id: int) -> str
     return summary
 
 
+# ความคืบหน้าของเหตุที่ลงเองหรือมีคนตรวจแล้ว ตัวอ่านใช้ดูว่าเรื่องในรายงานเคยรับรู้แล้วหรือไม่
+_REVIEWED_PROGRESS_SQL = """(
+    SELECT json_group_array(json(p.proposed_payload_json)) FROM proposal p
+    WHERE p.fault_id = f.id AND p.proposal_kind = 'fault_progress' AND p.status IN ('confirmed', 'auto_applied', 'dismissed')
+) AS reviewed_progress_json"""
+
+
 def _registry_dismissed_key(
     rkind: str | None,
     gate_id: int | None,
@@ -800,7 +807,7 @@ def _load_khaeng_scope_data(conn: sqlite3.Connection, khaeng_name: str) -> tuple
     )
     open_faults = rows_to_dicts(
         conn.execute(
-            "SELECT f.*, g.km FROM fault f JOIN gate g ON g.id = f.gate_id WHERE g.khaeng = ? AND f.cancel_telegram IS NULL",
+            f"SELECT f.*, g.km, {_REVIEWED_PROGRESS_SQL} FROM fault f JOIN gate g ON g.id = f.gate_id WHERE g.khaeng = ? AND f.cancel_telegram IS NULL",
             (khaeng_name,),
         ).fetchall()
     )
@@ -1070,7 +1077,7 @@ def _generate_and_store_ocr_proposals(
     retired_gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE is_active = 0 ORDER BY seq, id").fetchall())
     open_faults = rows_to_dicts(
         conn.execute(
-            "SELECT f.*, g.km FROM fault f JOIN gate g ON g.id = f.gate_id WHERE f.cancel_telegram IS NULL"
+            f"SELECT f.*, g.km, {_REVIEWED_PROGRESS_SQL} FROM fault f JOIN gate g ON g.id = f.gate_id WHERE f.cancel_telegram IS NULL"
         ).fetchall()
     )
     aliases_by_khaeng: dict[str, list[dict[str, Any]]] = {}

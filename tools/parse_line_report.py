@@ -491,6 +491,15 @@ def _normalize_cause(raw_cause: str | None, fallback_text: str = "") -> str:
     return "ไม่ทราบสาเหตุ"
 
 
+def _date_mismatch_known(fault: dict[str, Any], web_iso: str, line_iso: str) -> bool:
+    """วันที่คู่นี้ (เว็บกับ LINE) เคยบันทึกหรือมีคนตรวจกับเหตุนี้แล้ว รายงานส่งซ้ำทุกวันจึงไม่ต้องลงอีก"""
+    web_part = f"วันที่ไม่ตรง (เว็บ {iso_to_thai_short(web_iso)} /"
+    return any(
+        web_part in str(p.get("diff_summary") or "") and date_to_iso(p.get("reported_at_line")) == line_iso
+        for p in json.loads(fault.get("reviewed_progress_json") or "[]")
+    )
+
+
 def _build_item_proposal(
     raw_km: str,
     gates: list[dict[str, Any]],
@@ -630,7 +639,7 @@ def _build_item_proposal(
     diffs: list[str] = []
     web_iso = date_to_iso(existing.get("reported_at") or existing.get("date"))
     line_iso = date_to_iso(fault_date)
-    if web_iso and line_iso and web_iso != line_iso:
+    if web_iso and line_iso and web_iso != line_iso and not _date_mismatch_known(existing, web_iso, line_iso):
         diffs.append(f"วันที่ไม่ตรง (เว็บ {iso_to_thai_short(web_iso)} / LINE {fault_date})")
     web_work = existing.get("repair_status") or existing.get("work") or ""
     if work_status not in ("—", "") and web_work and work_status != web_work:
