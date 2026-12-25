@@ -15,7 +15,7 @@ import gate_match as gm
 import telegram_reader as tgr
 from gate_match import THAI_DIGITS, to_arabic  # noqa: F401  (ผู้ใช้เดิมเรียกผ่านโมดูลนี้)
 from telegram_reader import (  # noqa: F401  (ผู้ใช้เดิมเรียกผ่านโมดูลนี้)
-    THAI_MONTH_MAP, THAI_MONTHS, is_telegram_number, normalize_thai_date, read_report_date, read_telegrams, telegram_key,
+    THAI_MONTH_MAP, THAI_MONTHS, is_telegram_number, normalize_thai_date, read_report_date, read_telegrams, same_telegram, telegram_key,
 )
 
 _THAI_DATE_PREFIX_RE = re.compile(
@@ -542,6 +542,31 @@ def _date_mismatch_known(fault: dict[str, Any], web_iso: str, line_iso: str) -> 
 
 
 def _build_item_proposal(
+    raw_km: str, gates: list[dict[str, Any]], open_by_gate: dict[Any, dict[str, Any]], **given: Any
+) -> dict[str, Any]:
+    """ข้อเสนอของหนึ่งรายการ พร้อมข้อมูลที่ใช้เทียบกับเหตุที่ปิดแล้ว (_facts) และวิธีสร้างใหม่ (_rebuild) ไม่บันทึกลงฐาน"""
+    extra = given.get("extra_payload") or {}
+    closed = bool(given["is_closed_today"])
+
+    def rebuild(*, keep_open: bool, **changed: Any) -> dict[str, Any]:
+        again = _build_item_proposal(raw_km, gates, open_by_gate if keep_open else {}, **{**given, **changed})
+        if again["proposal_kind"] == "open_fault" and proposal.get("_details"):
+            _attach_details(again, proposal["_details"], [])
+        return again
+
+    proposal = _item_proposal(raw_km, gates, open_by_gate, **given)
+    proposal["_facts"] = {
+        "closed": closed,
+        "telegram": given["telegram"],
+        "date": given["fault_date"] if given.get("open_date_known", True) else None,
+        "cancel": extra.get("cancel_telegram") if closed else None,
+        "cancel_date": extra.get("cancelled_at") if closed else None,
+    }
+    proposal["_rebuild"] = rebuild
+    return proposal
+
+
+def _item_proposal(
     raw_km: str,
     gates: list[dict[str, Any]],
     open_by_gate: dict[Any, dict[str, Any]],
@@ -877,6 +902,7 @@ def unread_line_key(payload: dict[str, Any]) -> tuple[str, bool]:
 def _attach_details(proposal: dict[str, Any], details: list[str], open_faults: list[dict[str, Any]]) -> None:
     """ต่อบรรทัดรายละเอียดเข้าหมายเหตุ ไม่แตะโทรเลข วันที่ อาการ และสถานะของรายการ"""
     payload = proposal["proposed_payload"]
+    proposal["_details"] = details
     payload["raw_text"] = " ".join([payload["raw_text"], *details])
     if proposal["proposal_kind"] == "open_fault":
         payload["note"] = f"อ่านจากรายงานประจำวัน ({payload['raw_text']})"
@@ -957,6 +983,7 @@ def generate_proposals_from_daily_report(
             _attach_details(proposals[-1], it["details"], open_faults)
 
     # ข้อเสนอปรับทะเบียน (1): รายการ "ไม่ได้ใช้งาน"
+    was_read = bool(parsed["items"] or parsed["out_of_service"]) or drl.says_gate_totals_or_normal(to_arabic(text))
     for oos in parsed["out_of_service"]:
         km_res = gm.match_gate(oos["raw_km"], gates, retired_gates=retired_gates, aliases=aliases, text=oos["note"])
         mg, rg = km_res["matched_gate"], km_res["retired_gate"]
@@ -1017,6 +1044,7 @@ def generate_proposals_from_daily_report(
 
     return {
         "report_date": parsed["report_date"],
+        "was_read": was_read,
         **{k: parsed.get(k, 0) for k in REPORT_COUNT_KEYS},
         "proposals": proposals,
     }
@@ -1072,27 +1100,41 @@ def generate_proposals_from_ocr_payload(
     resolved_items = ocr_data.get("resolved_items") if isinstance(ocr_data.get("resolved_items"), list) else []
     oos_items = ocr_data.get("out_of_service_items") if isinstance(ocr_data.get("out_of_service_items"), list) else []
 
-    resolved_keys: set[tuple[str, Any]] = set()
+    # รายการเดียวกันที่อยู่ทั้งในช่องเสียและช่องแก้ไขแล้ว ใช้ช่องแก้ไขแล้ว แต่ถ้าโทรเลขหรืออาการต่างกันเป็นคนละเหตุ
+    resolved_by_key: dict[tuple[str, Any], list[dict[str, Any]]] = {}
+
+    def is_resolved(key: tuple[str, Any], it: dict[str, Any]) -> bool:
+        tel = to_arabic(str(it.get("telegram") or ""))
+        sym = _normalize_symptom(to_arabic(str(it.get("symptom") or "")))
+        for r in resolved_by_key.get(key, ()):
+            opened = to_arabic(str(r.get("open_telegram") or ""))
+            if is_telegram_number(tel) and is_telegram_number(opened):
+                if same_telegram(tel, opened):
+                    return True
+            elif not is_telegram_number(tel) and sym in ("ยังไม่ระบุ", _normalize_symptom(to_arabic(str(r.get("symptom_or_cause") or "")))):
+                return True
+        return False
+
     for it in resolved_items:
         if not isinstance(it, dict) or _is_non_gate_type(it.get("gate_type")):
             continue
         r_km = to_arabic(str(it.get("km") or ""))
         if not r_km.strip():
             continue
-        resolved_keys.add(("raw_km", re.sub(r"\s+", "", r_km)))
+        resolved_by_key.setdefault(("raw_km", re.sub(r"\s+", "", r_km)), []).append(it)
         mg = match(r_km)["matched_gate"]
         if mg and mg.get("id") is not None:
-            resolved_keys.add(("gate_id", mg["id"]))
+            resolved_by_key.setdefault(("gate_id", mg["id"]), []).append(it)
 
     for it in open_items:
         if not isinstance(it, dict) or _is_non_gate_type(it.get("gate_type")):
             continue
         raw_km = to_arabic(str(it.get("km") or ""))
         if raw_km.strip():
-            if ("raw_km", re.sub(r"\s+", "", raw_km)) in resolved_keys:
+            if is_resolved(("raw_km", re.sub(r"\s+", "", raw_km)), it):
                 continue
             mg = match(raw_km)["matched_gate"]
-            if mg and mg.get("id") is not None and ("gate_id", mg["id"]) in resolved_keys:
+            if mg and mg.get("id") is not None and is_resolved(("gate_id", mg["id"]), it):
                 continue
         note = to_arabic(str(it.get("note") or ""))
         raw_sym = to_arabic(str(it.get("symptom") or ""))
