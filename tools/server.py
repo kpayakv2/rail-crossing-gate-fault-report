@@ -680,6 +680,16 @@ def _registry_dismissed_key(
     return ("registry_change", rkind, gate_id, khaeng_name, fp)
 
 
+def _dismissed_unread_keys(conn: sqlite3.Connection, khaeng_name: str | None) -> set[tuple[str, bool]]:
+    """บรรทัดที่อ่านไม่ออกซึ่งคนของแขวงนี้ปัดตกไปแล้ว"""
+    rows = conn.execute(
+        "SELECT proposed_payload_json FROM proposal WHERE status = 'dismissed' AND proposal_kind = 'open_fault' AND khaeng_name IS ?",
+        (khaeng_name,),
+    ).fetchall()
+    payloads = (_safe_json_loads(r["proposed_payload_json"]) or {} for r in rows)
+    return {plr.unread_line_key(p) for p in payloads if p.get("unread_line")}
+
+
 def _dedup_and_insert_proposals(
     conn: sqlite3.Connection,
     line_message_id: int | None,
@@ -692,7 +702,7 @@ def _dedup_and_insert_proposals(
     source_label: str | None = None,
     account_username: str | None = None,
 ) -> list[dict[str, Any]]:
-    """บันทึกข้อเสนอใหม่ลงตาราง proposal โดยกันซ้ำ ข้ามความคืบหน้าที่ไม่มีอะไรเปลี่ยน และไม่สร้างปรับทะเบียนเดิมที่ปัดตกแล้ว"""
+    """บันทึกข้อเสนอใหม่ลงตาราง proposal โดยกันซ้ำ ข้ามความคืบหน้าที่ไม่มีอะไรเปลี่ยน และไม่สร้างปรับทะเบียนหรือบรรทัดที่อ่านไม่ออกเดิมที่ปัดตกแล้ว"""
     existing_pending = conn.execute(
         "SELECT proposal_kind, registry_change_kind, gate_id, raw_km, khaeng_name, proposed_payload_json FROM proposal WHERE status = 'pending'"
     ).fetchall()
@@ -710,6 +720,8 @@ def _dedup_and_insert_proposals(
                 payload_obj.get("gate_type"),
                 row["khaeng_name"],
             ))
+        elif payload_obj.get("unread_line"):
+            seen_keys.add(("unread_line", row["khaeng_name"], plr.unread_line_key(payload_obj)))
         elif row["gate_id"] is None and not (row["raw_km"] or "").strip():
             seen_keys.add((p_kind, None, "", payload_obj.get("note", ""), row["khaeng_name"]))
         else:
@@ -725,6 +737,7 @@ def _dedup_and_insert_proposals(
             _registry_dismissed_key(row["registry_change_kind"], row["gate_id"], payload_obj, row["khaeng_name"])
         )
 
+    dismissed_unread = _dismissed_unread_keys(conn, khaeng_name)
     created: list[dict[str, Any]] = []
     for p in proposals:
         p_kind = p["proposal_kind"]
@@ -752,6 +765,11 @@ def _dedup_and_insert_proposals(
                 p_payload.get("gate_type"),
                 khaeng_name,
             )
+        elif p_payload.get("unread_line"):
+            line_key = plr.unread_line_key(p_payload)
+            if line_key in dismissed_unread:
+                continue
+            key = ("unread_line", khaeng_name, line_key)
         elif p.get("gate_id") is None and not str(p.get("raw_km") or "").strip():
             key = (p_kind, None, "", p_payload.get("note", ""), khaeng_name)
         else:
@@ -804,6 +822,16 @@ def _load_khaeng_scope_data(conn: sqlite3.Connection, khaeng_name: str) -> tuple
             (khaeng_name,),
         ).fetchall()
     )
+    # ข้อความที่คนหรือระบบเคยรับหรือปัดตกกับเหตุนี้แล้ว ใช้ดูว่ารายละเอียดในรายงานเป็นของใหม่หรือไม่
+    for f in open_faults:
+        notes = conn.execute("SELECT note FROM fault_progress WHERE fault_id = ?", (f["id"],)).fetchall()
+        reviewed = conn.execute(
+            "SELECT proposed_payload_json FROM proposal WHERE fault_id = ? AND status IN ('confirmed', 'auto_applied', 'dismissed')",
+            (f["id"],),
+        ).fetchall()
+        f["seen_texts"] = [r["note"] for r in notes if r["note"]] + [
+            str((_safe_json_loads(r["proposed_payload_json"]) or {}).get("raw_text") or "") for r in reviewed
+        ]
     return gates, retired_gates, open_faults
 
 
@@ -927,6 +955,11 @@ def ingest_daily_report_into_db(
     generated = plr.generate_proposals_from_daily_report(
         raw_text, gates, open_faults, retired_gates=retired_gates, aliases=active_gate_aliases(conn, khaeng_name)
     )
+    dismissed_unread = _dismissed_unread_keys(conn, khaeng_name)
+    generated["unread_count"] = sum(
+        bool(p["proposed_payload"].get("unread_line")) and plr.unread_line_key(p["proposed_payload"]) not in dismissed_unread
+        for p in generated["proposals"]
+    )
     created = _dedup_and_insert_proposals(
         conn,
         line_message_id,
@@ -956,7 +989,7 @@ def ingest_daily_report_into_db(
 
 
 def latest_daily_report_reads(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """จำนวนที่อ่านได้จากรายงานประจำวันแบบข้อความฉบับล่าสุดของแต่ละแขวง (อ่านซ้ำจากข้อความที่เก็บไว้)"""
+    """จำนวนที่อ่านได้และบรรทัดที่ข้าม จากรายงานประจำวันแบบข้อความฉบับล่าสุดของแต่ละแขวง (อ่านซ้ำจากข้อความที่เก็บไว้)"""
     rows = conn.execute(
         """
         SELECT khaeng_name, raw_text, received_at FROM line_message
@@ -973,11 +1006,18 @@ def latest_daily_report_reads(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         if is_before_live_since(conn, r["khaeng_name"], r["received_at"]):
             continue
         parsed = plr.parse_daily_report(r["raw_text"], [])
+        dismissed_keys = _dismissed_unread_keys(conn, r["khaeng_name"])
+        dismissed = [
+            u["text"] for u in parsed["unread"]
+            if plr.unread_line_key(plr._unread_line_proposal(u, parsed["report_date"], [])["proposed_payload"]) in dismissed_keys
+        ]
+        parsed["unread_count"] -= len(dismissed)
         out.append({
             "khaeng_name": r["khaeng_name"],
             "received_at": r["received_at"],
             "report_date": parsed["report_date"],
             **{k: parsed[k] for k in plr.REPORT_COUNT_KEYS},
+            "skipped": parsed["skipped"] + [{"text": t, "why": "คนแขวงปัดตกบรรทัดนี้ไปแล้ว"} for t in dismissed],
         })
     return out
 
@@ -1997,7 +2037,7 @@ def _is_proposal_auto_applicable(conn: sqlite3.Connection, prop: dict[str, Any])
         if rep_iso and close_iso and close_iso < rep_iso:
             return False
         return True
-    return payload.get("has_change") is True and _has_real_telegram(payload.get("related_telegram"))
+    return payload.get("has_change") is True and not payload.get("detail_only") and _has_real_telegram(payload.get("related_telegram"))
 
 
 def _apply_line_extras(conn: sqlite3.Connection, fault_id: int, merged: dict[str, Any]) -> None:

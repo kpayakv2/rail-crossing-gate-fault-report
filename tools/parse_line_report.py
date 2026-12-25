@@ -42,6 +42,13 @@ _THAI_DATE_PREFIX_RE = re.compile(
 
 
 # จำนวนที่บอกคนหลังอ่านรายงานประจำวัน
+# บรรทัดที่อ่านแล้วไม่สร้างข้อเสนอ แสดงบนหน้าแขวงพร้อมเหตุผล
+_SKIP_REASONS = {
+    drl.STATION: "อาณัติสัญญาณสถานี",
+    drl.INACTIVE: "ยกเลิก ปิดระบบ หรือกำลังก่อสร้าง",
+    drl.NORMAL: "บอกว่าปกติ",
+}
+
 REPORT_COUNT_KEYS = ("items_count", "unread_count", "station_count", "inactive_count")
 
 
@@ -240,10 +247,12 @@ def parse_daily_report(text: str, gates: list[dict[str, Any]]) -> dict[str, Any]
     report_date = normalize_thai_date(m_date.group(1)) if m_date else ""
     entries = drl.read_entries(norm)
     items = [
-        _report_item(km, e.text, e.scope, report_date, gates)
+        {**_report_item(km, e.text, e.scope, report_date, gates), **({"details": e.details} if e.details else {})}
         for e in entries if e.kind == drl.FAULT for km in e.kms
     ]
-    unread = [{"text": e.text, "kms": e.kms, "reason": e.reason} for e in entries if e.kind == drl.UNREAD]
+    unread = [
+        {"text": " ".join([e.text, *e.details]), "kms": e.kms, "reason": e.reason} for e in entries if e.kind == drl.UNREAD
+    ]
     return {
         "report_date": report_date,
         "items_count": len(items),
@@ -254,6 +263,10 @@ def parse_daily_report(text: str, gates: list[dict[str, Any]]) -> dict[str, Any]
         ],
         "unread": unread,
         "unread_count": len(unread),
+        "skipped": [
+            {"text": e.text, "why": _SKIP_REASONS.get(e.kind) or e.reason}
+            for e in entries if e.kind == drl.SKIPPED or e.kind in _SKIP_REASONS
+        ],
         "station_count": sum(e.kind == drl.STATION for e in entries),
         "inactive_count": sum(len(e.kms) for e in entries if e.kind == drl.INACTIVE),
     }
@@ -778,6 +791,35 @@ def _unread_line_proposal(
     }
 
 
+def unread_line_key(payload: dict[str, Any]) -> tuple[str, bool]:
+    """บอกว่าบรรทัดที่อ่านไม่ออกเป็นบรรทัดเดิมหรือไม่ บรรทัดที่รอเพราะวันที่ผิดไม่นับเป็นบรรทัดเดียวกับที่วันที่ถูก"""
+    return drl.line_key(str(payload.get("raw_text") or "")), is_impossible_date(payload.get("reported_at"))
+
+
+def _attach_details(proposal: dict[str, Any], details: list[str], open_faults: list[dict[str, Any]]) -> None:
+    """ต่อบรรทัดรายละเอียดเข้าหมายเหตุ ไม่แตะโทรเลข วันที่ อาการ และสถานะของรายการ"""
+    payload = proposal["proposed_payload"]
+    payload["raw_text"] = " ".join([payload["raw_text"], *details])
+    if proposal["proposal_kind"] == "open_fault":
+        payload["note"] = f"อ่านจากรายงานประจำวัน ({payload['raw_text']})"
+        return
+    fault = next((f for f in open_faults if f.get("id") == proposal["fault_id"]), {})
+    seen = [drl.line_key(t) for t in fault.get("seen_texts", ())]
+    new = [
+        d for d in details
+        if not any(re.search(rf"(?<!\d){re.escape(drl.line_key(d))}(?!\d)", s) for s in seen)
+    ]
+    if not new:
+        return
+    added = f"รายละเอียดเพิ่ม: {' · '.join(new)}"
+    if payload["has_change"]:
+        payload["diff_summary"] += f" · {added}"
+    else:
+        # มีแค่รายละเอียดใหม่ ให้คนอ่านก่อน ไม่นำเข้าอัตโนมัติ
+        payload.update(diff_summary=added, has_change=True, detail_only=True)
+    payload["note"] = f"เทียบรายงาน LINE: {payload['diff_summary']}"
+
+
 def generate_proposals_from_daily_report(
     text: str,
     gates: list[dict[str, Any]],
@@ -829,6 +871,8 @@ def generate_proposals_from_daily_report(
                 aliases=aliases,
             )
         )
+        if it.get("details"):
+            _attach_details(proposals[-1], it["details"], open_faults)
 
     # ข้อเสนอปรับทะเบียน (1): รายการ "ไม่ได้ใช้งาน"
     for oos in parsed["out_of_service"]:

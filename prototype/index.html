@@ -372,6 +372,14 @@
     return toArabic(s).replace(/\.{2,}/g, '.').replace(/\s+/g, ' ').replace(/([ก-ฮ]\.)\s*(\d{2,4})/g, '$1 $2').trim();
   }
 
+  // บรรทัดที่ระบบไม่สร้างข้อเสนอ ให้คนแขวงเปิดดูได้ว่าไม่มีเหตุขัดข้องหลุดไป
+  function skippedLinesHtml(r) {
+    const lines = r.skipped || [];
+    if (!lines.length) return '';
+    return `<details id="skippedLines" style="margin-top:4px"><summary>ดูบรรทัดที่ระบบข้าม ${lines.length} บรรทัด</summary>
+      <ul style="margin:6px 0 0;padding-left:20px">${lines.map(s => `<li>"${escapeHtml(s.text)}" <span style="color:var(--muted)">(${escapeHtml(s.why)})</span></li>`).join('')}</ul></details>`;
+  }
+
   function readCountsText(r) {
     return [
       `อ่านได้ ${r.items_count || 0} รายการ`,
@@ -2406,7 +2414,7 @@
                   ${autoAppliedListHtml}
                   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
                     <div style="font-size:13px;font-weight:700">ข้อยกเว้นที่รอคนตรวจ: ${pendingProps.length} · นำเข้าอัตโนมัติ: ${autoAppliedProps.length} · ดำเนินการแล้ว: ${reviewedProps.length}</div>
-                    ${lastRead ? `<div id="lastReportRead" style="flex-basis:100%;font-size:13px">รายงานประจำวันล่าสุด${lastRead.report_date ? ' (' + escapeHtml(lastRead.report_date) + ')' : ''}: ${readCountsText(lastRead)}</div>` : ''}
+                    ${lastRead ? `<div id="lastReportRead" style="flex-basis:100%;font-size:13px">รายงานประจำวันล่าสุด${lastRead.report_date ? ' (' + escapeHtml(lastRead.report_date) + ')' : ''}: ${readCountsText(lastRead)}${skippedLinesHtml(lastRead)}</div>` : ''}
                     ${(canEdit && batchCandidates.length) ? `
                       <div style="display:flex;flex-wrap:wrap;gap:6px">
                         <button type="button" class="btn btn-outline btn-sm" id="btnBatchSelectAll">${selectedBatchIds.length === batchCandidates.length ? 'ยกเลิกเลือกทั้งหมด' : `เลือกทั้งหมด (${batchCandidates.length})`}</button>
@@ -3710,7 +3718,7 @@
           if (!recorderName) { render(); return; }
           const ids = Object.keys(state.propBatchSel).filter(k => state.propBatchSel[k]).map(Number);
           if (!ids.length) return;
-          if (!confirm(`ปัดตกข้อเสนอที่เลือกทั้งหมด ${ids.length} รายการ พร้อมกันใช่ไหม`)) return;
+          if (!confirm(`ปัดตกข้อเสนอที่เลือกทั้งหมด ${ids.length} รายการ พร้อมกันใช่ไหม บรรทัดที่อ่านไม่ออกที่ปัดตกแล้วจะไม่เข้าคิวอีกเมื่อรายงานส่งข้อความเดิมมา`)) return;
           state.lineErr = state.lineFlash = '';
           try {
             const res = await apiRequest('POST', '/api/proposals/dismiss-batch', {

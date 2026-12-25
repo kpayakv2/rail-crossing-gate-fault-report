@@ -5,7 +5,8 @@ Tab `2. หน้าแขวง` lets a khaeng user paste a LINE daily report, 
 ## Sub-features
 
 - `line-parse` turns pasted text in `#lineTextarea` into proposals with `#btnParseLine`.
-- `line-counts` shows what the latest report yielded in `#lastReportRead` (read, needs review, station signals, cancelled). Lines the reader could not use become cards badged `บรรทัดที่ต้องให้คนตรวจ` with the original text and a reason; without a candidate gate they can only be dismissed.
+- `line-counts` shows what the latest report yielded in `#lastReportRead` (read, needs review, station signals, cancelled). Lines the reader could not use become cards badged `บรรทัดที่ต้องให้คนตรวจ` with the original text and a reason; without a candidate gate they can only be dismissed. A dismissed line does not return when the same line is sent again.
+- `line-skipped` lists the lines of the latest report that made no proposal, with the reason, in `#skippedLines` (collapsed `<details>`).
 - `line-sample` loads the [sample report from 9 Nov 69](<../../../../data/source/รายงานประจำวัน-LINE-2569-11-09.txt>) with `#btnResetLineSample`.
 - `prop-confirm` confirms one proposal (`.btn-prop-confirm`), or a batch (`#btnPropConfirmBatch`, `#btnPropConfirmAllMatched`).
 - `prop-dismiss` dismisses one proposal (`.btn-prop-dismiss`).

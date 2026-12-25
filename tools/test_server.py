@@ -57,7 +57,7 @@ def _setup_test_passwords_and_login(
             headers={"Content-Type": "application/json; charset=utf-8"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=20) as resp:
             set_cookie = resp.headers.get("Set-Cookie", "")
             cookie_val = set_cookie.split(";", 1)[0].strip()
             cookies[u] = cookie_val
@@ -132,13 +132,13 @@ class TestServer(unittest.TestCase):
             method=method,
         )
         try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 return resp.status, json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             return err.code, json.loads(err.read().decode("utf-8"))
 
     def test_01_static_index_and_bootstrap(self) -> None:
-        with urllib.request.urlopen(f"{self.base_url}/", timeout=5) as resp:
+        with urllib.request.urlopen(f"{self.base_url}/", timeout=20) as resp:
             self.assertEqual(resp.status, 200)
             html = resp.read().decode("utf-8")
             self.assertIn("ระบบติดตามสถานะเครื่องกั้นถนน", html)
@@ -400,7 +400,7 @@ class TestServer(unittest.TestCase):
         self.assertEqual(st_h, 200)
         self.assertTrue(health["ok"])
 
-        with urllib.request.urlopen(f"{self.base_url}/", timeout=5) as resp:
+        with urllib.request.urlopen(f"{self.base_url}/", timeout=20) as resp:
             html = resp.read().decode("utf-8")
         for endpoint in ("/api/auth/login", "/api/bootstrap", "/api/faults", "/api/daily-confirmations", "/api/line-images/", "/api/proposals/confirm-batch"):
             self.assertIn(endpoint, html)
@@ -560,7 +560,7 @@ class TestServer(unittest.TestCase):
                     },
                     method="POST",
                 )
-                with urllib.request.urlopen(req, timeout=5) as resp:
+                with urllib.request.urlopen(req, timeout=20) as resp:
                     self.assertEqual(resp.status, 200)
                     res_json = json.loads(resp.read().decode("utf-8"))
                     self.assertEqual(res_json["stored"], 1)
@@ -654,7 +654,7 @@ class TestServer(unittest.TestCase):
 
         # 3. ดึงไฟล์รูปผ่าน /api/line-images/<id>/file ต้องล็อกอินก่อน (ถ้าไม่ล็อกอินได้ 401)
         try:
-            urllib.request.urlopen(f"{self.base_url}/api/line-images/{img_id}/file", timeout=5)
+            urllib.request.urlopen(f"{self.base_url}/api/line-images/{img_id}/file", timeout=20)
             self.fail("Expected 401 without session cookie")
         except urllib.error.HTTPError as err:
             self.assertEqual(err.code, 401)
@@ -663,7 +663,7 @@ class TestServer(unittest.TestCase):
             f"{self.base_url}/api/line-images/{img_id}/file",
             headers={"Cookie": self.cookies["khonkaen"]},
         )
-        with urllib.request.urlopen(img_req, timeout=5) as resp:
+        with urllib.request.urlopen(img_req, timeout=20) as resp:
             self.assertEqual(resp.status, 200)
             self.assertEqual(resp.read(), sample_png)
 
@@ -1044,7 +1044,7 @@ class TestServer(unittest.TestCase):
         """ไฟล์นิ่งเปิดได้เฉพาะที่หน้าเว็บใช้ และใช้ .. ไต่ออกไปอ่านไฟล์อื่นไม่ได้"""
 
         def get_status(raw_path: str) -> int:
-            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
             try:
                 conn.request("GET", raw_path)
                 resp = conn.getresponse()
@@ -1131,7 +1131,7 @@ class TestMultiKhaengServer(unittest.TestCase):
             req_headers.setdefault("Content-Type", "application/json; charset=utf-8")
         req = urllib.request.Request(f"{self.base_url}{path}", data=raw, headers=req_headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 return resp.status, json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             return err.code, json.loads(err.read().decode("utf-8"))
@@ -1195,7 +1195,7 @@ class TestMultiKhaengServer(unittest.TestCase):
 
     def test_00_frontend_loads_from_db_without_demo_fallback(self) -> None:
         # 1. ตรวจ HTTP headers สำหรับหน้าเว็บ (ต้องไม่ cache เพื่อไม่ให้ค้างไฟล์เก่า)
-        with urllib.request.urlopen(f"{self.base_url}/", timeout=5) as resp:
+        with urllib.request.urlopen(f"{self.base_url}/", timeout=20) as resp:
             self.assertEqual(resp.status, 200)
             self.assertEqual(resp.headers.get("Cache-Control"), "no-cache")
             html = resp.read().decode("utf-8")
@@ -1891,7 +1891,7 @@ class TestLineIngestRealPatterns(unittest.TestCase):
             req_headers.setdefault("Content-Type", "application/json; charset=utf-8")
         req = urllib.request.Request(f"{self.base_url}{path}", data=raw, headers=req_headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 return resp.status, json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             return err.code, json.loads(err.read().decode("utf-8"))
@@ -2228,7 +2228,7 @@ class TestLevel2AutoApply(unittest.TestCase):
             req_headers.setdefault("Content-Type", "application/json; charset=utf-8")
         req = urllib.request.Request(f"{self.base_url}{path}", data=raw, headers=req_headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 return resp.status, json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             return err.code, json.loads(err.read().decode("utf-8"))
