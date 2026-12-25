@@ -97,6 +97,12 @@ class TestRoutineLines(unittest.TestCase):
             with self.subTest(line):
                 self.assertEqual(unread(HEAD + line + "\n"), [line])
 
+    def test_mistyped_km_alone_on_a_line_is_not_a_routine_number(self) -> None:
+        for line in ("812.345.60", "812 345.60", "812"):
+            for head in ("", "เครื่องกั้นถนน ข.1 มีจำนวน 20 แห่ง ชำรุด 2 แห่ง\n", "2.3.1 700+100.50\n"):
+                with self.subTest(line=line, head=head):
+                    self.assertIn(line, unread(f"{HEAD}{head}2.3.2 {line}\n"))
+
     def test_routine_line_does_not_swallow_the_next_line(self) -> None:
         for lines in self.ROUTINE.values():
             for line in lines:
@@ -143,7 +149,7 @@ class TestDetailLines(unittest.TestCase):
         return plr.parse_daily_report(HEAD + body, [])["items"]
 
     def test_theft_lines_belong_to_the_item_above(self) -> None:
-        for line in (THEFT, "รอดำเนินการและวันที่ 4 ธ.ค.69 ถูกงัดตู้ควบคุม", "ถูกงัดตู้ขโมยเครื่องชาร์จและแบตเตอรี่", "- โดนขโมยสายไฟในตู้"):
+        for line in (THEFT, "รอดำเนินการและวันที่ 4 ธ.ค.69 ถูกงัดตู้ควบคุม", "ถูกงัดตู้ขโมยเครื่องชาร์จและแบตเตอรี่", "วันที่ 4 ธ.ค.69 ถูกงัดตู้ สถานะงดใช้เครื่องกั้นและรอดำเนินการ", "- โดนขโมยสายไฟในตู้"):
             with self.subTest(line):
                 body = ITEM + line + "\nกม.504+642.00 คานไม่ลง\n"
                 self.assertEqual(unread(HEAD + body), [])

@@ -130,7 +130,7 @@ _DETAIL_RE = re.compile(
     r"(?:วันที่|\d{1,2}\s*[ก-ฮ][ก-๙]*\.|ถูก|โดน|มีคนร้าย|คนร้าย|โจรกรรม)"
 )
 _ELSEWHERE_RE = re.compile(
-    _PLACE_RE.pattern + r"|เครื่องกั้น(?!ถนน(?:\s|$)|\s|$)|(?<!วัน)(?<!เลข)(?<!หน้า)(?<!พื้น)ที่(?!\s*(?:ตู้|อุปกรณ์))"
+    _PLACE_RE.pattern + r"|เครื่องกั้น(?!ถนน(?:\s|$)|\s|$|และ|รอ)|(?<!วัน)(?<!เลข)(?<!หน้า)(?<!พื้น)ที่(?!\s*(?:ตู้|อุปกรณ์))"
 )
 _HAS_REFERENCE_RE = re.compile(r"โทรเลข|ท\.|ลว\.?\s*\d|วันที่\s*\d")
 _DETAIL_CLOSES_RE = re.compile(
@@ -200,7 +200,9 @@ def _routine_kind(body: str, *, in_item: bool) -> str | None:
     """บรรทัดที่ไม่มี กม. เป็นข้อความประจำหรือไม่ คืน SKIPPED หรือ STATION (None = ไม่ใช่หรือไม่แน่ใจ)"""
     if _KM_WORD_RE.search(body):
         return None
-    if not in_item and (re.fullmatch(r"[\d\s.,]+", body) or _REMOVAL_RE.search(body)):
+    # ตัวเลขตั้งแต่สามหลักอาจเป็น กม. ที่พิมพ์เครื่องหมาย + ผิด จึงคงไว้ในคิว
+    lone_number = re.fullmatch(r"[\d\s.,]+", body) and not re.search(r"\d{3}", body)
+    if not in_item and (lone_number or _REMOVAL_RE.search(body)):
         return SKIPPED
     if _STATION_SCOPE_RE.search(body):
         rest = _STATION_SCOPE_RE.sub("", body)
