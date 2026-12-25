@@ -456,6 +456,65 @@ class TestOrgStartingWithVowel(DbCase):
         self.assertEqual(bsk.split_telegram("าญ.04"), ("าญ.", "04"))
 
 
+class TestOrgLikeMonthOrWord(DbCase):
+    """ตัวย่อสถานีที่ขึ้นต้นด้วย ะ หรือสะกดเหมือนเดือนและคำอื่น"""
+
+    A_ORGS = tuple(f"ะ{c}." for c in "กคจทนบปมรวสอ")
+    MONTH_ORGS = ("กค.", "กย.", "ตค.", "พค.", "พย.", "มค.", "สค.")
+    ORGS = (*A_ORGS, *MONTH_ORGS, "กม.", "รอ.", "ลว.")
+
+    def test_two_telegrams(self) -> None:
+        for org in self.ORGS:
+            with self.subTest(org):
+                t = plr.read_telegrams(f"กม.{KM} {TWO}".replace("กข.05", "โทรเลข กข.05").replace("กข.", org), "2026-12-25")
+                self.assertEqual((t.report, t.report_date), (f"{org}04", "23 ธ.ค. 69"))
+                self.assertEqual((t.cancel, t.cancel_date, t.cancel_time), (f"{org}05", "24 ธ.ค. 69", "15.00"))
+
+    def test_dated_without_the_word_telegram(self) -> None:
+        for org in (*self.A_ORGS, *self.MONTH_ORGS, "รอ.", "ลว."):
+            for text in (f"คานไม่ลง {org}04 ลว.23 ธ.ค. 69", f"กม.{KM} {org} 04 ลงวันที่ 23 ธ.ค. 69", f"กม.504+642.35 {org}69 ลว.23 ธ.ค. 69"):
+                with self.subTest(text):
+                    t = plr.read_telegrams(text, "2026-12-25")
+                    self.assertTrue(t.report.startswith(org), t)
+                    self.assertEqual((t.report_date, t.cancel), ("23 ธ.ค. 69", ""))
+
+    def test_announced_without_a_date(self) -> None:
+        for org in (*self.A_ORGS, *self.MONTH_ORGS, "รอ."):
+            for text in (f"คานไม่ลง โทรเลข {org}04", f"คานไม่ลง โทรเลขที่ {org}04", f"คานไม่ลง ท.{org}04"):
+                with self.subTest(text):
+                    self.assertIn(f"{org}04", plr.read_telegrams(text, "2026-12-25").report)
+
+    def test_number_is_a_real_number(self) -> None:
+        for org in self.ORGS:
+            with self.subTest(org):
+                self.assertTrue(plr.is_telegram_number(f"{org}04"))
+                self.assertEqual(bsk.split_telegram(f"{org}04"), (org, "04"))
+        self.assertFalse(plr.is_telegram_number("รอ 91"))
+
+    def test_dates_places_and_words_are_not_telegrams(self) -> None:
+        for text in (
+            "คานไม่ลง เมื่อ 23 กค.69", "คานไม่ลง ลว.23 พย.69", "คานไม่ลง โทรเลข ลว.23 ธ.ค. 69", "คานไม่ลง โทรเลข ลว.23/12/69",
+            "คานไม่ลง โทรเลข ลว.23 ธันวา 69", "คานไม่ลง เดือน กค.69", "คานไม่ลง ก.ค. 69 ลว.23 ธ.ค. 69", "คานไม่ลง โทรเลข ส.ค. 69",
+            "คานไม่ลง 23 สค.69 ลว.24 ธ.ค. 69", "คานไม่ลง โทรเลข สค.69", "ยกเลิก กม.537 คานไม่ลง", "โทรเลขแจ้ง กม.537 คานไม่ลง",
+            "กม.537 ลว.23 ธ.ค. 69", "รอ.2 วัน", "คานไม่ลง รอโทรเลข", "แจ้งเมื่อ พย.69 คานไม่ลง",
+        ):
+            with self.subTest(text):
+                t = plr.read_telegrams(text, "2026-12-25")
+                self.assertEqual((t.report, t.cancel), ("", ""))
+
+    def test_daily_report_opens_and_closes(self) -> None:
+        for org in ("ะน.", "กค.", "รอ."):
+            with self.subTest(org):
+                self.conn.execute("DELETE FROM app_basket")
+                self.conn.execute("DELETE FROM fault_progress")
+                self.conn.execute("DELETE FROM proposal")
+                self.conn.execute("DELETE FROM fault")
+                self.daily(f"1) กม.{KM} คานไม่ลง โทรเลข {org}04 ลว.23 ธ.ค. 69\n")
+                self.assertEqual([f["report_telegram"] for f in self.faults()], [f"{org}04"])
+                self.daily(f"1) กม.{KM} คานไม่ลง แก้ไขแล้ว ยกเลิก {org}05 ลว.24 ธ.ค. 69\n")
+                self.assertEqual([(f["report_telegram"], f["cancel_telegram"]) for f in self.faults()], [(f"{org}04", f"{org}05")])
+
+
 class TestFixedDateAfterDetail(DbCase):
     LINE = "คานไม่ลง แก้ไขแล้ว เปลี่ยนฟิวส์ เวลา 13.30 น. วันที่ 24 ธ.ค.69 ไม่มีโทรเลข"
 
