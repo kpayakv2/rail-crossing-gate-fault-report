@@ -535,6 +535,27 @@ CREATE TABLE IF NOT EXISTS station_item (
 );
 """
 
+# คำที่คนของแขวงยืนยันแล้วว่าหมายถึงเครื่องไหน ใช้เฉพาะในแขวงนั้น (issue #56)
+# แก้หรือลบคือปิดแถวเดิม (ended_at) แล้วเพิ่มแถวใหม่ จึงย้อนดูได้ว่าใครเคยยืนยันอะไร
+GATE_ALIAS_SQL = """
+CREATE TABLE IF NOT EXISTS gate_alias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    khaeng TEXT NOT NULL,
+    term TEXT NOT NULL,                  -- คำตามที่คนพิมพ์ (ชื่อ กม. หรือเสา)
+    term_key TEXT NOT NULL,              -- รูปที่ใช้เทียบ (gate_match.term_key)
+    gate_id INTEGER NOT NULL REFERENCES gate(id),
+    confirmed_by TEXT NOT NULL,
+    confirmed_at TEXT NOT NULL,
+    account_username TEXT,
+    source_proposal_id INTEGER REFERENCES proposal(id),
+    ended_at TEXT,                       -- NULL = ยังใช้อยู่
+    ended_by TEXT,
+    ended_account TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_gate_alias_active ON gate_alias(khaeng, term_key) WHERE ended_at IS NULL;
+"""
+SCHEMA_SQL += GATE_ALIAS_SQL
+
 TABLE_EXPORT_ORDER = [
     "unit_ton",
     "gate",
@@ -552,6 +573,7 @@ TABLE_EXPORT_ORDER = [
     "repair_item",
     "station",
     "station_item",
+    "gate_alias",
 ]
 
 DEFAULT_ACCOUNTS = (
@@ -595,6 +617,7 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
     import datetime as dt
 
     ts = now_str or dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).isoformat(timespec="seconds")
+    conn.executescript(GATE_ALIAS_SQL)
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS line_image (

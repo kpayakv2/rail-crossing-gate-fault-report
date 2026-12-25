@@ -10,6 +10,8 @@ Tab `2. หน้าแขวง` lets a khaeng user paste a LINE daily report, 
 - `prop-confirm` confirms one proposal (`.btn-prop-confirm`), or a batch (`#btnPropConfirmBatch`, `#btnPropConfirmAllMatched`).
 - `prop-dismiss` dismisses one proposal (`.btn-prop-dismiss`).
 - `prop-edit` edits a proposal before confirming (`.btn-prop-edit`, then `#propEdit<id>`).
+- `prop-match` shows typed กม. next to registry กม., distance, match method, and why a person must check (`.prop-match`). `#propGate<id>` picks or changes the gate; `#propRemember<id>` is the term to remember.
+- `gate-alias` lists remembered terms in `#gateAliases` (who confirmed, when). The owning khaeng edits (`.btn-alias-edit`, `#btnAliasSave`) and deletes (`.btn-alias-delete`); `hq` only views.
 - `daily-confirm` confirms no new reports today with `#btnConfirmNoNew`. `initial-confirm` confirms the first batch with `#btnInitialConfirm`.
 
 ## How to get to it (user POV)

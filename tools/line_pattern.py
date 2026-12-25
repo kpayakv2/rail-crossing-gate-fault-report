@@ -11,6 +11,7 @@ import re
 from typing import Any
 from urllib.parse import parse_qs
 
+import daily_report_lines as drl
 import parse_line_report as plr
 
 PREFIX_KIND = {
@@ -120,7 +121,6 @@ EQUIPMENT_ALIASES: tuple[tuple[str, str], ...] = (
 # เลขอุปกรณ์ (ตัวเลขหรืออักษรอังกฤษ) ตามด้วยตัวย่อสถานีได้ เช่น 101อย. -> ("101", "อย.")
 EQUIPMENT_REF_RE = re.compile(r"^\s*([0-9][0-9A-Za-z/]*)\s*([ก-ฮ]{1,3}\.)?")
 
-KM_RE = re.compile(r"(?:กม\.?\s*)?(\d{1,4}\s*\+\s*\d{1,3}(?:\.\d+)?)")
 QUICK_REPLY_MAX = 13
 LABEL_MAX = 20
 
@@ -153,8 +153,9 @@ def normalize_choice(key: str, raw: str) -> str | None:
 
 
 def _read_km(raw: str) -> str | None:
-    m = KM_RE.search(plr.to_arabic(raw or ""))
-    return re.sub(r"\s+", "", m.group(1)) if m else None
+    """กม. หรือเสาตัวแรก เก็บตัวเลขครบทุกหลัก (ตัวเลขเกินรูปแบบให้ตัวจับคู่ส่งคนตรวจ ไม่ตัดทิ้ง)"""
+    kms = drl.read_kms(plr.to_arabic(raw or "").strip())
+    return re.sub(r"\s+", "", kms[0]) if kms else None
 
 
 def read_equipment(text: str) -> tuple[dict[str, Any], str] | None:
@@ -251,6 +252,7 @@ def parse_report(text: str, known_khaengs: list[str] | None = None) -> dict[str,
         "kind": PREFIX_KIND.get(prefix or ""),
         "khaeng_text": khaeng_text,
         "raw_km": _read_km(rest_head),
+        "gate_text": rest_head.strip(),
         "item_ref": int(m_ref.group(1)) if m_ref else None,
         "fields": fields,
         "unparsed": unparsed,
@@ -293,6 +295,7 @@ def merge_followup(report: dict[str, Any], followup: dict[str, Any]) -> dict[str
     merged = {**report, "fields": {**report.get("fields", {}), **followup.get("fields", {})}}
     if followup.get("raw_km"):
         merged["raw_km"] = followup["raw_km"]
+        merged["gate_text"] = ""  # กม. ใหม่แทนของเดิมทั้งบรรทัด
         merged.pop("gate_id", None)
     if followup.get("khaeng_text"):
         merged["khaeng_answer"] = followup["khaeng_text"]
@@ -429,9 +432,10 @@ def next_question(report: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]
             "options": [],
             "free_text": True,
         }
-    if not report.get("raw_km") and not report.get("gate_id"):
+    known_gate = report.get("gate_id") or ctx.get("gate_id") or ctx.get("gate_needs_review")
+    if not report.get("raw_km") and not known_gate:
         return {"key": "km", "prompt": "เครื่องกั้นที่ กม. เท่าไร พิมพ์ตอบ เช่น กม.537+279.35", "options": [], "free_text": True}
-    if not report.get("gate_id") and not ctx.get("gate_id"):
+    if not known_gate:
         cands = ctx.get("gate_candidates") or []
         if cands:
             return {
@@ -440,7 +444,8 @@ def next_question(report: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]
                 "options": [_opt(f"{c.get('type', '')} {c['km']}".strip(), c["gate_id"]) for c in cands[:QUICK_REPLY_MAX]],
                 "free_text": False,
             }
-        return {"key": "km", "prompt": f"ไม่พบเครื่องกั้นใกล้ กม.{report.get('raw_km')} ในระยะ 50 ม. พิมพ์ กม. ใหม่", "options": [], "free_text": True}
+        why = ctx.get("gate_reason") or "ไม่พบเครื่องกั้นในระยะ 50 ม."
+        return {"key": "km", "prompt": f"กม.{report.get('raw_km')}: {why} พิมพ์ กม. ใหม่", "options": [], "free_text": True}
     if report.get("kind") == "close" and close_target(report, ctx) is None:
         opts = []
         if ctx.get("has_open_fault"):

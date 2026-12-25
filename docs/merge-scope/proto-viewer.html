@@ -426,13 +426,36 @@ async function resetProto() {
   if (res.state) renderState(res.state);
 }
 
+function pickedEdits(id) {
+  const sel = document.getElementById(`propGate${id}`);
+  const word = document.getElementById(`propRemember${id}`);
+  return { ...(sel && sel.value ? { gate_id: Number(sel.value) } : {}), ...(word ? { remember_term: word.value.trim() } : {}) };
+}
+
+/* กม. ที่พิมพ์คู่ทะเบียน วิธีจับคู่ และช่องเลือกเครื่องเมื่อระบบไม่เลือกให้ */
+function matchCell(p) {
+  const m = (p.payload || {}).match;
+  if (!m) return "";
+  const both = `${m.typed ? "ที่พิมพ์ " + esc(m.typed) : "ไม่ได้พิมพ์ กม."}${m.registry_km ? " · ทะเบียน กม." + esc(m.registry_km) : ""}${m.diff_m != null ? " · ห่าง " + Number(m.diff_m).toFixed(2) + " ม." : ""}`;
+  const why = m.reason_code ? "ต้องให้คนตรวจ: " + m.reason : m.method_label;
+  let pick = "";
+  if (p.status === "pending" && p.proposal_kind === "open_fault" && !p.point_id && !p.payload.update_without_gate) {
+    const first = (p.payload.candidates || []).filter(c => c.gate_id && !c.retired).map(c => c.gate_id);
+    const gates = [...protoGates].sort((a, b) => first.includes(b.id) - first.includes(a.id));
+    pick = `<select id="propGate${p.id}" aria-label="เครื่องกั้นของข้อเสนอ P${p.id}"><option value="">-- เลือกเครื่องกั้น --</option>${gates.map(g =>
+      `<option value="${g.id}">${first.includes(g.id) ? "• " : ""}${esc(g.km)} ${esc(g.between_stations)}</option>`).join("")}</select>`;
+    if ("remember_suggest" in m) pick += `<input id="propRemember${p.id}" aria-label="คำที่ให้จำ ข้อเสนอ P${p.id}" placeholder="คำที่ให้จำ" value="${esc(m.remember_suggest)}">`;
+  }
+  return `<div class="muted">${both}<br>${esc(why || "")}</div>${pick}`;
+}
+
 async function reviewProposal(id, action) {
   const label = action === "confirm" ? "ยืนยัน" : "ปัดตก";
   if (!confirm(`${label}ข้อเสนอข้อ ${id} ใช่หรือไม่`)) return;
   const r = await fetch(`/api/proto/proposals/${id}/review`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, edits: action === "confirm" ? pickedEdits(id) : {} }),
   });
   const res = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -460,6 +483,7 @@ async function syncBasket() {
   }
 }
 
+let protoGates = [];
 function renderProposals(list) {
   const rows = (list || []).map(p => {
     const kind = { open_fault: "เปิดเหตุขัดข้อง", fault_progress: "ความคืบหน้า", registry_change: "ปรับทะเบียน" }[p.proposal_kind] || p.proposal_kind;
@@ -473,7 +497,7 @@ function renderProposals(list) {
     return `<tr>
       <td><b>P${p.id}</b></td>
       <td><div class="prop-text">${esc(p.raw_text || "—")}</div></td>
-      <td>${esc(kind)}<br><span class="muted">${esc(p.point_id || ("กม." + (p.raw_km || "?")))} ${p.km_match_status ? "· " + esc(p.km_match_status) : ""}</span></td>
+      <td>${esc(kind)}<br><span class="muted">${esc(p.point_id || ("กม." + (p.raw_km || "?")))} ${p.km_match_status ? "· " + esc(p.km_match_status) : ""}</span>${matchCell(p)}</td>
       <td>${fields || "—"}</td>
       <td><span class="tag ${cls}">${esc(statusTxt)}${p.auto_applied ? " (อัตโนมัติ)" : ""}</span></td>
       <td>${done ? `<span class="muted">${esc(p.reviewed_by || "")}</span>` : `<div class="prop-actions">
@@ -493,6 +517,7 @@ function renderState(st) {
   document.getElementById("sheetSyncInfo").textContent = st.webhook_configured
     ? `เชื่อมต่อ Google Sheet Webhook แล้ว · ยังไม่ขึ้นชีต ${unsynced} แถว`
     : "ยังไม่เชื่อม Google Sheet Webhook (ดูข้อมูลคิวในตารางนี้ได้ทันที)";
+  protoGates = st.gates || [];
   renderProposals(st.proposals);
 
   document.getElementById("kpiGrid").innerHTML = `
