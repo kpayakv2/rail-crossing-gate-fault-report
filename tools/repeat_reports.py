@@ -110,7 +110,9 @@ class _History:
             fault = self.faults.get(p["fault_id"], {})
             return d["fault_id"] == p["fault_id"] or fault.get("source_proposal_id") == d["id"]
         if p["gate_id"]:
-            return d["gate_id"] == p["gate_id"] and d["proposal_kind"] == p["proposal_kind"]
+            # ครั้งก่อนข้อความนี้อาจปิดเหตุที่ยังเปิดอยู่ (ความคืบหน้า) ครั้งนี้ไม่มีเหตุเปิดแล้วจึงมาเป็นเปิดเหตุ
+            both_close = p["_facts"]["closed"] and d["payload"].get("is_closed_today")
+            return d["gate_id"] == p["gate_id"] and bool(d["proposal_kind"] == p["proposal_kind"] or both_close)
         return d["gate_id"] is None and d["raw_km"] == p["raw_km"]
 
     def last_with_text(self, p: dict[str, Any], *, refused: bool) -> dict[str, Any] | None:

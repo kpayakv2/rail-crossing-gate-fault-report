@@ -97,6 +97,30 @@ class TestSameReportAgain(RepeatCase):
         item = {"km": KM, "symptom": "คานไม่ลง", "cause": "สายพานสมมติขาด", "telegram": "กข.04", "fault_date": "23 ธ.ค. 69"}
         self.assertStable(lambda: self.ocr(open_fault_items=[item]))
 
+    def test_org_starting_with_a_vowel(self) -> None:
+        for org in ("โอ.", "าญ."):
+            with self.subTest(org):
+                for table in ("app_basket", "fault_progress", "proposal", "fault"):
+                    self.conn.execute(f"DELETE FROM {table}")
+                self.assertStable(lambda: self.daily(CLOSED.replace("กข.", org)))
+                self.daily(NEW.replace("กข.", org), head=NEXT_HEAD, at=NEXT)
+                got = [(f["report_telegram"], f["cancel_telegram"]) for f in self.faults()]
+                self.assertEqual(got, [(f"{org}04", f"{org}05"), (f"{org}09", None)])
+                self.assertEqual(self.pending(), [])
+
+    def test_fixed_date_after_detail_three_times(self) -> None:
+        self.daily(OPEN)
+        line = f"1) กม.{KM} คานไม่ลง แก้ไขแล้ว เปลี่ยนฟิวส์ เวลา 13.30 น. วันที่ 24 ธ.ค.69 ไม่มีโทรเลข\n"
+        self.assertStable(lambda: self.daily(line))
+        self.assertEqual((len(self.faults()), self.pending()), (1, []))
+
+    def test_long_standing_fault_closed_then_repeated(self) -> None:
+        self.daily(OPEN)
+        self.conn.execute("UPDATE fault SET reported_at = '2025-06-10'")
+        line = f"1) กม.{KM} {TWO}\n".replace("23 ธ.ค. 69", "10 มิ.ย. 68")
+        self.assertStable(lambda: self.daily(line))
+        self.assertEqual([f["cancel_telegram"] for f in self.faults()], ["กข.05"])
+
     def test_text_then_image_of_the_same_closed_fault(self) -> None:
         self.daily(CLOSED)
         self.ocr(resolved_items=[{"km": KM, "symptom_or_cause": "คานไม่ลง", "open_telegram": "กข.04", "open_date": "23 ธ.ค. 69",
