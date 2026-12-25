@@ -58,7 +58,7 @@ _STILL_BROKEN_RE = re.compile(
     r"|(?:เสีย|ชำรุด|ขัดข้อง)\s*(?:อีก|ซ้ำ|ใหม่)|ใช้(?:งาน|การ)?ไม่ได้|ไม่ปกติ|ผิดปกติ|งดใช้"
 )
 
-LEAD = "ก-ฮเ-ไา"  # ตัวแรกของตัวย่อหน่วยงาน มีที่ขึ้นต้นด้วยสระ เช่น โอ. และ าญ.
+LEAD = "ก-ฮเ-ไาะ"  # ตัวแรกของตัวย่อหน่วยงาน มีที่ขึ้นต้นด้วยสระ เช่น โอ. าญ. และ ะน.
 _ORG = rf"(?:ท\.\s*)?[{LEAD}][ก-ฮะ-์]{{0,9}}\.(?:\s*[{LEAD}][ก-ฮะ-์]{{0,9}}\.)*"
 _NO = (
     rf"\d{{1,4}}(?:/\d{{2,4}})?(?![\d+/-]|[.:]\d|\s*\+|\s*น\.|\s*(?:วัน|แห่ง|เครื่อง|ฉบับ|จุด|สถานี|คน|ครั้ง)|\s*{_MONTH})"
@@ -75,9 +75,14 @@ _NO_TELEGRAM_RE = re.compile(r"(?:ยังไม่ได้รับ|ยัง
 _CANCEL_WORD_RE = re.compile(r"ยกเลิก")
 _REPORT_WORD_RE = re.compile(r"โทรเลข\s*(?:ที่\s*)?แจ้ง|แจ้ง(?:เหตุ|ขัดข้อง|เสีย|ชำรุด)")
 _NOT_AN_ORG = {"กม", "ลว", "น", "ก", "ข", "ถ", "ม", "พศ", "เวลา", "โทร", "เบอร์", "เสา", "สทบ", "ซ", "ต", "อ", "จ", "รอ", *THAI_MONTH_MAP}
+# ตัวย่อสถานีจริงที่สะกดเหมือนเดือนหรือคำอื่น เช่น กค. แก่งคอย รับเมื่อรอบข้างบอกว่าเป็นโทรเลขเท่านั้น
+_ORG_LIKE_WORD = {"กค", "กย", "ตค", "พค", "พย", "มค", "สค", "กม", "รอ", "ลว"}
+_DAY_BEFORE_RE = re.compile(r"(?<![\d.:+/-])(?:0?[1-9]|[12]\d|3[01])\s*$")
+_WORD_BEFORE_RE = re.compile(r"(?:(?P<tel>โทรเลข)|ยกเลิก)\s*(?:เลข)?(?:ที่)?\s*$")
+_ISSUED_RE = re.compile(r"[\s,(]*(?:ลว|ลงวันที่|ลง)")
 
 # คำที่คนพิมพ์แทนเลขโทรเลข เมื่อยังไม่มีเลขจริง
-_NOT_A_NUMBER_RE = re.compile(r"รอ(?!ง)|ยังไม่|ไม่มี|ไม่ได้|ไม่ทราบ|แก้ไข")
+_NOT_A_NUMBER_RE = re.compile(r"รอ(?!ง|\.\s*\d)|ยังไม่|ไม่มี|ไม่ได้|ไม่ทราบ|แก้ไข")
 
 
 @dataclass
@@ -186,6 +191,26 @@ def same_telegram(a: object, b: object) -> bool:
     return orgs[1].endswith(orgs[0])
 
 
+def _is_org_like_word(text: str, m: re.Match[str], org: str, dated: bool) -> bool:
+    """ตัวย่อที่เหมือนเดือนหรือคำอื่นตรงนี้เป็นโทรเลขหรือไม่ เช่น "กค.04 ลว.23 ธ.ค. 69" ใช่ แต่ "23 กค.69" ไม่ใช่"""
+    typed = m.group("org")
+    if org not in _ORG_LIKE_WORD or not typed or re.sub(r"^ท\.\s*", "", typed) != f"{org}.":
+        return False  # "ก.ค." มีจุดคั่น จึงเป็นเดือน
+    before = text[:m.start("org")]
+    if _DAY_BEFORE_RE.search(before):
+        return False
+    issued = dated and bool(_ISSUED_RE.match(text, m.end()))
+    if org == "ลว":
+        return issued
+    lead = _WORD_BEFORE_RE.search(before)
+    if typed.startswith("ท.") or lead and lead.group("tel") and issued:
+        return True
+    if org == "กม":  # กม.537 คือที่ตั้ง
+        return bool(lead) and m.group("no").startswith("0")
+    looks_like_year = bool(re.match(r"(?:[6-9]\d|25\d\d)(?!\d)", m.group("no")))
+    return issued or bool(lead) and not looks_like_year
+
+
 def _numbers(text: str, near: str | None) -> list[dict]:
     out: list[dict] = []
     for m in _NUMBER_RE.finditer(text):
@@ -196,12 +221,13 @@ def _numbers(text: str, near: str | None) -> list[dict]:
             announced = True
         else:
             start, number = m.start("org"), m.group(0)
-            org = re.sub(r"[\s.]", "", m.group("org"))
+            org = re.sub(r"[\s.]", "", re.sub(r"^ท\.(?=\s*[ก-๙])", "", m.group("org")))
             announced = bool(_ANNOUNCED_RE.search(text[:start])) or m.group("org").startswith("ท.")
         before = text[(out[-1]["end"] if out else 0):start]
-        if org in _NOT_AN_ORG or _NO_TELEGRAM_RE.search(before):
-            continue
         after = _DATE_AFTER_KNOWN_RE.match(text, m.end()) or _DATE_AFTER_RE.match(text, m.end())
+        real_org = org not in _NOT_AN_ORG or _is_org_like_word(text, m, org, bool(after))
+        if not real_org or _NO_TELEGRAM_RE.search(before):
+            continue
         if not (announced or after or _fixed_spans(before) and _fixed_spans(before)[-1][1] >= len(before.rstrip(" :"))):
             continue
         number = re.sub(r"\s+", " ", number).strip()
