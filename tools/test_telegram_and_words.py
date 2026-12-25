@@ -418,5 +418,89 @@ class TestBasketTelegram(unittest.TestCase):
         self.assertEqual(bsk.split_telegram("ยังไม่ได้รับ 91"), ("", ""))
 
 
+class TestOrgStartingWithVowel(DbCase):
+    ORGS = ("โอ.", "าญ.", "เอ.", "แอ.", "ใอ.", "ไอ.")
+
+    def test_one_telegram(self) -> None:
+        for org in self.ORGS:
+            for text in (f"คานไม่ลง โทรเลข {org}04 ลว.23 ธ.ค. 69", f"คานไม่ลง ตาม ท.นสน.{org} เลขที่ 04 ลงวันที่ 23 ธ.ค. 69",
+                         f"คานไม่ลง โทรเลข{org}04 ลว.23 ธ.ค. 69", f"คานไม่ลง {org}04 ลว.23 ธ.ค. 69"):
+                with self.subTest(text):
+                    t = plr.read_telegrams(text, "2026-12-25")
+                    self.assertIn(org, t.report)
+                    self.assertEqual((t.report_date, t.cancel), ("23 ธ.ค. 69", ""))
+
+    def test_two_telegrams(self) -> None:
+        for org in self.ORGS:
+            with self.subTest(org):
+                t = plr.read_telegrams(f"กม.{KM} {TWO}".replace("กข.", org), "2026-12-25")
+                self.assertEqual((t.report, t.report_date), (f"{org}04", "23 ธ.ค. 69"))
+                self.assertEqual((t.cancel, t.cancel_date, t.cancel_time), (f"{org}05", "24 ธ.ค. 69", "15.00"))
+
+    def test_number_without_dot(self) -> None:
+        self.assertEqual(plr.read_telegrams("คานไม่ลง โทรเลข โอ04 ลว.23 ธ.ค. 69").report, "โอ04")
+
+    def test_words_with_a_leading_vowel_are_not_telegrams(self) -> None:
+        for text in ("คานไม่ลง โทร.1234", "เสา.12 คานไม่ลง", "แจ้งเมื่อ 14 เม.ย. 69 คานไม่ลง", "เวลา.10 คานไม่ลง"):
+            with self.subTest(text):
+                t = plr.read_telegrams(text, "2026-12-25")
+                self.assertEqual((t.report, t.cancel), ("", ""))
+
+    def test_daily_report_opens_and_closes(self) -> None:
+        self.daily(f"1) กม.{KM} คานไม่ลง โทรเลข โอ.04 ลว.23 ธ.ค. 69\n")
+        self.assertEqual([f["report_telegram"] for f in self.faults()], ["โอ.04"])
+        self.daily(f"1) กม.{KM} คานไม่ลง แก้ไขแล้ว ยกเลิก โอ.05 ลว.24 ธ.ค. 69\n")
+        self.assertEqual([(f["report_telegram"], f["cancel_telegram"]) for f in self.faults()], [("โอ.04", "โอ.05")])
+
+    def test_basket_splits_number(self) -> None:
+        self.assertEqual(bsk.split_telegram("าญ.04"), ("าญ.", "04"))
+
+
+class TestFixedDateAfterDetail(DbCase):
+    LINE = "คานไม่ลง แก้ไขแล้ว เปลี่ยนฟิวส์ เวลา 13.30 น. วันที่ 24 ธ.ค.69 ไม่มีโทรเลข"
+
+    def test_date_and_time_are_read(self) -> None:
+        t = plr.read_telegrams(self.LINE, "2026-12-25")
+        self.assertEqual((t.cancel, t.cancel_date, t.cancel_time, t.report), ("", "24 ธ.ค. 69", "13.30", ""))
+
+    def test_closes_the_open_fault_with_that_date(self) -> None:
+        self.daily(f"1) กม.{KM} คานไม่ลง โทรเลข กข.04 ลว.23 ธ.ค. 69\n")
+        self.daily(f"1) กม.{KM} {self.LINE}\n")
+        f = self.faults()[0]
+        self.assertEqual((f["cancel_telegram"], f["cancelled_at"][:10]), ("ไม่มีข้อมูล", "2026-12-24"))
+
+    def test_other_dates_are_not_taken_and_reason_says_so(self) -> None:
+        for text in ("คานไม่ลง แก้ไขแล้ว แจ้งเมื่อวันที่ 23 ธ.ค. 69", "คานไม่ลง แก้ไขแล้ว รอเปลี่ยนอะไหล่ วันที่ 28 ธ.ค. 69"):
+            with self.subTest(text):
+                facts = plr.read_item_facts(text, received_at=AT)
+                self.assertEqual(plr.read_telegrams(text, "2026-12-25").cancel_date, "")
+                self.assertTrue(any("ไม่แน่ใจว่าเป็นวันยกเลิก" in r for r in facts["reasons"]), facts["reasons"])
+
+
+class TestLongStandingFault(DbCase):
+    """เหตุที่ค้างเกินหนึ่งปีและเปิดอยู่บนเว็บแล้ว เกณฑ์อายุวันที่ต้องไม่ขวาง"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.daily(f"1) กม.{KM} คานไม่ลง โทรเลข กข.04 ลว.23 ธ.ค. 69\n")
+        self.conn.execute("UPDATE fault SET reported_at = '2025-06-10'")
+
+    OLD = "คานไม่ลง โทรเลข กข.04 ลว.10 มิ.ย. 68"
+
+    def test_progress(self) -> None:
+        for sent in (self.daily, lambda body: self.incident(body.replace("1) ", ""))):
+            self.conn.execute("UPDATE fault SET repair_status = 'รอดำเนินการ'")
+            sent(f"1) กม.{KM} {self.OLD} รออะไหล่\n")
+            self.assertEqual(self.faults()[0]["repair_status"], "รออะไหล่")
+
+    def test_close(self) -> None:
+        self.daily(f"1) กม.{KM} {self.OLD} แก้ไขแล้ว กข.05 ลว.24 ธ.ค. 69\n")
+        self.assertEqual([f["cancel_telegram"] for f in self.faults()], ["กข.05"])
+
+    def test_old_cancel_date_still_needs_a_person(self) -> None:
+        self.daily(f"1) กม.{KM} {self.OLD} แก้ไขแล้ว กข.05 ลว.24 ธ.ค. 68\n")
+        self.assertIsNone(self.faults()[0]["cancel_telegram"])
+
+
 if __name__ == "__main__":
     unittest.main()

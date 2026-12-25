@@ -136,6 +136,18 @@ LIVE_MAX_AGE_DAYS = 30
 REPORT_DATE_MAX_AGE_DAYS = 7
 
 
+_TOO_OLD = "ห่างจากวันที่ส่งข้อความ"
+
+
+def _is_known_old_fault(fault: dict[str, Any], telegram: str, line_date: str | None) -> bool:
+    """วันที่แจ้งเก่ามากในข้อความเป็นของเหตุที่เปิดค้างบนเว็บอยู่แล้ว ไม่ใช่อ่านวันที่ผิด"""
+    web_tel = fault.get("report_telegram") or fault.get("tel")
+    if telegram_key(telegram) and telegram_key(telegram) == telegram_key(web_tel):
+        return True
+    web_iso, line_iso = date_to_iso(fault.get("reported_at") or fault.get("date")), date_to_iso(line_date)
+    return bool(web_iso and line_iso) and web_iso <= line_iso
+
+
 def far_date_reason(raw: str | None, sent: str | None, max_age_days: int, label: str) -> str:
     """เหตุผลที่ต้องให้คนตรวจ เมื่อวันที่อ่านไม่ออก อยู่หลังวันที่ส่ง หรือเก่ากว่าที่ควรเป็น ("" = ใช้ได้)"""
     if not raw or is_impossible_date(raw):
@@ -149,7 +161,7 @@ def far_date_reason(raw: str | None, sent: str | None, max_age_days: int, label:
     if age < 0:
         return f"{label} {raw} อยู่หลังวันที่ส่งข้อความ"
     if age > max_age_days:
-        return f"{label} {raw} ห่างจากวันที่ส่งข้อความ {age} วัน"
+        return f"{label} {raw} {_TOO_OLD} {age} วัน"
     return ""
 
 
@@ -170,7 +182,10 @@ def read_item_facts(
         reasons.append("ข้อความบอกว่าแก้ไขแล้ว แต่ยังมีคำว่าเสียหรือใช้ไม่ได้")
     if closed:
         if not (t.cancel or t.cancel_date):
-            reasons.append("ข้อความบอกว่าแก้ไขแล้ว แต่ไม่มีโทรเลขยกเลิกหรือวันยกเลิก")
+            reasons.append(
+                f"ข้อความบอกว่าแก้ไขแล้ว มีวันที่ {t.unsure_date} แต่ไม่แน่ใจว่าเป็นวันยกเลิก" if t.unsure_date
+                else "ข้อความบอกว่าแก้ไขแล้ว แต่ไม่มีโทรเลขยกเลิกหรือวันยกเลิก"
+            )
         extra = {
             "cancel_telegram": t.cancel or None,
             "cancelled_at": t.cancel_date or default_date or None,
@@ -722,6 +737,9 @@ def _item_proposal(
             "proposed_payload": payload,
         }
 
+    if _is_known_old_fault(existing, telegram, fault_date):
+        # เกณฑ์อายุวันที่แจ้งมีไว้กันเปิดเหตุใหม่ผิดวัน ไม่ขวางความคืบหน้าหรือการปิดของเหตุที่ค้างนาน
+        reasons = [r for r in reasons if not (r.startswith("วันที่แจ้ง ") and _TOO_OLD in r)]
     diffs: list[str] = []
     web_iso = date_to_iso(existing.get("reported_at") or existing.get("date"))
     line_iso = date_to_iso(fault_date)

@@ -58,7 +58,8 @@ _STILL_BROKEN_RE = re.compile(
     r"|(?:เสีย|ชำรุด|ขัดข้อง)\s*(?:อีก|ซ้ำ|ใหม่)|ใช้(?:งาน|การ)?ไม่ได้|ไม่ปกติ|ผิดปกติ|งดใช้"
 )
 
-_ORG = r"(?:ท\.\s*)?[ก-ฮ][ก-ฮะ-์]{0,9}\.(?:\s*[ก-ฮ][ก-ฮะ-์]{0,9}\.)*"
+LEAD = "ก-ฮเ-ไา"  # ตัวแรกของตัวย่อหน่วยงาน มีที่ขึ้นต้นด้วยสระ เช่น โอ. และ าญ.
+_ORG = rf"(?:ท\.\s*)?[{LEAD}][ก-ฮะ-์]{{0,9}}\.(?:\s*[{LEAD}][ก-ฮะ-์]{{0,9}}\.)*"
 _NO = (
     rf"\d{{1,4}}(?:/\d{{2,4}})?(?![\d+/-]|[.:]\d|\s*\+|\s*น\.|\s*(?:วัน|แห่ง|เครื่อง|ฉบับ|จุด|สถานี|คน|ครั้ง)|\s*{_MONTH})"
 )
@@ -66,13 +67,14 @@ _FILLER = r"(?:แจ้ง|ยกเลิก|ขัดข้อง|เหต�
 _NUMBER_RE = re.compile(
     rf"(?P<org>(?<![ก-๙.]){_ORG}|(?<=ที่){_ORG}|(?<=แจ้ง){_ORG}|(?<=ยกเลิก){_ORG}|(?<=โทรเลข){_ORG}|(?<=ตาม){_ORG})"
     rf"\s*(?:เลข)?(?:ที่)?\s*(?P<no>{_NO})"
-    rf"|โทรเลข{_FILLER}(?P<plain>(?:[ก-ฮ]{{2,5}}\s*)?{_NO})"
+    rf"|โทรเลข{_FILLER}(?P<plain>(?:[{LEAD}][ก-ฮ]{{1,4}}\s*)?{_NO})"
 )
+_OTHER_EVENT_RE = re.compile(r"แจ้ง|เสีย|ชำรุด|ขัดข้อง|โทรเลข|รอ(?!ย)|จะ|นัด|กำหนด|ถึง|ตั้งแต่|ลว|ลงวันที่")
 _ANNOUNCED_RE = re.compile(rf"(?:โทรเลข|ตาม|ยกเลิก|แจ้ง){_FILLER}$")
 _NO_TELEGRAM_RE = re.compile(r"(?:ยังไม่ได้รับ|ยังไม่มี|ไม่มี|รอ(?:แจ้ง|รับ|เลข)?)\s*(?:โทรเลข)?\s*$")
 _CANCEL_WORD_RE = re.compile(r"ยกเลิก")
 _REPORT_WORD_RE = re.compile(r"โทรเลข\s*(?:ที่\s*)?แจ้ง|แจ้ง(?:เหตุ|ขัดข้อง|เสีย|ชำรุด)")
-_NOT_AN_ORG = {"กม", "ลว", "น", "ก", "ข", "ถ", "ม", "พศ", "เวลา", "สทบ", "ซ", "ต", "อ", "จ", "รอ", *THAI_MONTH_MAP}
+_NOT_AN_ORG = {"กม", "ลว", "น", "ก", "ข", "ถ", "ม", "พศ", "เวลา", "โทร", "เบอร์", "เสา", "สทบ", "ซ", "ต", "อ", "จ", "รอ", *THAI_MONTH_MAP}
 
 # คำที่คนพิมพ์แทนเลขโทรเลข เมื่อยังไม่มีเลขจริง
 _NOT_A_NUMBER_RE = re.compile(r"รอ(?!ง)|ยังไม่|ไม่มี|ไม่ได้|ไม่ทราบ|แก้ไข")
@@ -85,6 +87,7 @@ class Telegrams:
     cancel: str = ""
     cancel_date: str = ""
     cancel_time: str = ""
+    unsure_date: str = ""  # วันที่หลังคำว่าแก้ไขแล้ว ที่ไม่แน่ใจว่าเป็นวันยกเลิก
     cancel_sure: bool = False  # มีคำว่ายกเลิกกำกับ หรือมีโทรเลขแจ้งคู่กัน ไม่ได้ดูจากตำแหน่งอย่างเดียว
     doubts: list[str] = field(default_factory=list)
 
@@ -213,6 +216,20 @@ def _numbers(text: str, near: str | None) -> list[dict]:
     return out
 
 
+def _read_later_date(tail: str, near: str | None, out: Telegrams) -> None:
+    """แก้ไขแล้ว <รายละเอียด> เวลา 13.30 น. วันที่ 24 ธ.ค. 69: เป็นวันยกเลิกเมื่อมีวันเดียวและไม่ใช่วันของเรื่องอื่น"""
+    dates = list(_DATE_RE.finditer(tail))
+    if not dates:
+        return
+    before = tail[:dates[0].start()]
+    if len(dates) > 1 or not re.search(r"วันที่[\s.:]*$", before) or _OTHER_EVENT_RE.search(before):
+        out.unsure_date = _date_text(dates[0], near)
+        return
+    out.cancel_date = _date_text(dates[0], near)
+    clock = _TIME_AFTER_RE.match(tail, dates[0].end()) or re.search(r"เวลา\s*(\d{1,2}[.:]\d{2})(?!\d)", before)
+    out.cancel_time = clock.group(1) if clock else ""
+
+
 def read_telegrams(text: str, near: str | None = None) -> Telegrams:
     """โทรเลขแจ้งและโทรเลขยกเลิกในข้อความหนึ่งรายการ near คือวันที่ส่ง (ISO) ใช้เติมปีที่ไม่ได้พิมพ์"""
     s = to_arabic(text)
@@ -255,6 +272,8 @@ def read_telegrams(text: str, near: str | None = None) -> Telegrams:
             out.cancel_date = _date_text(m, near)
             clock = _TIME_AFTER_RE.match(s, m.end())
             out.cancel_time = clock.group(1) if clock else ""
+        else:
+            _read_later_date(s[fixed[-1][1]:], near, out)
     if out.cancel and telegram_key(out.cancel) == telegram_key(out.report):
         out.doubts.append(f"โทรเลขยกเลิกเป็นเลขเดียวกับโทรเลขแจ้ง ({out.cancel})")
     return out
