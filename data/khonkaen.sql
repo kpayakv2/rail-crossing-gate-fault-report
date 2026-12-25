@@ -401,6 +401,22 @@ CREATE TABLE IF NOT EXISTS station_item (
     UNIQUE (station_ref, item_no)
 );
 
+CREATE TABLE IF NOT EXISTS gate_alias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    khaeng TEXT NOT NULL,
+    term TEXT NOT NULL,                  -- คำตามที่คนพิมพ์ (ชื่อ กม. หรือเสา)
+    term_key TEXT NOT NULL,              -- รูปที่ใช้เทียบ (gate_match.term_key)
+    gate_id INTEGER NOT NULL REFERENCES gate(id),
+    confirmed_by TEXT NOT NULL,
+    confirmed_at TEXT NOT NULL,
+    account_username TEXT,
+    source_proposal_id INTEGER REFERENCES proposal(id),
+    ended_at TEXT,                       -- NULL = ยังใช้อยู่
+    ended_by TEXT,
+    ended_account TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_gate_alias_active ON gate_alias(khaeng, term_key) WHERE ended_at IS NULL;
+
 BEGIN TRANSACTION;
 
 -- ข้อมูลตาราง unit_ton (64 แถว)

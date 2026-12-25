@@ -40,6 +40,7 @@ if str(ROOT / "tools") not in sys.path:
 import init_db
 import line_pattern as lp
 import daily_report_lines as drl
+import gate_match as gm
 import parse_line_report as plr
 import basket as bsk
 import build_ayutthaya_proto as bap
@@ -806,6 +807,102 @@ def _load_khaeng_scope_data(conn: sqlite3.Connection, khaeng_name: str) -> tuple
     return gates, retired_gates, open_faults
 
 
+def active_gate_aliases(conn: sqlite3.Connection, khaeng: str | None = None) -> list[dict[str, Any]]:
+    """คำที่จำไว้และยังใช้อยู่ ของแขวงเดียว หรือทุกแขวงเมื่อไม่ระบุ"""
+    sql = "SELECT * FROM gate_alias WHERE ended_at IS NULL"
+    args: tuple[Any, ...] = ()
+    if khaeng is not None:
+        sql, args = sql + " AND khaeng = ?", (khaeng,)
+    return rows_to_dicts(conn.execute(sql + " ORDER BY khaeng, term, id", args).fetchall())
+
+
+def end_gate_alias(conn: sqlite3.Connection, alias_id: int, *, actor: str, account_username: str | None) -> None:
+    conn.execute(
+        "UPDATE gate_alias SET ended_at = ?, ended_by = ?, ended_account = ? WHERE id = ? AND ended_at IS NULL",
+        (now_iso(), actor, account_username, alias_id),
+    )
+
+
+def remember_gate_alias(
+    conn: sqlite3.Connection,
+    khaeng: str,
+    term: str,
+    gate_id: int,
+    *,
+    actor: str,
+    account_username: str | None,
+    source_proposal_id: int | None = None,
+) -> dict[str, Any]:
+    """จำว่าคำนี้หมายถึงเครื่องไหนในแขวง คำเดิมที่ชี้เครื่องอื่นถูกแทนที่ (แถวเดิมเก็บไว้เป็นประวัติ)"""
+    term = re.sub(r"\s+", " ", plr.to_arabic(term))
+    problem = gm.term_problem(term)
+    if problem:
+        raise _ApiError(HTTPStatus.BAD_REQUEST, problem)
+    gate = conn.execute("SELECT khaeng FROM gate WHERE id = ?", (gate_id,)).fetchone()
+    if not gate:
+        raise _ApiError(HTTPStatus.NOT_FOUND, "ไม่พบเครื่องกั้นที่ระบุ")
+    if gate["khaeng"] != khaeng:
+        raise _ApiError(HTTPStatus.FORBIDDEN, "เครื่องกั้นนี้ไม่ได้อยู่ในแขวงของคำที่ให้จำ")
+    key = gm.term_key(term)
+    old = conn.execute(
+        "SELECT * FROM gate_alias WHERE khaeng = ? AND term_key = ? AND ended_at IS NULL", (khaeng, key)
+    ).fetchone()
+    if old and old["gate_id"] == gate_id:
+        return dict(old)
+    if old:
+        end_gate_alias(conn, old["id"], actor=actor, account_username=account_username)
+    cur = conn.execute(
+        """INSERT INTO gate_alias (khaeng, term, term_key, gate_id, confirmed_by, confirmed_at, account_username, source_proposal_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (khaeng, term, key, gate_id, actor, now_iso(), account_username, source_proposal_id),
+    )
+    return dict(conn.execute("SELECT * FROM gate_alias WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+
+def _remember_reviewed_choice(
+    conn: sqlite3.Connection,
+    prop: sqlite3.Row,
+    payload: dict[str, Any],
+    edits: dict[str, Any],
+    gate_id: int,
+    *,
+    actor: str,
+    account_username: str | None,
+) -> None:
+    """คนเลือกเครื่องที่ระบบไม่ได้เลือกให้: จำ กม. หรือเสาที่พิมพ์ไว้ใช้ครั้งต่อไป ส่วนชื่อจำเมื่อคนส่ง remember_term มาเท่านั้น"""
+    if prop["source_kind"] != "line":
+        return
+    raw_km = str(prop["raw_km"] or "")
+    if "remember_term" in edits:
+        term = str(edits["remember_term"] or "").strip()
+        if not term:
+            return
+        problem = gm.term_problem(term)
+        if problem:
+            raise _ApiError(HTTPStatus.BAD_REQUEST, problem)
+        if gm.term_key(term) != gm.term_key(raw_km):
+            msg = conn.execute("SELECT raw_text FROM line_message WHERE id = ?", (prop["line_message_id"],)).fetchone()
+            texts = (raw_km, payload.get("raw_text"), payload.get("note"), msg["raw_text"] if msg else "")
+            if not any(gm.term_in_text(term, str(t)) for t in texts if t):
+                raise _ApiError(HTTPStatus.BAD_REQUEST, "คำที่ให้จำต้องเป็นคำที่อยู่ในข้อความนี้")
+    elif gate_id != prop["gate_id"] and gm.is_location_term(raw_km):
+        term = raw_km
+    else:
+        return
+    if gm.is_location_term(term):
+        gates, retired, _ = _load_khaeng_scope_data(conn, prop["khaeng_name"])
+        now_found = plr.match_km(term, gates)
+        at = gm.km_to_meters(term)
+        if (now_found["matched"] and now_found["matched_gate"]["id"] == gate_id) or any(
+            at == g["km_meters"] for g in gates + retired
+        ):
+            return  # ระบบหาเครื่องนี้ได้เองอยู่แล้ว หรือ กม. ตรงทะเบียนซึ่งมาก่อนคำที่จำไว้เสมอ
+    remember_gate_alias(
+        conn, prop["khaeng_name"], term, gate_id,
+        actor=actor, account_username=account_username, source_proposal_id=prop["id"],
+    )
+
+
 def ingest_daily_report_into_db(
     conn: sqlite3.Connection,
     line_message_id: int,
@@ -827,7 +924,9 @@ def ingest_daily_report_into_db(
     if not gates:
         return {"report_date": "", **dict.fromkeys(plr.REPORT_COUNT_KEYS, 0), "created_proposals": [], "auto_applied_count": 0, "has_registry": False}
 
-    generated = plr.generate_proposals_from_daily_report(raw_text, gates, open_faults, retired_gates=retired_gates)
+    generated = plr.generate_proposals_from_daily_report(
+        raw_text, gates, open_faults, retired_gates=retired_gates, aliases=active_gate_aliases(conn, khaeng_name)
+    )
     created = _dedup_and_insert_proposals(
         conn,
         line_message_id,
@@ -902,20 +1001,21 @@ def ingest_incident_text_into_db(
     if not gates:
         return {"created_proposals": [], "has_registry": False}
 
+    aliases = active_gate_aliases(conn, khaeng_name)
     parsed = plr.parse_line_message(raw_text, gates)
     if parsed["items"]:
         generated = plr.generate_proposals_from_daily_report(
-            raw_text, gates, open_faults, retired_gates=retired_gates, parsed=parsed
+            raw_text, gates, open_faults, retired_gates=retired_gates, parsed=parsed, aliases=aliases
         )
         proposals = generated["proposals"]
     else:
         norm = plr.to_arabic(raw_text)
-        m_km = re.search(r"(?:กม\.?\s*)?((?:สทบ\.?\s*)?\d+(?:\+\d+(?:\.\d+)?|/\d+(?:-\d+)?))", norm)
-        raw_km = m_km.group(1).strip() if m_km else ""
+        raw_km = next(iter(drl.read_kms(norm)), "")
         if not raw_km:
-            return {"created_proposals": [], "has_registry": True}
-        gate_id_by_km = {g["km"]: g.get("id") for g in gates}
-        open_by_km = {f["km"]: f for f in open_faults if f.get("km")}
+            found = gm.match_gate("", gates, retired_gates=retired_gates, aliases=aliases, text=norm)
+            named = found["reason_code"] != gm.NO_LOCATION and drl.says_fault(norm)
+            if not named and not drl.reports_gate_fault(norm):
+                return {"created_proposals": [], "has_registry": True}
         tel, fault_date = plr.extract_telegram_and_date(norm)
         work_status = plr.extract_work_status(norm)
         symptom = plr.extract_symptom(norm)
@@ -926,8 +1026,7 @@ def ingest_incident_text_into_db(
             plr._build_item_proposal(
                 raw_km,
                 gates,
-                open_by_km,
-                gate_id_by_km,
+                plr.index_open_faults(open_faults, gates),
                 symptom=symptom or "ยังไม่ระบุ",
                 cause=cause,
                 work_status=work_status or "—",
@@ -939,6 +1038,7 @@ def ingest_incident_text_into_db(
                 raw_text=norm,
                 note_prefix="อ่านจากข้อความแจ้งเหตุ LINE",
                 retired_gates=retired_gates,
+                aliases=aliases,
             )
         ]
 
@@ -973,6 +1073,9 @@ def _generate_and_store_ocr_proposals(
             "SELECT f.*, g.km FROM fault f JOIN gate g ON g.id = f.gate_id WHERE f.cancel_telegram IS NULL"
         ).fetchall()
     )
+    aliases_by_khaeng: dict[str, list[dict[str, Any]]] = {}
+    for a in active_gate_aliases(conn):
+        aliases_by_khaeng.setdefault(a["khaeng"], []).append(a)
     generated = plr.generate_proposals_from_ocr_payload(
         ocr_obj,
         gates,
@@ -980,6 +1083,7 @@ def _generate_and_store_ocr_proposals(
         known_khaengs=_known_khaengs(conn),
         khaeng_override=khaeng_override,
         retired_gates=retired_gates,
+        aliases_by_khaeng=aliases_by_khaeng,
     )
     created: list[dict[str, Any]] = []
     auto_applied_count = 0
@@ -1599,6 +1703,7 @@ def build_bootstrap_payload(conn: sqlite3.Connection, account: dict[str, Any] | 
         "fault_progress": progress,
         "proposals": proposals,
         "registry_history": registry_history,
+        "gate_aliases": active_gate_aliases(conn),
         "daily_confirmations": daily_confirmations,
         "khaeng_settings": khaeng_settings,
         "line_messages": line_messages,
@@ -1855,6 +1960,9 @@ def _is_proposal_auto_applicable(conn: sqlite3.Connection, prop: dict[str, Any])
         return False
 
     payload = _safe_json_loads(prop.get("proposed_payload_json")) or {}
+    # คำที่จำไว้และเสาโทรเลขเติมเครื่องให้เท่านั้น ต้องมีคนกดยืนยัน
+    if (payload.get("match") or {}).get("method") not in gm.AUTO_APPLY_METHODS:
+        return False
     if payload.get("open_date_missing") or _unreadable_dates(pkind, payload):
         return False
 
@@ -2237,10 +2345,13 @@ def _apply_proposal_review(
         return g_row
 
     undo_snapshot: dict[str, Any] | None = None
+    chosen_gate_id: int | None = None
 
     if pkind == "registry_change":
         rkind = prop["registry_change_kind"]
         target_gate_id = edits.get("gate_id") or prop["gate_id"]
+        if rkind == "status_change" and target_gate_id:
+            chosen_gate_id = int(target_gate_id)
         if rkind == "reactivate_gate" and target_gate_id:
             g_row = _require_same_khaeng_gate(int(target_gate_id))
             new_status = str(edits.get("new_gate_status") or payload.get("new_gate_status") or "ปกติ").strip()
@@ -2333,6 +2444,7 @@ def _apply_proposal_review(
         target_gate_id = edits.get("gate_id") or prop["gate_id"]
         if not target_gate_id:
             raise _ApiError(HTTPStatus.BAD_REQUEST, "ต้องระบุ gate_id ที่คนแขวงเลือกก่อนยืนยัน")
+        chosen_gate_id = int(target_gate_id)
         g_row = _require_same_khaeng_gate(int(target_gate_id))
         if g_row["is_active"] == 0:
             raise _ApiError(HTTPStatus.BAD_REQUEST, "เครื่องกั้นนี้มีสถานะ 'ยกเลิกแล้ว' แจ้งเหตุขัดข้องไม่ได้")
@@ -2637,6 +2749,11 @@ def _apply_proposal_review(
                 "prev_fault": prev_fault,
                 "applied_at": ts,
             }
+
+    if chosen_gate_id is not None and not auto_apply:
+        _remember_reviewed_choice(
+            conn, prop, payload, edits, chosen_gate_id, actor=actor, account_username=account_username
+        )
 
     target_status = "auto_applied" if auto_apply else "confirmed"
     snap_json = json.dumps(undo_snapshot, ensure_ascii=False) if (auto_apply and undo_snapshot) else None
@@ -2987,30 +3104,42 @@ def _ask_context(
             # เสนอเฉพาะแขวงที่มีเครื่องกั้นอยู่ใกล้ กม. นี้ ไม่ต้องให้คนเลื่อนหาจากทุกแขวง
             all_gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE is_active = 1").fetchall())
             seen: list[str] = []
-            m = plr.match_km(raw_km, all_gates, max_dist_m=50.0)
-            for g in ([m["matched_gate"]] if m.get("matched") else []) + [
-                c for c in m.get("candidates", []) if (c.get("diff_m") or 0) <= 50.0
-            ]:
-                row = conn.execute("SELECT khaeng FROM gate WHERE id = ?", (g.get("id") or g.get("gate_id"),)).fetchone()
-                if row and row["khaeng"] not in seen:
-                    seen.append(row["khaeng"])
+            for g in gm.gates_near(raw_km, all_gates):
+                if g["khaeng"] not in seen:
+                    seen.append(g["khaeng"])
             out["khaeng_candidates"] = seen
         return out
     out["khaeng"] = khaeng
 
+    gates, retired_gates, _ = _load_khaeng_scope_data(conn, khaeng)
+    match = gm.match_gate(
+        raw_km or "", gates, retired_gates=retired_gates,
+        aliases=active_gate_aliases(conn, khaeng), text=report.get("gate_text") or "",
+    )
     gate_row = None
     if report.get("gate_id"):
         gate_row = conn.execute("SELECT * FROM gate WHERE id = ? AND khaeng = ?", (report["gate_id"], khaeng)).fetchone()
-    elif raw_km:
-        gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE khaeng = ? AND is_active = 1", (khaeng,)).fetchall())
-        m = plr.match_km(raw_km, gates)
-        if m.get("matched"):
-            gate_row = conn.execute("SELECT * FROM gate WHERE id = ?", (m["matched_gate"]["id"],)).fetchone()
-        else:
-            out["gate_candidates"] = [
-                {"gate_id": c["gate_id"], "km": c["km"], "type": c.get("type", "")}
-                for c in m.get("candidates", []) if c.get("gate_id") and (c.get("diff_m") or 0) <= 50.0
-            ]
+        if gate_row and (match["matched_gate"] or {}).get("id") != gate_row["id"]:
+            at = gm.km_to_meters(raw_km)
+            match = {
+                **match, "status": gm.MATCHED, "matched": True, "method": gm.SENDER_CHOICE, "retired_gate": None,
+                "matched_gate": gm.gate_info(dict(gate_row)), "candidates": [],
+                "diff_m": None if at is None else round(abs(gate_row["km_meters"] - at), 2),
+                "reason": f"คนส่งเลือกเครื่องเอง ({match['reason']})",
+            }
+    elif match["matched"]:
+        gate_row = conn.execute("SELECT * FROM gate WHERE id = ?", (match["matched_gate"]["id"],)).fetchone()
+    elif match["reason_code"] == gm.MULTIPLE:
+        out["gate_candidates"] = [
+            {"gate_id": c["gate_id"], "km": c["km"], "type": c.get("type", "")}
+            for c in match["candidates"] if not c.get("retired") and (c.get("diff_m") or 0) <= gm.MAX_NEAR_M
+        ]
+    elif match["reason_code"] in (gm.CONFLICT, gm.RETIRED_GATE) and report.get("kind") != "open_repair":
+        # ถามคนส่งซ้ำไม่ช่วย ให้คนแขวงตรวจ (ข้อรอซ่อมไม่มีคิวตรวจ จึงถาม กม. ใหม่)
+        out["gate_needs_review"] = True
+    if match["reason_code"] in (gm.BAD_FORMAT, gm.POST_NOT_FOUND, gm.CONFLICT, gm.RETIRED_GATE):
+        out["gate_reason"] = match["reason"]
+    out["match"] = match
     if gate_row is None:
         return out
     out["gate_id"] = gate_row["id"]
@@ -3038,7 +3167,6 @@ def _pattern_report_to_proposal(
     received_at: str | None,
 ) -> dict[str, Any]:
     """แปลงข้อความแพทเทิร์นที่ครบแล้วเป็นข้อเสนอแบบเดียวกับที่ตัวอ่านข้อความเดิมสร้าง"""
-    gate = dict(conn.execute("SELECT * FROM gate WHERE id = ?", (ctx["gate_id"],)).fetchone())
     fields = report.get("fields", {})
     kind = report.get("kind")
     tel_raw = (fields.get("telegram") or "").strip()
@@ -3048,7 +3176,6 @@ def _pattern_report_to_proposal(
     tel, tel_date = plr.extract_telegram_and_date(tel_in) if tel_in else ("", "")
     tel = tel or tel_raw
     fault_date = tel_date or (plr.iso_to_thai_short((received_at or now_iso())[:10]))
-    open_by_km = {gate["km"]: {**ctx["open_fault"], "km": gate["km"]}} if ctx.get("open_fault") else {}
     is_close = kind == "close"
     extra: dict[str, Any] = {"source": "line_pattern", "line_prefix": report.get("prefix")}
     for key, out_key in (
@@ -3062,11 +3189,13 @@ def _pattern_report_to_proposal(
         extra["cancel_telegram"] = tel
         extra["cancelled_at"] = fault_date
     work = fields.get("repair_status") or "—"
+    if not ctx.get("gate_id") and kind != "open_fault":
+        extra["update_without_gate"] = True
+        extra["review_reason"] = "ข้อความนี้เป็นความคืบหน้าหรือแจ้งใช้ได้ แต่ยังไม่รู้ว่าเครื่องไหน ให้อัปเดตเหตุเดิมในเมนูงานค้าง แล้วปัดตกข้อเสนอนี้"
     return plr._build_item_proposal(
-        gate["km"],
-        [gate],
-        open_by_km,
-        {gate["km"]: gate["id"]},
+        report.get("raw_km") or "",
+        [],
+        {ctx["gate_id"]: ctx["open_fault"]} if ctx.get("open_fault") else {},
         symptom=plr._normalize_symptom(fields.get("symptom")) if fields.get("symptom") else "",
         cause=plr._normalize_cause(fields.get("cause")) if fields.get("cause") else "ไม่ทราบสาเหตุ",
         work_status=work,
@@ -3078,6 +3207,7 @@ def _pattern_report_to_proposal(
         raw_text=report.get("raw_text") or "",
         note_prefix=f"อ่านจากข้อความ {report.get('prefix') or 'LINE'}",
         extra_payload=extra,
+        match=ctx["match"],
     )
 
 
@@ -3177,7 +3307,7 @@ def _finalize_pattern_report(
     """บันทึกข้อความที่ครบแล้ว คืน {"created": ข้อเสนอ, "result": ข้อความผลสำหรับการ์ด}"""
     if report.get("asset"):
         return _finalize_station_report(conn, line_message_id, report, ctx, received_at)
-    if not ctx.get("khaeng") or not ctx.get("gate_id"):
+    if not ctx.get("khaeng") or (not ctx.get("gate_id") and report.get("kind") == "open_repair"):
         return {"created": [], "result": "รอคนแขวงตรวจ"}
     if is_before_live_since(conn, ctx["khaeng"], received_at):
         return {"created": [], "result": "รับไว้ก่อนวันเริ่มใช้เว็บของแขวง"}
@@ -3205,7 +3335,7 @@ def _finalize_pattern_report(
             created_at=ts,
         )
         return {"created": [], "result": f"บันทึกแล้ว: ข้อรอซ่อม #{row['n']}"}
-    target = lp.close_target(report, ctx) if report.get("kind") == "close" else None
+    target = lp.close_target(report, ctx) if report.get("kind") == "close" and ctx.get("gate_id") else None
     if isinstance(target, int):
         ri_row = conn.execute(
             "SELECT id, item_text FROM repair_item WHERE gate_id = ? AND item_no = ? AND status = 'open'",
@@ -4350,6 +4480,11 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 self._handle_confirm_gate(int(m_gate_confirm.group(1)), data)
                 return
 
+            m_alias = re.fullmatch(r"/api/gate-aliases/(\d+)/(edit|delete)", path)
+            if m_alias:
+                self._handle_change_gate_alias(int(m_alias.group(1)), m_alias.group(2), data)
+                return
+
             m_gate_react = re.fullmatch(r"/api/gates/(\d+)/propose-reactivate", path)
             if m_gate_react:
                 self._handle_propose_reactivate_gate(int(m_gate_react.group(1)), data)
@@ -5362,6 +5497,47 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 finally:
                     conn.close()
             self.send_json(HTTPStatus.OK, {"ok": True, "gate": updated})
+
+        def _handle_change_gate_alias(self, alias_id: int, action: str, data: dict[str, Any]) -> None:
+            """แก้หรือลบคำที่จำไว้ ทำได้เฉพาะแขวงเจ้าของคำ"""
+            alias: dict[str, Any] | None = None
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    old = conn.execute("SELECT * FROM gate_alias WHERE id = ? AND ended_at IS NULL", (alias_id,)).fetchone()
+                    auth = self._require_khaeng_writer(conn, data, target_khaeng=old["khaeng"] if old else None)
+                    if not auth:
+                        return
+                    sess, actor = auth
+                    if not old:
+                        self.send_json(HTTPStatus.NOT_FOUND, {"error": "ไม่พบคำที่จำไว้นี้ อาจถูกแก้หรือลบไปแล้ว"})
+                        return
+                    try:
+                        end_gate_alias(conn, alias_id, actor=actor, account_username=sess["username"])
+                        if action == "edit":
+                            term = str(data.get("term") or old["term"])
+                            taken = conn.execute(
+                                "SELECT 1 FROM gate_alias WHERE khaeng = ? AND term_key = ? AND ended_at IS NULL",
+                                (old["khaeng"], gm.term_key(term)),
+                            ).fetchone()
+                            if taken:
+                                raise _ApiError(HTTPStatus.CONFLICT, "แขวงนี้จำคำนี้ไว้แล้ว ให้แก้ที่รายการเดิม")
+                            try:
+                                gate_id = int(data.get("gate_id") or old["gate_id"])
+                            except (TypeError, ValueError):
+                                raise _ApiError(HTTPStatus.BAD_REQUEST, "gate_id ต้องเป็นตัวเลข") from None
+                            alias = remember_gate_alias(
+                                conn, old["khaeng"], term, gate_id, actor=actor,
+                                account_username=sess["username"], source_proposal_id=old["source_proposal_id"],
+                            )
+                    except _ApiError as exc:
+                        conn.rollback()
+                        self.send_json(exc.status, {"error": exc.message, **exc.extra})
+                        return
+                    ctx.commit_and_export(conn)
+                finally:
+                    conn.close()
+            self.send_json(HTTPStatus.OK, {"ok": True, "alias": alias})
 
         def _handle_propose_reactivate_gate(self, gate_id: int, data: dict[str, Any]) -> None:
             reason = str(data.get("reason") or "").strip()

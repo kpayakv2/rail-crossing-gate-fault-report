@@ -36,10 +36,10 @@ class Entry:
 # "กม." เว้นได้เมื่อมีเครื่องหมาย + ส่วนแบบ กม./เสา ต้องมีคำนำหน้า ไม่อย่างนั้นจะปนกับวันที่และเลขโทรเลข
 _KM_RE = re.compile(
     r"(?:กม[.\s]*)?(?P<plus>(?:สทบ[.\s]*)?(?<![\d+/])\d+\s*\+\s*\d+(?:\.\d+)?)"
-    r"|กม[.\s]*(?P<pole>(?:สทบ[.\s]*)?\d+/\d+(?:-\d+)?)"
-    r"|(?P<stb>สทบ[.\s]*\d+/\d+(?:-\d+)?)"
+    r"|กม[.\s]*(?P<pole>(?:สทบ[.\s]*)?\d+/\d+(?:\s*-\s*\d+(?:/\d+)?)?(?![\d/]))"
+    r"|(?P<stb>(?:สทบ|เสา(?:โทรเลข)?(?:\s*ที่)?)[.\s]*\d+/\d+(?:\s*-\s*\d+(?:/\d+)?)?(?![\d/]))"
 )
-_BARE_POLE_RE = re.compile(r"(?<![\d/])\d+/\d+(?:-\d+)?(?![\d/])")
+_BARE_POLE_RE = re.compile(r"^\d+/\d+(?:-\d+(?:/\d+)?)?(?![\d/])")
 _NUMBER_RE = re.compile(
     r"^(?:\(?\d{1,2}(?:\.\d{1,2})*\s*[).]|\d{1,2}(?:\.\d{1,2})+)(?![\d+/])(?!\s*(?:น\.|kva|kw|a\b|v\b|โวลต์|แอมป์|เมตร|ม\.))\s*",
     re.IGNORECASE,
@@ -86,7 +86,7 @@ _SIGNAL_RE = re.compile(
 )
 _STATION_HEAD_RE = re.compile(r"^(?:งาน|ระบบ|เหตุ|รายงาน|ด้าน|อุปกรณ์)*\s*อาณัติสัญญาณ")
 
-_WHY_NO_KM = "อ่านไม่ออก: มีอาการชำรุดแต่ไม่พบเลข กม."
+WHY_NO_KM = "อ่านไม่ออก: มีอาการชำรุดแต่ไม่พบเลข กม."
 _WHY_UNKNOWN = "อ่านไม่ออก: ไม่ตรงกับรูปแบบรายงานที่รู้จัก"
 _WHY_NO_STATUS = "พบ กม. แต่ไม่บอกว่าชำรุดหรือปกติ"
 _WHY_CONFLICT = "ข้อความขัดกัน: มีทั้งอาการชำรุดและคำว่ายกเลิกหรือปิดระบบ"
@@ -103,10 +103,34 @@ def _find_kms(text: str, numbered: bool = False) -> list[tuple[int, int, str]]:
         out.append((m.start(), m.end(), re.sub(r"\s*\+\s*", "+", raw).strip()))
     if not out and numbered:
         # รูปแบบเดิม "1) 486/5-6 ..." ที่ไม่มีคำว่า กม.
+        # ต้องอยู่ต้นรายการ ไม่อย่างนั้นวันที่หรือเลขโทรเลขจะถูกอ่านเป็นเสา
         m2 = _BARE_POLE_RE.search(text)
         if m2:
             out.append((m2.start(), m2.end(), m2.group(0)))
     return out
+
+
+def _without_posts_of(kms: list[str]) -> list[str]:
+    """กม. ตัวเดียวที่เขียนเสากำกับไว้คือเครื่องเดียว เสายังอยู่ในข้อความให้ตัวจับคู่ใช้ตรวจ"""
+    plus = [k for k in kms if "+" in k]
+    return plus if len(plus) == 1 else kms
+
+
+def read_kms(text: str) -> list[str]:
+    """กม. หรือเสาทุกตัวในข้อความหนึ่งรายการ ตามลำดับ เก็บตัวเลขครบทุกหลัก"""
+    found = _find_kms(text, numbered=True)
+    if not found:
+        return []
+    return [k for ks, _ in _split_items(text, found)[1] for k in ks]
+
+
+def says_fault(text: str) -> bool:
+    return _status(text) == FAULT
+
+
+def reports_gate_fault(text: str) -> bool:
+    """ข้อความบอกอาการชำรุดของเครื่องกั้น (ไม่ใช่อุปกรณ์สัญญาณ)"""
+    return says_fault(text) and bool(_GATE_WORD_RE.search(text))
 
 
 def _status(text: str) -> str | None:
@@ -177,7 +201,7 @@ def _split_items(text: str, kms: list[tuple[int, int, str]]) -> tuple[str, list[
             groups.append([km])
     starts = [g[0][0] for g in groups] + [len(text)]
     parts = [
-        (list(dict.fromkeys(k[2] for k in g)), text[starts[i]:starts[i + 1]].strip())
+        (_without_posts_of(list(dict.fromkeys(k[2] for k in g))), text[starts[i]:starts[i + 1]].strip())
         for i, g in enumerate(groups)
     ]
     return text[: starts[0]].strip(), parts
@@ -229,7 +253,7 @@ def _entries_of(block: _Block) -> list[Entry]:
             return [Entry(STATION, text, scope=scope)]
         if _status(text) == NORMAL:
             return [Entry(NORMAL, text, scope=scope)]
-        why = _WHY_NO_KM if _status(text) == FAULT else _WHY_UNKNOWN
+        why = WHY_NO_KM if _status(text) == FAULT else _WHY_UNKNOWN
         return [Entry(UNREAD, text, scope=scope, reason=why)]
 
     lead, parts = _split_items(text, kms)

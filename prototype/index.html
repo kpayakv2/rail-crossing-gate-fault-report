@@ -285,6 +285,10 @@
     selectedCandidates: {},
     propEdits: {},
     propGate: {},
+    propRemember: {},
+    aliasEdit: null,
+    aliasErr: '',
+    aliasFlash: '',
     propChoice: {},
     propEditOpen: {},
     propBatchSel: {},
@@ -307,6 +311,7 @@
     reactivateReason: '',
     reactivateStatus: 'ปกติ',
     registryHistory: [],
+    gateAliases: [],
     proposals: [],
     lineMessages: [],
     dailyReportReads: [],
@@ -573,6 +578,64 @@
     return state.allGates.find(g => g.id === id) || state.retiredGates.find(g => g.id === id) || null;
   }
 
+  function distText(m) {
+    return m == null ? '' : ` · ห่าง ${m} ม.`;
+  }
+
+  // กม. ที่พิมพ์คู่กับ กม. ในทะเบียน วิธีที่จับคู่ และเหตุผลที่ต้องให้คนตรวจ
+  function matchInfoHtml(p, payload) {
+    const m = payload.match;
+    if (!m) return '';
+    const typedText = m.typed || m.alias_term;
+    const typed = typedText ? `ที่พิมพ์ <strong>${escapeHtml(typedText)}</strong>` : 'ไม่ได้พิมพ์ กม.';
+    const both = m.registry_km
+      ? `${typed} · ทะเบียน <strong>กม.${escapeHtml(m.registry_km)}</strong>${m.diff_m == null ? '' : ` · ห่าง <strong>${Number(m.diff_m).toFixed(2)} ม.</strong>`}`
+      : typed;
+    const how = [
+      m.method_label ? 'จับคู่จาก: ' + m.method_label : '',
+      m.confirmed_by ? `ยืนยันโดย ${m.confirmed_by} เมื่อ ${formatThaiShortDate(m.confirmed_at, true)}` : '',
+      m.reason_code ? 'ต้องให้คนตรวจ: ' + (m.reason || '') : ''
+    ].filter(Boolean).map(escapeHtml).join(' · ');
+    return `<div class="prop-match" style="margin-top:6px;padding:6px 8px;border-left:3px solid ${m.reason_code ? 'var(--amber)' : 'var(--border)'};background:#F9FAFB;font-size:12px">${both}${how ? `<br>${how}` : ''}</div>`;
+  }
+
+  // ข้อเสนอที่คนเลือกหรือเปลี่ยนเครื่องกั้นได้ก่อนยืนยัน
+  function canPickGate(p, payload) {
+    if (p.status !== 'pending' || payload.update_without_gate) return false;
+    if (p.proposal_kind === 'open_fault') return Boolean(payload.match || (payload.candidates || []).length);
+    return p.registry_change_kind === 'status_change' && !p.gate_id && Boolean(payload.match);
+  }
+
+  // เครื่องที่ข้อเสนอชี้ไว้: ที่จับคู่ให้ หรือเครื่องที่เคยยกเลิกแล้วแต่เปิดกลับแล้ว
+  function proposedGateId(p, payload) {
+    if (p.gate_id) return p.gate_id;
+    const rg = payload.retired_gate;
+    return rg && state.allGates.some(g => g.id === rg.id) ? rg.id : null;
+  }
+
+  function pickedGateId(p, payload) {
+    const picked = state.propGate[p.id];
+    return picked !== undefined ? (Number(picked) || null) : proposedGateId(p, payload);
+  }
+
+  function parsedPayload(p) {
+    try { return JSON.parse(p.proposed_payload_json || '{}'); } catch (_) { return {}; }
+  }
+
+  // ค่าที่ส่งตอนยืนยันข้อเสนอ รวมเครื่องที่คนเลือกและคำที่ให้จำ
+  function proposalEdits(p) {
+    const payload = parsedPayload(p);
+    const edits = Object.assign({}, state.propEdits[p.id] || {});
+    if (!canPickGate(p, payload)) return edits;
+    const gid = pickedGateId(p, payload);
+    if (gid && gid !== p.gate_id) edits.gate_id = gid;
+    if (!p.gate_id && payload.match && 'remember_suggest' in payload.match) {
+      const term = state.propRemember[p.id] ?? payload.match.remember_suggest;
+      edits.remember_term = String(term || '').trim();
+    }
+    return edits;
+  }
+
   function currentRecorderName(errSetter) {
     if (!state.apiMode) return 'ผู้ทดลองใช้งาน (Offline)';
     const val = String(state.recorderName || '').trim();
@@ -804,6 +867,7 @@
     state.incidents = openInc;
     state.closedHistory = closedMap;
     state.registryHistory = boot.registry_history || [];
+    state.gateAliases = boot.gate_aliases || [];
     state.proposals = boot.proposals || [];
     state.lineMessages = boot.line_messages || [];
     state.dailyReportReads = boot.daily_report_reads || [];
@@ -890,7 +954,7 @@
     }
   }
 
-  // ===== ตัวจับคู่ กม. (JS version ตรงกับ tools/parse_line_report.py) =====
+  // ===== ตัวจับคู่ กม. ของโหมดออฟไลน์ (ผลตรงกับ tools/gate_match.py) =====
   function findTransposedCandidates(kmInt, mPart, gates) {
     const s = String(kmInt);
     const swapped = new Set();
@@ -906,72 +970,70 @@
     });
   }
 
+  // ช่วงเสาโทรเลขเป็นชุด "กม./เสา" ค่าที่ตีความได้ไม่แน่ชัดคืนชุดว่าง
+  function parsePosts(raw) {
+    const m = stripKmPrefix(raw).replace(/\.+$/, '').match(/^(\d+)\/(\d+)(?:-(?:(\d+)\/)?(\d+))?$/);
+    if (!m) return [];
+    const km = Number(m[1]), first = Number(m[2]);
+    if (m[4] === undefined) return [km + '/' + first];
+    const endKm = m[3] === undefined ? km : Number(m[3]), last = Number(m[4]);
+    if (endKm === km && first < last && last <= first + 40) {
+      return Array.from({ length: last - first + 1 }, (_, i) => km + '/' + (first + i));
+    }
+    const crosses = endKm === km + 1 || (m[3] === undefined && last <= 2 && first >= 12);
+    return crosses ? [km + '/' + first, (km + 1) + '/' + last] : [];
+  }
+
+  function stripKmPrefix(raw) {
+    return toArabic(raw || '').replace(/\s+/g, '').replace(/^(?:กม|สทบ|เสา(?:โทรเลข)?(?:ที่)?|\.)+/, '');
+  }
+
+  // ลำดับเดียวกับ tools/gate_match.py แต่โหมดออฟไลน์ไม่มีคำที่แขวงจำไว้: กม. ตรง → เสาตรงทะเบียน → ไม่เกิน 50 ม. เครื่องเดียว → ให้คนเลือก
   function matchKm(rawKm, gates, maxDistM = 50) {
-    const cleaned = toArabic(rawKm).replace(/\s+/g, '').replace(/^(?:กม\.?|สทบ\.?)+/g, '');
-    const mPole = cleaned.match(/^(\d+)\/(\d+)(?:-(\d+))?$/);
-    if (mPole) {
-      const kmNum = Number(mPole[1]);
-      const poleN = Number(mPole[2]);
-      const estMeters = kmNum * 1000 + poleN * 50;
-      const ranked = gates.slice().sort((a, b) => Math.abs(a.km_meters - estMeters) - Math.abs(b.km_meters - estMeters));
-      return {
-        status: 'กม. ไม่ตรงทะเบียน',
-        matched: false,
-        reason: 'รูปแบบ กม./เสา ต้องให้คนเลือกเครื่องกั้นเอง',
-        input: rawKm,
-        matchedGate: null,
-        diffM: null,
-        candidates: ranked.slice(0, 3).map(g => ({
-          km: g.km, between: g.between, ton: g.ton, type: g.type,
-          diffM: Number(Math.abs(g.km_meters - estMeters).toFixed(2))
-        }))
-      };
-    }
-
-    const mKm = cleaned.match(/^(\d+)\+(\d+(?:\.\d+)?)$/);
-    if (!mKm) {
-      return { status: 'กม. ไม่ตรงทะเบียน', matched: false, reason: 'ไม่สามารถอ่านรูปแบบ กม. ได้', input: rawKm, matchedGate: null, diffM: null, candidates: [] };
-    }
-    const kmPart = Number(mKm[1]);
-    const mPart = Number(mKm[2]);
-    const targetMeters = kmPart * 1000 + mPart;
-    const ranked = gates.slice().sort((a, b) => Math.abs(a.km_meters - targetMeters) - Math.abs(b.km_meters - targetMeters));
-    const within = ranked.filter(g => Math.abs(g.km_meters - targetMeters) <= maxDistM);
-
-    if (within.length === 1) {
-      const best = within[0];
-      const diffM = Number(Math.abs(best.km_meters - targetMeters).toFixed(2));
-      return {
-        status: 'จับคู่ได้',
-        matched: true,
-        reason: diffM === 0 ? 'ตรงกับทะเบียน' : `กม. ห่างทะเบียน ${diffM.toFixed(2)} ม. (≤ ${maxDistM} ม.)`,
-        input: rawKm,
-        matchedGate: best,
-        diffM: diffM,
-        candidates: []
-      };
-    }
-
-    const transposed = findTransposedCandidates(kmPart, mPart, gates);
-    const candPool = transposed.concat(ranked.slice(0, 3).filter(g => !transposed.includes(g)));
-    let reason;
-    if (within.length > 1) reason = `พบ ${within.length} เครื่องในระยะ ≤ ${maxDistM} ม. (กำกวม)`;
-    else if (transposed.length) reason = `ห่างเกิน ${maxDistM} ม. และอาจพิมพ์เลขสลับหลักกับ ${transposed[0].km}`;
-    else reason = `ห่างเครื่องใกล้สุด ${Math.abs(ranked[0].km_meters - targetMeters).toFixed(2)} ม. (เกิน ${maxDistM} ม.)`;
-
-    return {
-      status: 'กม. ไม่ตรงทะเบียน',
-      matched: false,
-      reason: reason,
-      input: rawKm,
-      matchedGate: null,
-      diffM: ranked.length ? Number(Math.abs(ranked[0].km_meters - targetMeters).toFixed(2)) : null,
-      candidates: candPool.slice(0, 4).map(g => ({
-        km: g.km, between: g.between, ton: g.ton, type: g.type,
-        diffM: Number(Math.abs(g.km_meters - targetMeters).toFixed(2)),
-        transposedHint: transposed.includes(g)
+    const cleaned = stripKmPrefix(rawKm);
+    const mKm = cleaned.match(/^(\d{1,4})\+(\d{1,3}(?:\.\d{1,2}0*)?)$/);
+    const at = mKm ? Number((Number(mKm[1]) * 1000 + Number(mKm[2])).toFixed(2)) : null;
+    const diff = g => at === null ? null : Number(Math.abs(g.km_meters - at).toFixed(2));
+    const byDistance = at === null ? [] : gates.slice().sort((a, b) => diff(a) - diff(b));
+    const transposed = at === null ? [] : findTransposedCandidates(Number(mKm[1]), Number(mKm[2]), gates);
+    const posts = parsePosts(rawKm);
+    const review = (reasonCode, reason, first, fill, limit) => ({
+      status: 'กม. ไม่ตรงทะเบียน', matched: false, method: null, reasonCode, reason, input: rawKm, matchedGate: null,
+      diffM: byDistance.length ? diff(byDistance[0]) : null,
+      candidates: [...new Set(first.concat(fill))].slice(0, Math.max(limit, first.length)).map(g => ({
+        km: g.km, between: g.between, ton: g.ton, type: g.type, diffM: diff(g), transposedHint: transposed.includes(g)
       }))
-    };
+    });
+
+    if (at === null && !posts.length) {
+      const kmNo = (cleaned.match(/^\d{1,4}(?=\+)/) || [])[0];
+      if (!cleaned) return review('no_location', 'ไม่พบเลข กม.', [], [], 0);
+      const sameKm = kmNo === undefined ? [] : gates.filter(g => Math.floor(g.km_meters / 1000) === Number(kmNo));
+      return review('bad_km_format', `ตัวเลข กม. ที่พิมพ์ (${rawKm}) ไม่ถูกรูปแบบ กม.+เมตร ระบบไม่ตัดตัวเลขให้เอง`, [], sameKm, 5);
+    }
+    const steps = [
+      ['km_exact', byDistance.filter(g => diff(g) === 0), 'กม. นี้ตรงกับทะเบียน'],
+      ['post', posts.length ? gates.filter(g => { const own = parsePosts(g.posts); return posts.every(x => own.includes(x)); }) : [], 'เสาโทรเลขนี้ตรงกับทะเบียน'],
+      ['near', byDistance.filter(g => diff(g) <= maxDistM), `ในระยะ ${maxDistM} ม. มี`]
+    ];
+    for (const [method, hits, where] of steps) {
+      if (!hits.length) continue;
+      if (hits.length > 1) return review('multiple_gates', `${where} ${hits.length} เครื่อง`, hits, byDistance.slice(0, 3), 4);
+      const best = hits[0];
+      return {
+        status: 'จับคู่ได้', matched: true, method, reasonCode: null, input: rawKm, matchedGate: best, diffM: diff(best), candidates: [],
+        reason: method === 'near' ? `กม. ห่างทะเบียน ${diff(best).toFixed(2)} ม. (≤ ${maxDistM} ม.)`
+          : method === 'post' ? `เสาโทรเลขตรงกับทะเบียน (${best.posts})` : 'ตรงกับทะเบียน'
+      };
+    }
+    if (at === null) {
+      const mid = Number(posts[0].split('/')[0]) * 1000 + 500;
+      const same = gates.slice().sort((a, b) => Math.abs(a.km_meters - mid) - Math.abs(b.km_meters - mid));
+      return review('post_not_found', 'ไม่พบเสาโทรเลขนี้ในทะเบียน', [], same, 3);
+    }
+    const reason = transposed.length ? `ห่างเกิน ${maxDistM} ม. และอาจพิมพ์เลขสลับหลักกับ ${transposed[0].km}`
+      : byDistance.length ? `ห่างเครื่องใกล้สุด ${diff(byDistance[0]).toFixed(2)} ม. (เกิน ${maxDistM} ม.)` : 'ไม่พบเครื่องกั้นในทะเบียน';
+    return review('too_far', reason, [], transposed.concat(byDistance.slice(0, 3)), 4);
   }
 
   function parseLineMessage(text, gates) {
@@ -2300,6 +2362,7 @@
                   if (p.status !== 'pending' || !p.gate_id || missingDates(p).length) return false;
                   const g = findGateAnyById(p.gate_id);
                   if (p.proposal_kind === 'open_fault' && (p.km_match_status === 'ยกเลิกแล้ว' || (g && g.is_active === 0))) return false;
+                  if (canPickGate(p, parsedPayload(p)) && !pickedGateId(p, parsedPayload(p))) return false;
                   return p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress' || p.proposal_kind === 'registry_change';
                 };
                 const batchCandidates = pendingProps;
@@ -2323,7 +2386,7 @@
                           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:#FFF;border:1px solid var(--border);border-radius:8px;font-size:12px">
                             <div style="min-width:0">
                               <span class="pill pill-blue">นำเข้าอัตโนมัติแล้ว</span>
-                              <strong>กม.${escapeHtml(kmTxt)}</strong>
+                              <strong>กม.${escapeHtml(kmTxt)}</strong>${pl.match && pl.match.diff_m > 0 ? ` <span>(ที่พิมพ์ ${escapeHtml(pl.match.typed)} ห่าง ${Number(pl.match.diff_m).toFixed(2)} ม.)</span>` : ''}
                               <span style="color:var(--muted)">#${p.id} · ${escapeHtml(sumTxt)}</span>
                             </div>
                             <div style="display:flex;flex-wrap:wrap;gap:6px">
@@ -2364,10 +2427,11 @@
                         try { payload = JSON.parse(p.proposed_payload_json || '{}'); } catch (_) {}
                         const ed = state.propEdits[p.id] || {};
                         const matchedGateObj = p.gate_id ? findGateAnyById(p.gate_id) : null;
-                        const isRetiredProposal = p.km_match_status === 'ยกเลิกแล้ว' || Boolean(payload.retired_gate) || Boolean(payload.is_retired_gate) || Boolean(matchedGateObj && matchedGateObj.is_active === 0);
+                        const isRetiredProposal = !(p.status === 'pending' && !p.gate_id && proposedGateId(p, payload)) && (p.km_match_status === 'ยกเลิกแล้ว' || Boolean(payload.retired_gate) || Boolean(payload.is_retired_gate) || Boolean(matchedGateObj && matchedGateObj.is_active === 0));
+                        const pickGate = canPickGate(p, payload);
 
                         const isUnreadLine = Boolean(payload.unread_line);
-                        const cannotPickGate = isUnreadLine && !(payload.candidates || []).length;
+                        const cannotPickGate = Boolean(payload.update_without_gate) || (isUnreadLine && !pickGate);
 
                         let kindBadge = '<span class="pill pill-gray">ข้อเสนอ</span>';
                         if (isRetiredProposal) kindBadge = '<span class="pill pill-red">กม. ยกเลิกแล้วในทะเบียน</span>';
@@ -2384,10 +2448,6 @@
                         else if (p.source_kind) srcBadge = `<span class="pill pill-gray">LINE</span>`;
 
                         const kmLabel = payload.km || p.raw_km || (payload.gate_type ? 'ชนิด ' + payload.gate_type : '—');
-                        const kmDiffHtml = (p.km_diff_meters != null && p.km_diff_meters > 0)
-                          ? `<span style="font-size:11px;color:var(--muted)"> · ห่างทะเบียน ${p.km_diff_meters} ม.</span>`
-                          : '';
-
                         let detailHtml = '—';
                         if (isUnreadLine) {
                           detailHtml = `<div>"${escapeHtml(payload.raw_text || '')}"</div><div style="color:var(--muted)">เหตุผล: ${escapeHtml(payload.reason || '—')}</div>`;
@@ -2409,12 +2469,24 @@
                           detailHtml = `${escapeHtml(payload.reason || '—')}${changesTxt ? ` (${escapeHtml(changesTxt)})` : ''}`;
                         }
 
-                        const gateSelectHtml = (p.status === 'pending' && canEdit && !p.gate_id && Array.isArray(payload.candidates) && payload.candidates.length)
-                          ? `<div style="margin-top:6px">${field('propGate' + p.id, 'เครื่องกั้นที่ตรงกับข้อเสนอ #' + p.id + ' *', a => `<select ${a} class="sel-prop-gate mini" data-id="${p.id}">
+                        const matchHtml = p.status === 'pending' ? matchInfoHtml(p, payload) : '';
+                        let gateSelectHtml = '';
+                        if (pickGate && canEdit) {
+                          const cands = (payload.candidates || []).filter(c => c.gate_id && !c.retired);
+                          const candIds = new Set(cands.map(c => c.gate_id));
+                          const cur = pickedGateId(p, payload);
+                          const opt = (id, text) => `<option value="${id}" ${cur === id ? 'selected' : ''}>${text}</option>`;
+                          const others = gatesForKhaeng(u.name).filter(g => !candIds.has(g.id));
+                          gateSelectHtml = `<div style="margin-top:6px">${field('propGate' + p.id, 'เครื่องกั้นที่ตรงกับข้อเสนอ #' + p.id + ' *', a => `<select ${a} class="sel-prop-gate mini" data-id="${p.id}">
                               <option value="">-- เลือกเครื่องกั้นจากทะเบียน --</option>
-                              ${payload.candidates.map(c => `<option value="${c.gate_id || ''}" ${String(state.propGate[p.id] || '') === String(c.gate_id || '') ? 'selected' : ''}>${escapeHtml(c.km)} (${escapeHtml(c.between)} · ห่าง ${c.diff_m} ม.${c.transposed_hint ? ' · อาจสลับหลัก' : ''})</option>`).join('')}
-                            </select>`, { err: state.propErr[p.id] })}</div>`
-                          : '';
+                              ${cands.length ? `<optgroup label="เครื่องที่เป็นไปได้">${cands.map(c => opt(c.gate_id, `${escapeHtml(c.km)} (${escapeHtml(c.between)}${distText(c.diff_m)}${c.transposed_hint ? ' · อาจสลับหลัก' : ''})`)).join('')}</optgroup>` : ''}
+                              <optgroup label="ทะเบียนทั้งแขวง">${others.map(g => opt(g.id, `${escapeHtml(g.km)} (${escapeHtml(g.between)})`)).join('')}</optgroup>
+                            </select>`, { err: state.propErr[p.id], hint: p.gate_id && payload.match && payload.match.typed ? 'ถ้าเปลี่ยนเป็นเครื่องอื่น ระบบจะจำคำที่พิมพ์ไว้กับเครื่องใหม่' : '' })}</div>`;
+                          if (!p.gate_id && payload.match && 'remember_suggest' in payload.match) {
+                            gateSelectHtml += `<div style="margin-top:6px">${field('propRemember' + p.id, `คำที่ให้จำไว้ใช้ครั้งต่อไป ข้อเสนอ #${p.id}`, a => `<input type="text" ${a} class="inp mini inp-prop-remember" data-id="${p.id}" value="${escapeHtml(state.propRemember[p.id] ?? payload.match.remember_suggest)}">`,
+                              { hint: `ใช้เฉพาะในแขวง${escapeHtml(u.name)} ต้องเป็นคำที่อยู่ในข้อความ ลบให้ว่างถ้าไม่ต้องจำ` })}</div>`;
+                          }
+                        }
 
                         const statusChoiceHtml = (p.status === 'pending' && canEdit && p.registry_change_kind === 'status_change')
                           ? `<div style="margin-top:6px">${field('propChoice' + p.id, 'เมื่อยืนยันข้อเสนอ #' + p.id + ' ให้ทำ', a => `<select ${a} class="sel-prop-choice mini" data-id="${p.id}">
@@ -2467,11 +2539,9 @@
                         if (p.status === 'pending') {
                           actionHtml = canEdit
                             ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
-                                ${cannotPickGate
+                                ${payload.update_without_gate ? '' : cannotPickGate
                                   ? `<span style="font-size:12px;color:var(--muted);flex-basis:100%">ถ้าเป็นเครื่องกั้นชำรุด ให้แจ้งที่หน้า "แจ้งเหตุขัดข้อง" แล้วปัดตกบรรทัดนี้</span>`
-                                  : !(isRetiredProposal && p.proposal_kind === 'open_fault')
-                                  ? `<button type="button" class="btn btn-green btn-sm btn-prop-confirm" data-id="${p.id}">ยืนยัน${srName}</button>`
-                                  : `<span style="font-size:12px;color:var(--red)">ต้องปัดตกหรือไปเสนอเปิดกลับในหน้าเครื่องกั้น</span>`}
+                                  : `${isRetiredProposal && p.proposal_kind === 'open_fault' ? '<span style="font-size:12px;color:var(--red);flex-basis:100%">เครื่องนี้ยกเลิกแล้ว ต้องเสนอเปิดกลับในหน้าเครื่องกั้นก่อน หรือเลือกเครื่องอื่น หรือปัดตก</span>' : ''}<button type="button" class="btn btn-green btn-sm btn-prop-confirm" data-id="${p.id}">ยืนยัน${srName}</button>`}
                                 ${isEditableKind && !cannotPickGate ? `<button type="button" class="btn btn-outline btn-sm btn-prop-edit" data-id="${p.id}" aria-expanded="${Boolean(state.propEditOpen[p.id])}" ${state.propEditOpen[p.id] ? `aria-controls="propEdit${p.id}"` : ''}>${state.propEditOpen[p.id] ? 'ซ่อนแก้ไข' : 'แก้ไข'}${srName}</button>` : ''}
                                 <button type="button" class="btn btn-outline btn-sm btn-prop-dismiss" data-id="${p.id}">ปัดตก${srName}</button>
                               </div>`
@@ -2487,10 +2557,11 @@
                             ${imgPreviewHtml}
                             <div style="flex:1 1 min(100%,220px);min-width:0">
                               <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
-                                <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${batchChk}${kindBadge}${srcBadge}<strong>กม.${escapeHtml(kmLabel)}</strong><span style="font-size:11px;color:var(--muted)">#${p.id}</span>${kmDiffHtml}</div>
+                                <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${batchChk}${kindBadge}${srcBadge}<strong>กม.${escapeHtml(kmLabel)}</strong><span style="font-size:11px;color:var(--muted)">#${p.id}</span></div>
                                 ${statusBadge}
                               </div>
                               <div style="font-size:13px">${detailHtml}</div>
+                              ${matchHtml}
                               ${reasonHtml}
                               ${gateSelectHtml}
                               ${badDateHtml}
@@ -2530,7 +2601,7 @@
                             ${d.candidates && d.candidates.length ? `
                               <label class="lab" style="margin-top:4px;font-size:12px">เครื่องกั้นที่ตรงกับ ${escapeHtml(d.km)}<select class="sel-cand" data-key="${escapeHtml(d.key)}" style="min-height:32px;font-size:12px">
                                 <option value="">-- เลือกเครื่องกั้นจากทะเบียน --</option>
-                                ${d.candidates.map(c => `<option value="${escapeHtml(c.km)}" ${state.selectedCandidates[d.key] === c.km ? 'selected' : ''}>${escapeHtml(c.km)} (${escapeHtml(c.between)} · ห่าง ${c.diffM} ม.${c.transposedHint ? ' · อาจสลับหลัก' : ''})</option>`).join('')}
+                                ${d.candidates.map(c => `<option value="${escapeHtml(c.km)}" ${state.selectedCandidates[d.key] === c.km ? 'selected' : ''}>${escapeHtml(c.km)} (${escapeHtml(c.between)} ${distText(c.diffM)}${c.transposedHint ? ' · อาจสลับหลัก' : ''})</option>`).join('')}
                               </select></label>
                             ` : ''}
                           </td>
@@ -2564,6 +2635,7 @@
           </section>
         ` : ''}
 
+        ${state.apiReady ? renderGateAliasSection(u.name, canEdit) : ''}
         ${retiredList.length ? `
           <section class="card">
             <details>
@@ -2592,6 +2664,77 @@
       ${state.apiMode ? renderOtherImagesSection(u.name, canEdit) : ''}
       ${state.apiMode ? renderDistrictLineImagesSection(u.name) : ''}
     `;
+  }
+
+  // คำที่แขวงยืนยันแล้วว่าหมายถึงเครื่องไหน ดูได้ทุกคน แก้และลบได้เฉพาะแขวงเจ้าของ
+  function renderGateAliasSection(khaeng, canEdit) {
+    const rows = state.gateAliases.filter(a => a.khaeng === khaeng);
+    const gateText = id => {
+      const g = findGateAnyById(id);
+      return g ? `กม.${escapeHtml(g.km)} · ${escapeHtml(g.between)}${g.is_active === 0 ? ' (ยกเลิกแล้ว)' : ''}` : '—';
+    };
+    return `
+      <section class="card" id="gateAliases">
+        <h2 style="margin:0 0 6px;font-size:17px">คำที่แขวง${escapeHtml(khaeng)}ใช้เรียกเครื่องกั้น (${rows.length} คำ)</h2>
+        <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">ระบบจำเมื่อคนเลือกเครื่องให้ข้อความ LINE ใช้เติมเครื่องให้เฉพาะในแขวงนี้ และรอคนยืนยันทุกครั้ง</p>
+        ${flashBox('aliasFlash', state.aliasFlash, 'green', 'style="margin-bottom:8px"')}
+        ${flashBox('aliasErr', state.aliasErr, 'red', 'style="margin-bottom:8px"')}
+        ${rows.length ? `${scrollOpen('คำที่แขวงใช้เรียกเครื่องกั้น')}
+          <thead><tr><th scope="col">คำที่พิมพ์</th><th scope="col">เครื่องกั้น</th><th scope="col">ยืนยันโดย</th><th scope="col">เมื่อ</th>${canEdit ? '<th scope="col">แก้ไข</th>' : ''}</tr></thead>
+          <tbody>${rows.map(a => {
+            const ed = state.aliasEdit && state.aliasEdit.id === a.id ? state.aliasEdit : null;
+            const sr = `<span class="sr-only"> คำว่า ${escapeHtml(a.term)}</span>`;
+            if (ed && canEdit) return `<tr><td colspan="5"><div class="grid-mini" role="group" aria-label="แก้คำว่า ${escapeHtml(a.term)}">
+              ${field('aliasTerm', 'คำที่พิมพ์', at => `<input type="text" ${at} class="inp mini" value="${escapeHtml(ed.term)}">`)}
+              ${field('aliasGate', 'เครื่องกั้น', at => `<select ${at} class="mini">${gatesForKhaeng(khaeng).concat(state.retiredGates.filter(g => g.id === a.gate_id)).map(g => `<option value="${g.id}" ${g.id === ed.gate_id ? 'selected' : ''}>${gateText(g.id)}</option>`).join('')}</select>`)}
+              <div style="display:flex;gap:6px;align-items:end"><button type="button" class="btn btn-green btn-sm" id="btnAliasSave">บันทึก</button><button type="button" class="btn btn-outline btn-sm" id="btnAliasCancel">ไม่แก้</button></div>
+            </div></td></tr>`;
+            return `<tr><th scope="row">${escapeHtml(a.term)}</th><td>${gateText(a.gate_id)}</td><td>${escapeHtml(a.confirmed_by)}</td><td>${escapeHtml(formatThaiShortDate(a.confirmed_at, true))}</td>
+              ${canEdit ? `<td><div style="display:flex;gap:6px"><button type="button" class="btn btn-outline btn-sm btn-alias-edit" data-id="${a.id}">แก้ไข${sr}</button><button type="button" class="btn btn-outline btn-sm btn-alias-delete" data-id="${a.id}">ลบ${sr}</button></div></td>` : ''}</tr>`;
+          }).join('')}</tbody></table></div>` : '<div class="muted-empty">ยังไม่มีคำที่จำไว้</div>'}
+      </section>`;
+  }
+
+  function bindGateAliasButtons() {
+    const change = async (id, action, body, done) => {
+      const recorderName = currentRecorderName(msg => { state.aliasErr = msg; state.aliasFlash = ''; });
+      if (!recorderName) { focusNext('#aliasErr'); render(); return; }
+      state.aliasErr = state.aliasFlash = '';
+      try {
+        await apiRequest('POST', `/api/gate-aliases/${id}/${action}`, { ...body, recorder_name: recorderName });
+        state.aliasEdit = null;
+        await loadFromApi();
+        state.aliasFlash = done;
+      } catch (err) {
+        state.aliasErr = err.message || 'บันทึกคำที่จำไว้ไม่สำเร็จ';
+      }
+      say(state.aliasErr || state.aliasFlash, Boolean(state.aliasErr));
+      focusNext('#aliasErr', '#aliasFlash');
+      render();
+    };
+    const byId = b => state.gateAliases.find(a => String(a.id) === b.dataset.id);
+    document.querySelectorAll('.btn-alias-edit').forEach(b => b.onclick = () => {
+      const a = byId(b);
+      state.aliasEdit = { id: a.id, term: a.term, gate_id: a.gate_id };
+      state.aliasErr = state.aliasFlash = '';
+      focusNext('#aliasTerm');
+      render();
+    });
+    document.querySelectorAll('.btn-alias-delete').forEach(b => b.onclick = () => {
+      const a = byId(b);
+      if (confirm(`ลบคำว่า "${a.term}" ใช่ไหม ข้อความครั้งต่อไปที่ใช้คำนี้จะต้องให้คนเลือกเครื่องใหม่`)) change(a.id, 'delete', {}, `ลบคำว่า "${a.term}" แล้ว`);
+    });
+    const save = document.getElementById('btnAliasSave');
+    if (save) {
+      const keep = () => {
+        state.aliasEdit.term = document.getElementById('aliasTerm').value;
+        state.aliasEdit.gate_id = Number(document.getElementById('aliasGate').value);
+      };
+      document.getElementById('aliasTerm').oninput = keep;
+      document.getElementById('aliasGate').onchange = keep;
+      save.onclick = () => { keep(); const { id, term, gate_id } = state.aliasEdit; change(id, 'edit', { term, gate_id }, `แก้คำว่า "${term.trim()}" แล้ว`); };
+      document.getElementById('btnAliasCancel').onclick = () => { state.aliasEdit = null; focusNext('#gateAliases h2'); render(); };
+    }
   }
 
   // ===== PAGE 3: GATE (ทะเบียนเครื่องกั้นจริงรายแขวง) =====
@@ -3193,6 +3336,7 @@
         state.selectedCandidates = {};
         state.propEdits = {};
         state.propGate = {};
+        state.propRemember = {};
         state.propChoice = {};
         state.propEditOpen = {};
         state.propBatchSel = {};
@@ -3419,6 +3563,8 @@
       }
       document.querySelectorAll('.sel-cand').forEach(s => s.onchange = () => { state.selectedCandidates[s.dataset.key] = s.value; });
       document.querySelectorAll('.sel-prop-gate').forEach(s => s.onchange = () => { state.propGate[s.dataset.id] = s.value; delete state.propErr[s.dataset.id]; });
+      document.querySelectorAll('.inp-prop-remember').forEach(el => el.oninput = () => { state.propRemember[el.dataset.id] = el.value; });
+      bindGateAliasButtons();
       document.querySelectorAll('.sel-prop-choice').forEach(s => s.onchange = () => { state.propChoice[s.dataset.id] = s.value; });
       document.querySelectorAll('.chk-prop-batch').forEach(c => c.onchange = () => {
         state.propBatchSel[c.dataset.id] = c.checked;
@@ -3459,7 +3605,7 @@
           const recorderName = currentRecorderName(msg => { state.lineErr = msg; state.lineFlash = ''; });
           if (!recorderName) { render(); return; }
           const needGate = document.getElementById('propGate' + p.id);
-          if (needGate && !state.propGate[p.id]) {
+          if (needGate && !needGate.value) {
             state.propErr[p.id] = 'ยังไม่ได้เลือกเครื่องกั้น ให้เลือกจากรายการก่อนกดยืนยัน';
             state.lineErr = state.lineFlash = '';
             say(`ข้อเสนอ #${p.id} ` + state.propErr[p.id], true);
@@ -3468,10 +3614,7 @@
             return;
           }
           const next = nextPending(p.id);
-          const edits = Object.assign({}, state.propEdits[p.id] || {});
-          if (!p.gate_id && state.propGate[p.id]) {
-            edits.gate_id = Number(state.propGate[p.id]);
-          }
+          const edits = proposalEdits(p);
           const body = { action: 'confirm', reviewed_by: recorderName, recorder_name: recorderName };
           if (Object.keys(edits).length) body.edits = edits;
           if (p.registry_change_kind === 'status_change') {
@@ -3484,6 +3627,8 @@
             focusNext(next, '#lineFlash');
             state.propEditOpen[p.id] = false;
             delete state.propEdits[p.id];
+            delete state.propGate[p.id];
+            delete state.propRemember[p.id];
             delete state.propBatchSel[p.id];
             state.lineFlash = `ยืนยันข้อเสนอ #${p.id} เรียบร้อยแล้ว`;
           } catch (err) {
@@ -3526,9 +3671,8 @@
         state.lineErr = state.lineFlash = '';
         const editsById = {};
         ids.forEach(pid => {
-          if (state.propEdits[pid] && Object.keys(state.propEdits[pid]).length) {
-            editsById[String(pid)] = state.propEdits[pid];
-          }
+          const edits = proposalEdits(state.proposals.find(x => x.id === pid));
+          if (Object.keys(edits).length) editsById[String(pid)] = edits;
         });
         try {
           const res = await apiRequest('POST', '/api/proposals/confirm-batch', {
