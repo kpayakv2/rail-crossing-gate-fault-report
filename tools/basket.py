@@ -11,6 +11,8 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from telegram_reader import is_telegram_number
+
 TZ_BKK = dt.timezone(dt.timedelta(hours=7))
 
 BASKET_SHEET_HEADERS: list[str] = [
@@ -71,9 +73,12 @@ def _now_iso() -> str:
 def split_telegram(raw: str | None) -> tuple[str, str]:
     """แยกเลขโทรเลขเป็น (ต้นทาง, เลขที่) เช่น 'อง.91' -> ('อง.', '91'), 'มสน.พท. 02' -> ('มสน.พท.', '02')"""
     s = (raw or "").translate(_THAI_DIGITS).strip()
-    if not s or any(s.startswith(p) for p in _PLACEHOLDER_TG):
+    if not is_telegram_number(s) or any(s.startswith(p) for p in _PLACEHOLDER_TG):
         return "", ""
-    m = re.match(r"^([ก-ฮะ-์A-Za-z.]+(?:\s+[ก-ฮะ-์A-Za-z.]+)*?)\s*(\d+(?:/\d+)?)(?:\s|$|ลว)", s)
+    s = re.sub(r"^(?:โทรเลข)?\s*(?:เลข)?ที่\s*", "", s)
+    if m := re.match(r"^(\d+(?:/\d+)?)(?:\s|$|ลว)", s):
+        return "", m.group(1)
+    m = re.match(r"^([ก-ฮะ-์A-Za-z.]+(?:\s+[ก-ฮะ-์A-Za-z.]+)*?)\s*(?:เลขที่|ที่)?\s*(\d+(?:/\d+)?)(?:\s|$|ลว)", s)
     if m:
         return m.group(1).strip(), m.group(2).strip()
     return "", ""

@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 
 from gate_match import to_arabic
+from telegram_reader import says_fixed
 
 # ชนิดรายการ
 FAULT = "fault"            # เครื่องกั้นชำรุด (หรือแก้ไขแล้วในวันนั้น)
@@ -60,7 +61,7 @@ _TITLE_RE = re.compile(
     r"ประจำ\s*วัน|^(?:แจ้ง|รายงาน)\s*(?:สถานะ|เครื่องกั้น|แขวง|สสญ)|^(?:แขวง|สสญ)"
 )
 # วันที่หรือเวลาลอย ๆ: ถ้าอยู่ใต้รายการถือเป็นส่วนต่อของรายการนั้น
-_WHEN_RE = re.compile(r"^(?:วันที่\s*)?\d{1,2}\s*[ก-ฮ][ก-๙]*\.?(?:[ก-ฮ]\.)?\s*\d{2,4}$|^(?:เวลา\s*)?\d{1,2}[.:]\d{2}\s*น\.?$")
+_WHEN_RE = re.compile(r"^(?:วันที่\s*)?\d{1,2}\s*[ก-ฮเ][ก-๙]*\.?(?:[ก-ฮ]\.)?\s*\d{2,4}$|^(?:เวลา\s*)?\d{1,2}[.:]\d{2}\s*น\.?$")
 _CLOSING_RE = re.compile(r"^(?:เรื่อง|เรียน|จึงเรียน|ขอบคุณ|ขอบพระคุณ|ผู้รายงาน|ลงชื่อ|สวัสดี|(?:นะ)?(?:ครับ|ค่ะ)$)")
 
 _NO_FAULT_RE = re.compile(
@@ -78,11 +79,11 @@ _SYMPTOM_RE = re.compile(
     r"คาน\S*(?:ไม่|ช้า|หัก|ค้าง|ชำรุด|ขัดข้อง)|ไม่(?:ลง|ขึ้น|ติด|ทำงาน|กลับ|ดัง)|ลงช้า|ขโมย|งัดตู้|ลัก(?:ขโมย|ตัด|ลอบ|ทรัพย์|สาย)|(?:ถูก|โดน|ร้าย)ลัก|(?<!ชุม)(?<!เ)ชน(?!ิด|บท|แดน|ะ)|หัก|สายขาด|ผิดปกติ|ไม่ปกติ"
 )
 _FAULT_RE = re.compile(
-    _SYMPTOM_RE.pattern + r"|ชำรุด|เสีย(?![มว])|ขัดข้อง|ใช้(?:งาน|การ)?ไม่ได้|รออะไหล่|รอดำเนินการ|กำลังดำเนินการ|กำลังตรวจ|กำลังแก้|แก้ไข"
+    _SYMPTOM_RE.pattern + r"|ชำรุด|เสีย(?![มว])|ขัดข้อง|ใช้(?:งาน|การ)?ไม่ได้|งดใช้|เข็นแผง|รออะไหล่|รอดำเนินการ|กำลังดำเนินการ|กำลังตรวจ|กำลังแก้|แก้ไข"
 )
 _NORMAL_RE = re.compile(r"(?<!ไม่)(?<!ผิด)ปกติ")
 _NOT_IN_USE_RE = re.compile(r"ไม่ได้ใช้งาน")
-_CANCELLED_RE = re.compile(r"(?<!โทรเลข)(?<!โทรเลข )(?<!ท\.)(?<!ท\. )ยกเลิก(?!\s*(?:ขัดข้อง|โทรเลข|ท\.|เลขที่))|เลิกใช้|ปิดระบบ|ปิดการใช้งาน")
+_CANCELLED_RE = re.compile(r"(?<!โทรเลข)(?<!โทรเลข )(?<!ท\.)(?<!ท\. )ยกเลิก(?!\s*(?:เหตุ)?(?:ขัดข้อง|โทรเลข|ท\.|เลขที่|(?:ตาม\s*)?(?:ที่\s*)?(?!กม|สทบ)[ก-ฮเ-ไาะ][ก-ฮะ-์]{1,6}\.\s*(?:[ก-ฮเ-ไาะ][ก-ฮะ-์]{0,6}\.\s*)*\d))|เลิกใช้|ปิดระบบ|ปิดการใช้งาน")
 _CONSTRUCTION_RE = re.compile(r"(?:กำลัง|ระหว่าง(?:การ)?)\s*ก่อสร้าง")
 
 _GATE_WORD_RE = re.compile(r"คาน|เครื่องกั้น|ไฟวาบ|(?<![ก-ฮ])[กข]\.\s*\d")
@@ -127,14 +128,14 @@ _TROUBLE_RE = re.compile(
 # เหตุการณ์ถูกงัดหรือขโมยที่เขียนต่อใต้รายการ ขึ้นต้นด้วยวันที่หรือคำเชื่อม ไม่ใช่ชื่อสถานที่
 _DETAIL_RE = re.compile(
     r"^(?:(?:รอ|กำลัง)ดำเนินการ|รออะไหล่|หมายเหตุ|และ|ต่อมา|เมื่อ|เนื่องจาก|เพราะ|สาเหตุ|[\s:])*"
-    r"(?:วันที่|\d{1,2}\s*[ก-ฮ][ก-๙]*\.|ถูก|โดน|มีคนร้าย|คนร้าย|โจรกรรม)"
+    r"(?:วันที่|\d{1,2}\s*[ก-ฮเ][ก-๙]*\.|ถูก|โดน|มีคนร้าย|คนร้าย|โจรกรรม)"
 )
 _ELSEWHERE_RE = re.compile(
     _PLACE_RE.pattern + r"|เครื่องกั้น(?!ถนน(?:\s|$)|\s|$|และ|รอ)|(?<!วัน)(?<!เลข)(?<!หน้า)(?<!พื้น)ที่(?!\s*(?:ตู้|อุปกรณ์))"
 )
 _HAS_REFERENCE_RE = re.compile(r"โทรเลข|ท\.|ลว\.?\s*\d|วันที่\s*\d")
 _DETAIL_CLOSES_RE = re.compile(
-    r"แก้ไข\S{0,4}ล้ว|(?<!ไม่)(?<!ผิด)ปกติ|ยกเลิก|เลิกใช้|ใช้(?:งาน|การ)?ได้|ไม่ได้ใช้งาน|ปิดระบบ|คืนดี"
+    r"แก้ไข\S{0,4}ล้ว|(?:แก้ไข|ซ่อม)\S{0,6}(?:เสร็จ|เรียบร้อย)|(?<!ไม่)(?<!ผิด)ปกติ|ยกเลิก|เลิกใช้|ใช้(?:งาน|การ)?ได้|ไม่ได้ใช้งาน|ปิดระบบ|คืนดี"
 )
 
 WHY_NO_KM = "อ่านไม่ออก: มีอาการชำรุดแต่ไม่พบเลข กม."
@@ -179,8 +180,23 @@ def read_kms(text: str) -> list[str]:
     return [k for ks, _ in _split_items(text, found)[1] for k in ks]
 
 
+def split_by_gate(text: str) -> list[tuple[list[str], str]]:
+    """ข้อความเดียวที่พูดถึงหลายเครื่อง แยกเป็น (กม. ของเครื่อง, ข้อความของเครื่องนั้น) กม. ที่ใช้คำอธิบายร่วมกันอยู่กลุ่มเดียว"""
+    found = _find_kms(text, numbered=True)
+    if not found:
+        return []
+    lead, parts = _split_items(text, found)
+    if len(parts) == 1:
+        return [(parts[0][0], text)]
+    return [(kms, f"{lead} {own}".strip() if _status(lead) else own) for kms, own in parts]
+
+
 def says_fault(text: str) -> bool:
     return _status(text) == FAULT
+
+
+def says_theft(text: str) -> bool:
+    return bool(_THEFT_RE.search(text))
 
 
 def reports_gate_fault(text: str) -> bool:
@@ -257,7 +273,7 @@ def _heading_context(body: str) -> str | None:
         return NOT_IN_USE
     if _CANCELLED_RE.search(body) or _CONSTRUCTION_RE.search(body):
         return INACTIVE
-    if "แก้ไขแล้ว" in body:
+    if says_fixed(body):
         return _FIXED
     status = _status(body)
     return status if status in (FAULT, NORMAL) else None
@@ -318,7 +334,7 @@ def _resolve(status: str | None, text: str, context: str | None, numbered: bool)
     if status == FAULT:
         if context in (INACTIVE, NOT_IN_USE):
             return UNREAD, _WHY_IN_INACTIVE
-        if context == _FIXED and "แก้ไขแล้ว" not in text:
+        if context == _FIXED and not says_fixed(text):
             return UNREAD, _WHY_IN_FIXED
         return FAULT, ""
     if status:

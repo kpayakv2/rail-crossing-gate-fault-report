@@ -697,6 +697,13 @@ def _dismissed_unread_keys(conn: sqlite3.Connection, khaeng_name: str | None) ->
     return {plr.unread_line_key(p) for p in payloads if p.get("unread_line")}
 
 
+def _waiting_for(p_kind: str, payload: dict[str, Any]) -> tuple[bool, bool]:
+    """(รอเพราะข้อมูลมีที่ผิดหรือไม่ชัด, เป็นการปิดเหตุ) ข้อเสนอที่รอเพราะข้อมูลผิดต้องไม่กันข้อความใหม่ที่ถูก
+    และข้อเสนอที่รอปิดเหตุต้องไม่กันข่าวอื่นของเครื่องเดียวกัน"""
+    doubtful = bool(_unreadable_dates(p_kind, payload) or payload.get("review_reason"))
+    return doubtful, bool(payload.get("is_closed_today"))
+
+
 def _dedup_and_insert_proposals(
     conn: sqlite3.Connection,
     line_message_id: int | None,
@@ -732,8 +739,7 @@ def _dedup_and_insert_proposals(
         elif row["gate_id"] is None and not (row["raw_km"] or "").strip():
             seen_keys.add((p_kind, None, "", payload_obj.get("note", ""), row["khaeng_name"]))
         else:
-            # ข้อเสนอที่รอเพราะวันที่ผิด ต้องไม่กันข้อความที่ส่งมาใหม่พร้อมวันที่ถูก
-            seen_keys.add((p_kind, row["gate_id"], row["raw_km"], row["khaeng_name"], bool(_unreadable_dates(p_kind, payload_obj))))
+            seen_keys.add((p_kind, row["gate_id"], row["raw_km"], row["khaeng_name"], *_waiting_for(p_kind, payload_obj)))
 
     dismissed_registry_keys: set[tuple[Any, ...]] = set()
     for row in conn.execute(
@@ -751,7 +757,8 @@ def _dedup_and_insert_proposals(
         p_payload = p["proposed_payload"]
         bad_dates = _unreadable_dates(p_kind, p_payload)
         if bad_dates:
-            p_payload = {**p_payload, "review_reason": plr.unreadable_date_reason(*bad_dates.values())}
+            why = [plr.unreadable_date_reason(*bad_dates.values()), p_payload.get("review_reason")]
+            p_payload = {**p_payload, "review_reason": " · ".join(w for w in why if w)}
         if (
             p_kind == "fault_progress"
             and not bad_dates
@@ -780,7 +787,7 @@ def _dedup_and_insert_proposals(
         elif p.get("gate_id") is None and not str(p.get("raw_km") or "").strip():
             key = (p_kind, None, "", p_payload.get("note", ""), khaeng_name)
         else:
-            key = (p_kind, p.get("gate_id"), p.get("raw_km"), khaeng_name, bool(bad_dates))
+            key = (p_kind, p.get("gate_id"), p.get("raw_km"), khaeng_name, *_waiting_for(p_kind, p_payload))
         if key in seen_keys:
             continue
         seen_keys.add(key)
@@ -960,7 +967,8 @@ def ingest_daily_report_into_db(
         return {"report_date": "", **dict.fromkeys(plr.REPORT_COUNT_KEYS, 0), "created_proposals": [], "auto_applied_count": 0, "has_registry": False}
 
     generated = plr.generate_proposals_from_daily_report(
-        raw_text, gates, open_faults, retired_gates=retired_gates, aliases=active_gate_aliases(conn, khaeng_name)
+        raw_text, gates, open_faults, retired_gates=retired_gates, aliases=active_gate_aliases(conn, khaeng_name),
+        received_at=received_at,
     )
     dismissed_unread = _dismissed_unread_keys(conn, khaeng_name)
     generated["unread_count"] = sum(
@@ -975,7 +983,7 @@ def ingest_daily_report_into_db(
         source_kind=source_kind,
         source_label=source_label,
     )
-    _note_unreadable_report_date(conn, line_message_id, generated["report_date"])
+    _note_unreadable_report_date(conn, line_message_id, generated["report_date"], received_at)
     auto_applied_count = 0
     if auto_apply:
         created, auto_applied_count = _auto_apply_proposals(conn, created)
@@ -1012,7 +1020,7 @@ def latest_daily_report_reads(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     for r in rows:
         if is_before_live_since(conn, r["khaeng_name"], r["received_at"]):
             continue
-        parsed = plr.parse_daily_report(r["raw_text"], [])
+        parsed = plr.parse_daily_report(r["raw_text"], [], r["received_at"])
         dismissed_keys = _dismissed_unread_keys(conn, r["khaeng_name"])
         dismissed = [
             u["text"] for u in parsed["unread"]
@@ -1048,11 +1056,16 @@ def ingest_incident_text_into_db(
     if not gates:
         return {"created_proposals": [], "has_registry": False}
 
+    if lp.is_pattern_message(raw_text):
+        return _ingest_pattern_text(
+            conn, line_message_id, raw_text, khaeng_name=khaeng_name, received_at=received_at, auto_apply=auto_apply
+        )
+
     aliases = active_gate_aliases(conn, khaeng_name)
-    parsed = plr.parse_line_message(raw_text, gates)
+    parsed = plr.parse_line_message(raw_text, gates, received_at)
     if parsed["items"]:
         generated = plr.generate_proposals_from_daily_report(
-            raw_text, gates, open_faults, retired_gates=retired_gates, parsed=parsed, aliases=aliases
+            raw_text, gates, open_faults, retired_gates=retired_gates, parsed=parsed, aliases=aliases, received_at=received_at,
         )
         proposals = generated["proposals"]
     else:
@@ -1063,31 +1076,32 @@ def ingest_incident_text_into_db(
             named = found["reason_code"] != gm.NO_LOCATION and drl.says_fault(norm)
             if not named and not drl.reports_gate_fault(norm):
                 return {"created_proposals": [], "has_registry": True}
-        tel, fault_date = plr.extract_telegram_and_date(norm)
-        work_status = plr.extract_work_status(norm)
-        symptom = plr.extract_symptom(norm)
-        cause = plr.extract_cause(norm)
-        if not fault_date and received_at:
-            fault_date = plr.iso_to_thai_short(received_at[:10])
-        proposals = [
-            plr._build_item_proposal(
-                raw_km,
-                gates,
-                plr.index_open_faults(open_faults, gates),
-                symptom=symptom or "ยังไม่ระบุ",
-                cause=cause,
-                work_status=work_status or "—",
-                usability="ใช้ได้บางส่วน" if symptom == "คานลงช้า" else "ใช้ไม่ได้",
-                watchkeeper_status="ยังไม่ระบุ",
-                telegram=tel or "—",
-                fault_date=fault_date,
-                is_closed_today=(work_status == "แก้ไขแล้ว"),
-                raw_text=norm,
-                note_prefix="อ่านจากข้อความแจ้งเหตุ LINE",
-                retired_gates=retired_gates,
-                aliases=aliases,
-            )
-        ]
+        proposals = []
+        for kms, own in drl.split_by_gate(norm) or [([""], norm)]:
+            facts = plr.read_item_facts(own, received_at=received_at, max_age_days=plr.LIVE_MAX_AGE_DAYS)
+            proposals += [
+                plr._build_item_proposal(
+                    km,
+                    gates,
+                    plr.index_open_faults(open_faults, gates),
+                    symptom=facts["symptom"],
+                    cause=facts["cause"],
+                    work_status=facts["work_status"],
+                    usability=facts["usability"],
+                    watchkeeper_status=facts["watchkeeper"],
+                    telegram=facts["telegram"],
+                    fault_date=facts["date"],
+                    is_closed_today=facts["is_closed_today"],
+                    raw_text=own,
+                    note_prefix="อ่านจากข้อความแจ้งเหตุ LINE",
+                    extra_payload=facts["extra"],
+                    retired_gates=retired_gates,
+                    aliases=aliases,
+                    open_date_known=facts["open_date_known"],
+                    review_reasons=facts["reasons"],
+                )
+                for km in kms
+            ]
 
     created = _dedup_and_insert_proposals(
         conn,
@@ -1131,6 +1145,7 @@ def _generate_and_store_ocr_proposals(
         khaeng_override=khaeng_override,
         retired_gates=retired_gates,
         aliases_by_khaeng=aliases_by_khaeng,
+        received_at=received_at,
     )
     created: list[dict[str, Any]] = []
     auto_applied_count = 0
@@ -1934,11 +1949,6 @@ def _apply_gate_field_update(
     )
 
 
-def _has_real_telegram(val: Any) -> bool:
-    s = str(val or "").strip()
-    return bool(s) and s not in ("—", "-", "ไม่มี", "ไม่มีข้อมูล")
-
-
 def _is_auto_apply_enabled(conn: sqlite3.Connection, khaeng_name: str | None) -> bool:
     if not khaeng_name:
         return False
@@ -1949,11 +1959,23 @@ def _is_auto_apply_enabled(conn: sqlite3.Connection, khaeng_name: str | None) ->
     return True if val is None else bool(val)
 
 
-def _note_unreadable_report_date(conn: sqlite3.Connection, line_message_id: int | None, report_date: str | None) -> bool:
-    """รายงานที่วันที่ไม่มีในปฏิทิน: จดเหตุผลที่ข้อความและรูป คืน True ถ้าวันที่ผิด"""
-    if not plr.is_impossible_date(report_date):
+def _report_date_problem(
+    report_date: str | None, received_at: str | None, max_age_days: int = plr.REPORT_DATE_MAX_AGE_DAYS
+) -> str:
+    """เหตุผลที่เชื่อวันที่ของรายงานไม่ได้: ไม่มีในปฏิทิน อ่านไม่ออก หรือห่างจากวันที่ส่งมาก ("" = ใช้ได้)"""
+    if plr.is_impossible_date(report_date):
+        return plr.unreadable_date_reason(str(report_date))
+    return plr.far_date_reason(report_date, received_at, max_age_days, "วันที่ของรายงาน")
+
+
+def _note_unreadable_report_date(
+    conn: sqlite3.Connection, line_message_id: int | None, report_date: str | None, received_at: str | None
+) -> bool:
+    """รายงานที่เชื่อวันที่ไม่ได้: จดเหตุผลที่ข้อความและรูป คืน True ถ้าวันที่มีปัญหา"""
+    problem = _report_date_problem(report_date, received_at)
+    if not problem:
         return False
-    note = f"{plr.unreadable_date_reason(str(report_date))} ยังไม่ยืนยันข้อมูลประจำวัน ให้คนแขวงตรวจ"
+    note = f"{problem} ยังไม่ยืนยันข้อมูลประจำวัน ให้คนแขวงตรวจ"
     conn.execute("UPDATE line_message SET khaeng_note = ? WHERE id = ?", (note, line_message_id))
     conn.execute("UPDATE line_image SET khaeng_note = ? WHERE line_message_id = ?", (note, line_message_id))
     return True
@@ -1969,7 +1991,7 @@ def _record_auto_daily_confirmation(
 ) -> None:
     if not khaeng_name:
         return
-    if _note_unreadable_report_date(conn, line_message_id, report_date):
+    if _note_unreadable_report_date(conn, line_message_id, report_date, received_at):
         return  # ไม่รู้ว่าเป็นรายงานของวันไหน จึงไม่ยืนยันวันที่รับข้อความแทน
     confirm_date = (
         parse_date_to_iso(report_date)
@@ -2010,13 +2032,13 @@ def _is_proposal_auto_applicable(conn: sqlite3.Connection, prop: dict[str, Any])
     # คำที่จำไว้และเสาโทรเลขเติมเครื่องให้เท่านั้น ต้องมีคนกดยืนยัน
     if (payload.get("match") or {}).get("method") not in gm.AUTO_APPLY_METHODS:
         return False
-    if payload.get("open_date_missing") or _unreadable_dates(pkind, payload):
+    if payload.get("open_date_missing") or payload.get("review_reason") or _unreadable_dates(pkind, payload):
         return False
 
     is_closed_today = bool(payload.get("is_closed_today"))
     if pkind == "open_fault":
         if is_closed_today:
-            has_tel = _has_real_telegram(payload.get("cancel_telegram") or payload.get("close_telegram") or payload.get("report_telegram"))
+            has_tel = plr.is_telegram_number(payload.get("cancel_telegram") or payload.get("close_telegram"))
             close_iso = parse_date_to_iso(payload.get("cancelled_at") or payload.get("close_date"))
             if not (has_tel or close_iso):
                 return False
@@ -2024,7 +2046,7 @@ def _is_proposal_auto_applicable(conn: sqlite3.Connection, prop: dict[str, Any])
             if rep_iso and close_iso and close_iso < rep_iso:
                 return False
             return True
-        if not _has_real_telegram(payload.get("report_telegram")):
+        if not plr.is_telegram_number(payload.get("report_telegram")):
             return False
         existing = conn.execute("SELECT 1 FROM fault WHERE gate_id = ? AND cancel_telegram IS NULL", (gid,)).fetchone()
         return existing is None
@@ -2036,7 +2058,7 @@ def _is_proposal_auto_applicable(conn: sqlite3.Connection, prop: dict[str, Any])
     if not f_row or f_row["cancel_telegram"] is not None:
         return False
     if is_closed_today:
-        has_tel = _has_real_telegram(payload.get("cancel_telegram") or payload.get("close_telegram") or payload.get("related_telegram"))
+        has_tel = plr.is_telegram_number(payload.get("cancel_telegram") or payload.get("close_telegram"))
         close_iso = parse_date_to_iso(payload.get("cancelled_at") or payload.get("close_date"))
         if not (has_tel or close_iso):
             return False
@@ -2044,7 +2066,7 @@ def _is_proposal_auto_applicable(conn: sqlite3.Connection, prop: dict[str, Any])
         if rep_iso and close_iso and close_iso < rep_iso:
             return False
         return True
-    return payload.get("has_change") is True and not payload.get("detail_only") and _has_real_telegram(payload.get("related_telegram"))
+    return payload.get("has_change") is True and not payload.get("detail_only") and plr.is_telegram_number(payload.get("related_telegram"))
 
 
 def _apply_line_extras(conn: sqlite3.Connection, fault_id: int, merged: dict[str, Any]) -> None:
@@ -2055,6 +2077,11 @@ def _apply_line_extras(conn: sqlite3.Connection, fault_id: int, merged: dict[str
     hd_raw, da_raw = bsk.parse_damage(merged.get("damage"))
     has_dmg = hd_raw or None
     dmg_amt = da_raw or None
+    if merged.get("spare_parts"):
+        conn.execute(
+            "UPDATE fault SET spare_parts = ? WHERE id = ? AND IFNULL(spare_parts, '') IN ('', '—', 'ไม่มีข้อมูล')",
+            (merged["spare_parts"], fault_id),
+        )
     if police or party or fixed_by or has_dmg or dmg_amt:
         conn.execute(
             """
@@ -2255,7 +2282,7 @@ def _undo_auto_applied_proposal(
         conn.execute(
             """
             UPDATE fault
-            SET repair_status = ?, usability = ?, watchkeeper_status = ?,
+            SET repair_status = ?, cause = COALESCE(?, cause), usability = ?, watchkeeper_status = ?,
                 cancel_telegram = ?, cancelled_at = ?, repair_detail = ?, spare_parts = ?,
                 police_report_no = ?, damage_party = ?, fixed_by = ?, has_damage = ?, damage_amount = ?,
                 updated_by = ?, updated_at = ?, account_username = ?, auto_applied = ?
@@ -2263,6 +2290,7 @@ def _undo_auto_applied_proposal(
             """,
             (
                 pf.get("repair_status"),
+                pf.get("cause"),
                 pf.get("usability"),
                 pf.get("watchkeeper_status"),
                 pf.get("cancel_telegram"),
@@ -2371,10 +2399,11 @@ def _apply_proposal_review(
     if img_row and img_row["report_date"]:
         raw_report_date = img_row["report_date"]
     elif msg_row and msg_row["message_kind"] == "daily_report":
-        m_rd = re.search(r"ประจำวันที่\s*(\d{1,2}\s*[^\d\s]+\s*\d{2,4})", plr.to_arabic(msg_row["raw_text"]))
-        if m_rd:
-            raw_report_date = m_rd.group(1)
-    confirm_date = None if plr.is_impossible_date(raw_report_date) else (parse_date_to_iso(raw_report_date) or source_date)
+        raw_report_date = plr.read_report_date(msg_row["raw_text"], msg_row["received_at"]) or None
+    sent_at = msg_row["received_at"] if msg_row else None
+    # คนกดยืนยันเองแล้ว รายงานย้อนหลังที่วางเองจึงนับเป็นวันของรายงานได้ เหลือกันแค่วันที่ผิดหรือวันในอนาคต
+    date_problem = _report_date_problem(raw_report_date, sent_at, plr.DAILY_MAX_AGE_DAYS)
+    confirm_date = None if date_problem else (parse_date_to_iso(raw_report_date) or source_date)
 
     bad_dates = _unreadable_dates(pkind, {**payload, **edits})
     if bad_dates:
@@ -2504,7 +2533,7 @@ def _apply_proposal_review(
         source_ch = "web" if prop["source_kind"] == "report_151" else "line"
         prev_gate_status = g_row["gate_status"]
         if is_closed_today:
-            cancel_tel = merged.get("cancel_telegram") or merged.get("close_telegram") or merged.get("report_telegram") or "แก้ไขแล้วในวันเดียว"
+            cancel_tel = merged.get("cancel_telegram") or merged.get("close_telegram") or "ไม่มีข้อมูล"
             cancel_iso = (
                 parse_date_to_iso(merged.get("cancelled_at") or merged.get("close_date"))
                 or merged.get("cancelled_at")
@@ -2669,6 +2698,7 @@ def _apply_proposal_review(
         merged = {**payload, **edits}
         prev_fault = {
             "repair_status": f_row["repair_status"],
+            "cause": f_row["cause"],
             "usability": f_row["usability"],
             "watchkeeper_status": f_row["watchkeeper_status"],
             "cancel_telegram": f_row["cancel_telegram"],
@@ -2687,11 +2717,13 @@ def _apply_proposal_review(
         }
         prev_gate_status = f_row["gate_status"]
         if bool(merged.get("is_closed_today")):
+            # ช่องโทรเลขที่คนแก้ตอนยืนยันมาก่อนเลขที่ระบบอ่าน ไม่มีเลขก็บอกว่าไม่มี ไม่ยืมโทรเลขแจ้งมาปิดเหตุ
             cancel_tel = (
-                merged.get("cancel_telegram")
+                edits.get("cancel_telegram")
+                or edits.get("related_telegram")
+                or merged.get("cancel_telegram")
                 or merged.get("close_telegram")
-                or merged.get("related_telegram")
-                or "แก้ไขแล้วตามรายงาน LINE"
+                or "ไม่มีข้อมูล"
             )
             cancel_iso = (
                 parse_date_to_iso(merged.get("cancelled_at") or merged.get("close_date"))
@@ -2760,6 +2792,11 @@ def _apply_proposal_review(
                 """,
                 (fid, r_stat, u_stat, w_stat, merged.get("related_telegram"), merged.get("note"), proposal_id, actor, ts, account_username),
             )
+            if merged.get("cause"):
+                conn.execute(
+                    "UPDATE fault SET cause = ? WHERE id = ? AND cause IN ('', '—', 'ยังไม่ระบุ', 'ไม่มีข้อมูล', 'ไม่ทราบสาเหตุ')",
+                    (merged["cause"], fid),
+                )
             rel_tg = (merged.get("related_telegram") or "").strip()
             tg_line_date = parse_date_to_iso(merged.get("reported_at") or merged.get("reported_at_line"))
             if rel_tg and f_row["report_telegram"] in ("—", "-", "", None):
@@ -3216,13 +3253,30 @@ def _pattern_report_to_proposal(
     """แปลงข้อความแพทเทิร์นที่ครบแล้วเป็นข้อเสนอแบบเดียวกับที่ตัวอ่านข้อความเดิมสร้าง"""
     fields = report.get("fields", {})
     kind = report.get("kind")
+    sent = (received_at or now_iso())[:10]
+    today = plr.iso_to_thai_short(sent)
     tel_raw = (fields.get("telegram") or "").strip()
-    tel_in = plr.to_arabic(tel_raw)
-    if tel_in and not (tel_in.startswith("โทรเลข") or tel_in.startswith("ตาม")):
-        tel_in = f"โทรเลข {tel_in}"
-    tel, tel_date = plr.extract_telegram_and_date(tel_in) if tel_in else ("", "")
-    tel = tel or tel_raw
-    fault_date = tel_date or (plr.iso_to_thai_short((received_at or now_iso())[:10]))
+    typed_tel = plr.read_telegrams(f"โทรเลข {tel_raw}" if tel_raw else "", sent)
+    reasons = [*(report.get("doubts") or []), *typed_tel.doubts]
+    if tel_raw and not (typed_tel.report or typed_tel.cancel):
+        reasons.append(f"ช่องโทรเลขยังไม่มีเลข ({tel_raw})")
+    if kind == "close":
+        # หัวข้อโทรเลขของข้อความแจ้งใช้ได้คือโทรเลขยกเลิก เว้นแต่พิมพ์มาทั้งสองฉบับ
+        named = plr.read_telegrams(f"โทรเลข {fields['telegram_report']}", sent) if fields.get("telegram_report") else None
+        both = bool(typed_tel.cancel and typed_tel.report)
+        cancel = typed_tel.cancel or typed_tel.report
+        cancel_date = (typed_tel.cancel_date if typed_tel.cancel else typed_tel.report_date) or today
+        opened = typed_tel if both else named
+        tel, tel_date = (opened.report, opened.report_date) if opened else ("", "")
+        reasons.append(plr.far_date_reason(cancel_date, sent, plr.LIVE_MAX_AGE_DAYS, "วันที่ยกเลิก"))
+        fault_date = tel_date or cancel_date
+    else:
+        cancel = cancel_date = ""
+        tel, tel_date = typed_tel.report, typed_tel.report_date
+        if typed_tel.cancel or fields.get("telegram_cancel"):
+            reasons.append("มีโทรเลขยกเลิกในข้อความที่ไม่ใช่แจ้งใช้ได้")
+        reasons.append(plr.far_date_reason(tel_date, sent, plr.LIVE_MAX_AGE_DAYS, "วันที่แจ้ง"))
+        fault_date = tel_date or today
     is_close = kind == "close"
     extra: dict[str, Any] = {"source": "line_pattern", "line_prefix": report.get("prefix")}
     for key, out_key in (
@@ -3232,13 +3286,13 @@ def _pattern_report_to_proposal(
     ):
         if fields.get(key):
             extra[out_key] = fields[key]
-    if is_close and tel:
-        extra["cancel_telegram"] = tel
-        extra["cancelled_at"] = fault_date
+    if is_close:
+        extra["cancel_telegram"] = cancel or None
+        extra["cancelled_at"] = cancel_date
     work = fields.get("repair_status") or "—"
     if not ctx.get("gate_id") and kind != "open_fault":
         extra["update_without_gate"] = True
-        extra["review_reason"] = "ข้อความนี้เป็นความคืบหน้าหรือแจ้งใช้ได้ แต่ยังไม่รู้ว่าเครื่องไหน ให้อัปเดตเหตุเดิมในเมนูงานค้าง แล้วปัดตกข้อเสนอนี้"
+        reasons.append("ข้อความนี้เป็นความคืบหน้าหรือแจ้งใช้ได้ แต่ยังไม่รู้ว่าเครื่องไหน ให้อัปเดตเหตุเดิมในเมนูงานค้าง แล้วปัดตกข้อเสนอนี้")
     return plr._build_item_proposal(
         report.get("raw_km") or "",
         [],
@@ -3255,20 +3309,23 @@ def _pattern_report_to_proposal(
         note_prefix=f"อ่านจากข้อความ {report.get('prefix') or 'LINE'}",
         extra_payload=extra,
         match=ctx["match"],
+        open_date_known=not is_close or bool(tel_date),
+        review_reasons=[r for r in reasons if r],
+        typed={k: fields.get(k) or "" for k in ("cause", "spare_parts", "repair_detail", "note")},
     )
 
 
-def _telegram_parts(raw: str | None) -> tuple[str | None, str | None, str]:
-    """โทรเลขที่พิมพ์ -> (เลขโทรเลข เช่น บม.03, วันที่ ISO, เหตุผลถ้าอ่านวันที่ไม่ได้)"""
+def _telegram_parts(raw: str | None, received_at: str | None = None) -> tuple[str | None, str | None, str]:
+    """โทรเลขที่พิมพ์ -> (เลขโทรเลข เช่น บม.03, วันที่ ISO, เหตุผลถ้าอ่านเลขหรือวันที่ไม่ได้)"""
     tel_raw = (raw or "").strip()
     if not tel_raw:
         return None, None, ""
-    tel_in = plr.to_arabic(tel_raw)
-    if not (tel_in.startswith("โทรเลข") or tel_in.startswith("ตาม")):
-        tel_in = f"โทรเลข {tel_in}"
-    tel, tel_date = plr.extract_telegram_and_date(tel_in)
+    t = plr.read_telegrams(f"โทรเลข {tel_raw}", received_at)
+    tel, tel_date = (t.cancel, t.cancel_date) if t.cancel else (t.report, t.report_date)
+    if not tel:
+        return None, None, f"ช่องโทรเลขยังไม่มีเลข ({tel_raw})"
     reason = plr.unreadable_date_reason(tel_date) if plr.is_impossible_date(tel_date) else ""
-    return (tel or tel_raw), parse_date_to_iso(tel_date), reason
+    return tel, parse_date_to_iso(tel_date), reason
 
 
 def _finalize_station_report(
@@ -3287,9 +3344,9 @@ def _finalize_station_report(
     fields = report.get("fields", {})
     ts = received_at or now_iso()
     equip = lp.equipment_label(report["asset"])
-    tel, tel_date, date_reason = _telegram_parts(fields.get("telegram"))
+    tel, tel_date, date_reason = _telegram_parts(fields.get("telegram"), ts)
     # ข้อรอซ่อมสถานีไม่มีคิวข้อเสนอ เหตุผลจึงไปกับหมายเหตุในตะกร้าและข้อความตอบกลับ
-    note = " · ".join(x for x in (date_reason, fields.get("note")) if x) or None
+    note = " · ".join(x for x in (date_reason, fields.get("note"), *(report.get("doubts") or [])) if x) or None
     tail = f" · {date_reason} ให้คนแขวงตรวจ" if date_reason else ""
     kind = report.get("kind")
     if kind in ("open_fault", "open_repair"):
@@ -3363,6 +3420,7 @@ def _finalize_pattern_report(
     if report.get("kind") == "open_repair":
         if not fields.get("item_text"):
             return {"created": [], "result": "รอคนแขวงตรวจ"}
+        tel, tel_date, tel_note = _telegram_parts(fields.get("telegram"), ts)
         row = conn.execute("SELECT COALESCE(MAX(item_no), 0) + 1 AS n FROM repair_item WHERE gate_id = ?", (ctx["gate_id"],)).fetchone()
         cur_ri = conn.execute(
             "INSERT INTO repair_item (gate_id, item_no, item_text, status, opened_at, opened_line_message_id) VALUES (?, ?, ?, 'open', ?, ?)",
@@ -3378,6 +3436,12 @@ def _finalize_pattern_report(
             source_line_message_id=line_message_id,
             item_ref=f"#{row['n']}",
             text_body=fields["item_text"],
+            cause=fields.get("cause"),
+            repair_status=fields.get("repair_status"),
+            spare_parts=fields.get("spare_parts"),
+            note=" · ".join(x for x in (fields.get("note"), tel_note, *(report.get("doubts") or [])) if x) or None,
+            tg1_raw=tel,
+            tg1_date=tel_date,
             notified_at=ts,
             created_at=ts,
         )
@@ -3425,6 +3489,64 @@ def _finalize_pattern_report(
     return {"created": created, "result": f"{'บันทึกแล้ว' if applied else 'รอคนแขวงตรวจ'}: {what}".rstrip(": ")}
 
 
+def _finalize_incomplete_report(
+    conn: sqlite3.Connection, line_message_id: int, report: dict[str, Any], ctx: dict[str, Any], received_at: str | None
+) -> list[dict[str, Any]]:
+    """ข้อความที่ข้อมูลไม่ครบและถามกลับไม่ได้: บันทึกเท่าที่ได้ให้คนตรวจ ถ้าสร้างข้อเสนอไม่ได้เลย ส่งข้อความเดิมเข้าคิวแทน"""
+    fin = _finalize_pattern_report(conn, line_message_id, report, ctx, received_at, auto_apply=False)
+    if fin["created"] or not ctx.get("khaeng") or not fin["result"].startswith("รอคนแขวงตรวจ"):
+        return fin["created"]
+    if report.get("kind") != "open_repair" and not report.get("asset"):
+        return fin["created"]  # มีข้อเสนอเดียวกันรอตรวจอยู่แล้ว
+    return _dedup_and_insert_proposals(
+        conn,
+        line_message_id,
+        [{
+            "proposal_kind": "open_fault",
+            "proposed_payload": {
+                "review_reason": "ข้อมูลไม่ครบ ระบบบันทึกเองไม่ได้ ให้คนแขวงอ่านข้อความแล้วบันทึกในเว็บ จากนั้นปัดตกข้อเสนอนี้",
+                "note": f"ข้อความ LINE #{line_message_id}: {report.get('raw_text') or ''}",
+                "raw_text": report.get("raw_text") or "",
+            },
+        }],
+        khaeng_name=ctx["khaeng"],
+        source_kind="line",
+    )
+
+
+def _read_pattern_parts(text: str, known_khaengs: list[str]) -> list[dict[str, Any]]:
+    """อ่านทุกเรื่องในข้อความแพทเทิร์นหนึ่งข้อความ เรื่องที่ไม่ได้พิมพ์แขวงใช้แขวงของเรื่องก่อนหน้า"""
+    reports: list[dict[str, Any]] = []
+    for part in lp.split_messages(text):
+        report = {**lp.parse_report(part, known_khaengs), "raw_text": part}
+        if not report["khaeng_text"] and reports:
+            report["khaeng_text"] = reports[-1]["khaeng_text"]
+        reports.append(report)
+    return reports
+
+
+def _ingest_pattern_text(
+    conn: sqlite3.Connection,
+    line_message_id: int,
+    raw_text: str,
+    *,
+    khaeng_name: str,
+    received_at: str | None,
+    auto_apply: bool,
+) -> dict[str, Any]:
+    """ข้อความแพทเทิร์นที่เพิ่งรู้แขวงทีหลัง อ่านด้วยตัวอ่านแพทเทิร์นเหมือนตอนรับเข้า แต่ถามกลับใน LINE ไม่ได้แล้ว"""
+    created: list[dict[str, Any]] = []
+    for report in _read_pattern_parts(raw_text, _known_khaengs(conn)):
+        report["khaeng_answer"] = khaeng_name
+        ctx = _ask_context(conn, report, None)
+        if lp.next_question(report, ctx) is None:
+            created += _finalize_pattern_report(conn, line_message_id, report, ctx, received_at, auto_apply=auto_apply)["created"]
+        else:
+            created += _finalize_incomplete_report(conn, line_message_id, report, ctx, received_at)
+    applied = sum(p.get("status") == "auto_applied" for p in created)
+    return {"created_proposals": created, "auto_applied_count": applied, "has_registry": True}
+
+
 def _set_message_khaeng(conn: sqlite3.Connection, line_message_id: int, khaeng: str | None, note: str) -> None:
     if khaeng:
         conn.execute(
@@ -3451,8 +3573,8 @@ def _advance_ask(
         _set_message_khaeng(conn, line_message_id, ctx["khaeng"], "ระบุแขวงจากการถามกลับ" if report.get("khaeng_answer") else None)
     question = lp.next_question(report, ctx)
     if question is not None and not can_ask:
-        fin = _finalize_pattern_report(conn, line_message_id, report, ctx, received_at, auto_apply=False)
-        return {"done": False, "ask_id": None, "created": fin["created"], "message": None}
+        created = _finalize_incomplete_report(conn, line_message_id, report, ctx, received_at)
+        return {"done": False, "ask_id": None, "created": created, "message": None}
     ts = received_at
     expires = (_ask_now(received_at) + dt.timedelta(minutes=ASK_TTL_MINUTES)).isoformat(timespec="seconds")
     if question is not None:
@@ -3925,8 +4047,8 @@ def _process_line_webhook_events(
                     if lp.is_pattern_message(text):
                         if ev_id and conn.execute("SELECT 1 FROM line_message WHERE webhook_event_id = ?", (ev_id,)).fetchone():
                             continue
-                        report = lp.parse_report(text, known_k)
-                        report["raw_text"] = text
+                        reports = _read_pattern_parts(text, known_k)
+                        report = reports[0]
                         eff_k, k_status, k_note = resolve_khaeng_for_incoming(conn, report.get("khaeng_text"), user_id)
                         before_live = (k_status == "resolved") and is_before_live_since(conn, eff_k, recv_iso)
                         if before_live:
@@ -3945,13 +4067,22 @@ def _process_line_webhook_events(
                         )
                         stored += 1
                         if not before_live:
-                            res = _advance_ask(
-                                conn, ask_id=None, line_message_id=int(cur_pat.lastrowid), report=report,
-                                group_id=group_id, sender_user_id=user_id, received_at=recv_iso,
-                                can_ask=can_ask, use_flex=use_flex,
-                            )
-                            if res["message"]:
-                                outbox.append((reply_token, [_reply_of(res)], push_to))
+                            # หลายเรื่องในข้อความเดียว ถามกลับทีละเรื่องไม่ได้ เรื่องที่ไม่ครบจึงให้คนแขวงตรวจ
+                            replies = []
+                            for i, part in enumerate(reports, start=1):
+                                res = _advance_ask(
+                                    conn, ask_id=None, line_message_id=int(cur_pat.lastrowid), report=part,
+                                    group_id=group_id, sender_user_id=user_id, received_at=recv_iso,
+                                    can_ask=can_ask and len(reports) == 1, use_flex=use_flex,
+                                )
+                                if res["message"]:
+                                    replies.append(_reply_of(res))
+                                elif can_ask:
+                                    replies.append({"type": "text", "text": f"เรื่องที่ {i} ในข้อความนี้ข้อมูลไม่ครบ ส่งให้คนแขวงตรวจแล้ว"})
+                            if len(replies) > 5:
+                                replies = [*replies[:4], {"type": "text", "text": f"และอีก {len(replies) - 4} เรื่อง ดูผลในเว็บ"}]
+                            if replies:
+                                outbox.append((reply_token, replies, push_to))
                         continue
 
                     ask_row = _active_ask(conn, group_id, user_id, recv_iso)
