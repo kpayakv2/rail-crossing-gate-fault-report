@@ -12,6 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
+import daily_report_lines as drl
 import server as srv
 
 KK = "ขอนแก่น"
@@ -55,6 +56,30 @@ class TestClassifyWithoutKm(unittest.TestCase):
         ):
             with self.subTest(text):
                 self.assertEqual(srv.classify_line_text(text), "other")
+
+
+class TestStuckInDailyReport(unittest.TestCase):
+    HEAD = "แจ้งสถานะเครื่องกั้นถนน แขวงขอนแก่น\nประจำวันที่ 9 พ.ย. 69\n"
+
+    def last_kind(self, line: str) -> str:
+        return drl.read_entries(self.HEAD + line)[-1].kind
+
+    def test_backlog_lines_are_not_a_stuck_gate(self) -> None:
+        for line in (
+            "เครื่องกั้นค้างดำเนินการ 4 แห่ง",
+            "เครื่องกั้นค้างซ่อม 3 แห่ง",
+            "เครื่องกั้นค้าง 3 แห่ง",
+            "เครื่องกั้นค้างอยู่ 3 แห่ง",
+            "เครื่องกั้นชำรุดค้างจากเดือนก่อน 2 แห่ง",
+        ):
+            with self.subTest(line):
+                self.assertEqual(self.last_kind(line), drl.SKIPPED)
+        self.assertEqual(self.last_kind("1) กม.537+279.35 เครื่องกั้นยกเลิก ค้างรื้อถอน"), drl.INACTIVE)
+
+    def test_stuck_gate_with_km_is_a_fault(self) -> None:
+        for word in ("เครื่องกั้นค้าง", "ไม้กั้นค้างกลางทาง", "แผงกั้นลงค้าง"):
+            with self.subTest(word):
+                self.assertEqual(self.last_kind(f"1) กม.537+279.35 {word} โทรเลข ขก.99 ลว.9 พ.ย.69"), drl.FAULT)
 
 
 class TestWebhookWithoutKm(unittest.TestCase):
