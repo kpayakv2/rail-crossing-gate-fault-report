@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""ฟอร์มบนหน้าเว็บต้องไม่บันทึกผิดเครื่องหรือผิดชื่อ: ทดสอบหน้าเว็บจริงกับเซิร์ฟเวอร์จริงบนฐานชั่วคราว (ผ่าน tools/fake_page.js)"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+
+import import_khaengs as ik
+import parse_line_report as plr
+import server as srv
+import telegram_reader as tgr
+
+PASSWORD = "TestPass!2026"
+PAGE = pathlib.Path(os.environ.get("GATE_TEST_PAGE") or ROOT / "prototype" / "index.html")
+
+# กรอกฟอร์มให้ครบ ใช้ซ้ำในหลายข้อ
+JS_HELPERS = """
+const fillClose = (p, tel, fix) => { p.type('inpCloseDate', '27 ธ.ค. 69'); p.type('inpCloseTime', '10:00'); p.type('inpCloseTel', tel); p.type('inpCloseFix', fix); };
+const closeForm = p => ['inpCloseDate', 'inpCloseTime', 'inpCloseTel', 'inpCloseFix', 'inpClosePart', 'inpCloseQty', 'inpCloseNote', 'inpCloseTel2'].map(p.value).join('');
+const fillReport = async (p, gate, tel) => {
+  p.type('selRepGate', String(gate)); p.type('inpRepDate', '27 ธ.ค. 69'); p.type('inpRepTel', tel); p.type('inpRepDetail', 'ทดสอบ');
+  await p.click('.rep-sym', { val: 'คานไม่ลง' }); await p.click('.rep-use', { val: 'ใช้ไม่ได้' }); await p.click('.rep-guard', { val: 'จัดแล้ว' });
+  p.type('selRepCause', 'ระบบไฟฟ้า'); p.type('selRepWork', 'รออะไหล่');
+};
+const faultPosts = p => p.posts.filter(x => x.url === '/api/faults');
+"""
+
+
+class WebFormCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.node = shutil.which("node")
+        if not cls.node:
+            raise AssertionError("ต้องมี Node.js")
+        cls._template = tempfile.TemporaryDirectory()
+        tmp = pathlib.Path(cls._template.name)
+        cls.template_db = tmp / "t.db"
+        ctx = cls._context(cls.template_db, tmp)
+        ik.import_into_existing_db(cls.template_db, live_since="2026-12-03T00:00:00+07:00")
+        conn = ctx.connect()
+        try:
+            for name in ("khonkaen", "lamchi", "hq", "superuser"):
+                srv.set_account_password(conn, name, PASSWORD)
+            conn.commit()
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            conn.close()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._template.cleanup()
+
+    @staticmethod
+    def _context(db: pathlib.Path, tmp: pathlib.Path) -> srv.AppContext:
+        return srv.AppContext(root=ROOT, db_path=db, images_dir=tmp / "images", sql_path=None, channel_secret="x", internal_secret="y", allow_reset=False)
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = pathlib.Path(self._tmp.name)
+        shutil.copy(self.template_db, self.tmp / "w.db")
+        self.ctx = self._context(self.tmp / "w.db", self.tmp)
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(self.ctx))
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 3)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        self.base_url = f"http://127.0.0.1:{httpd.server_address[1]}"
+        self.open_ids = [r["id"] for r in self.sql("SELECT f.id FROM fault f JOIN gate g ON g.id = f.gate_id WHERE g.khaeng = 'ขอนแก่น' AND f.cancel_telegram IS NULL ORDER BY f.id")]
+        self.free_gates = [r["id"] for r in self.sql(
+            "SELECT id FROM gate WHERE khaeng = 'ขอนแก่น' AND is_active = 1 AND id NOT IN (SELECT gate_id FROM fault WHERE cancel_telegram IS NULL) ORDER BY id LIMIT 4")]
+
+    def sql(self, query: str, args: tuple = ()) -> list[dict]:
+        conn = self.ctx.connect()
+        try:
+            rows = [dict(r) for r in conn.execute(query, args).fetchall()]
+            conn.commit()
+            return rows
+        finally:
+            conn.close()
+
+    def drive(self, body: str, user: str | None = "khonkaen", **args: object) -> dict:
+        """เปิดหน้าเว็บ ล็อกอิน แล้วทำตามขั้นใน body ซึ่งคืนค่าที่จะตรวจ (user=None คือเปิดเป็นไฟล์เพื่อสาธิต)"""
+        script = f"""
+const {{ openPage }} = require({json.dumps(str(ROOT / "tools" / "fake_page.js"))});
+const args = {json.dumps(args, ensure_ascii=False)};
+{JS_HELPERS}
+(async () => {{
+  const p = await openPage({json.dumps(self.base_url if user else "")}, {json.dumps(str(PAGE))});
+  const login = u => p.login(u, {json.dumps(PASSWORD)});
+  if ({json.dumps(bool(user))}) await login({json.dumps(user)});
+  if (p.has('#inpRecorderName')) p.type('inpRecorderName', 'คนแรก');
+  const out = await (async () => {{ {body} }})();
+  console.log(JSON.stringify(out));
+}})().catch(e => {{ console.error(e); process.exit(1); }});"""
+        f = self.tmp / "run.js"
+        f.write_text(script, encoding="utf-8")
+        proc = subprocess.run([self.node, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+
+class TestCloseFormFollowsFault(WebFormCase):
+    def test_every_way_of_changing_fault_starts_blank(self) -> None:
+        a, b = self.open_ids[:2]
+        out = self.drive(
+            """
+            const r = {};
+            await p.go('khaeng'); await p.click('.btn-go-close', { id: args.a }); fillClose(p, 'ทด.1', 'ของเหตุแรก');
+            await p.go('khaeng'); await p.click('.btn-go-close', { id: args.b }); r.khaeng = closeForm(p);
+            await p.click('#btnCloseJob');
+            r.posts = p.posts.filter(x => /close/.test(x.url)).length;
+            fillClose(p, 'ทด.2', 'ของเหตุที่สอง'); await p.click('.cl-use', { val: 'ใช้งานได้ปกติ' });
+            await p.click('.btn-pick-close', { id: args.a }); r.list = closeForm(p) + p.chips().includes('ใช้งานได้ปกติ');
+            fillClose(p, 'ทด.3', 'ของเหตุแรก');
+            await p.go('report'); p.type('selRepGate', String(args.gateB)); await p.click('#btnGoCloseExisting'); r.report = closeForm(p);
+            return r;
+            """,
+            a=a, b=b, gateB=self.sql("SELECT gate_id FROM fault WHERE id = ?", (b,))[0]["gate_id"],
+        )
+        self.assertEqual(out, {"khaeng": "", "posts": 0, "list": "false", "report": ""})
+
+    def test_next_fault_after_closing_keeps_its_own_values(self) -> None:
+        first = self.open_ids[0]
+        out = self.drive(
+            """
+            await p.go('close'); await p.click('.btn-pick-close', { id: args.first });
+            await p.click('.cl-work', { val: 'แก้ไขแล้ว' }); await p.click('.cl-use', { val: 'ใช้งานได้ปกติ' });
+            p.type('inpCloseNote', 'หมายเหตุเดิม'); fillClose(p, 'ทด.9', 'ซ่อมแล้ว');
+            await p.click('#btnCloseJob');
+            const r = { form: closeForm(p), flash: p.has('#closeFlash') };
+            await p.click('#btnSaveProgress');
+            r.next = p.posts.at(-1);
+            return r;
+            """,
+            first=first,
+        )
+        self.assertEqual((out["form"], out["flash"]), ("", True))
+        nxt = int(out["next"]["url"].split("/")[3])
+        self.assertNotEqual(nxt, first)
+        prog = self.sql("SELECT repair_status, usability, note FROM fault_progress WHERE fault_id = ? ORDER BY id DESC LIMIT 1", (nxt,))[0]
+        self.assertEqual(prog, {"repair_status": "รอดำเนินการ", "usability": "ใช้ไม่ได้", "note": None})
+
+    def test_refresh_keeps_typing_unless_the_fault_is_gone(self) -> None:
+        a = self.open_ids[0]
+        out = self.drive(
+            """
+            const r = {};
+            await p.go('close'); await p.click('.btn-pick-close', { id: args.a }); fillClose(p, 'ทด.1', 'กำลังพิมพ์');
+            p.type('inpCloseNote', 'ความคืบหน้า'); await p.click('#btnSaveProgress');  // บันทึกแล้วโหลดข้อมูลใหม่
+            r.same = [p.value('inpCloseTel'), p.value('inpCloseFix'), p.value('inpCloseNote')];
+            await p.go('khaeng'); await p.click('.btn-go-close', { id: args.a }); r.back = p.value('inpCloseFix');
+            // อีกคนปิดเหตุนี้ไปแล้ว ข้อมูลที่โหลดใหม่จึงไม่มีเหตุนี้
+            await fetch(args.base + '/api/faults/' + args.a + '/close', { method: 'POST', headers: { Cookie: p.cookie, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ cancel_telegram: 'ทด.8', cancelled_at: '27 ธ.ค. 69', repair_detail: 'อีกคนปิด', recorder_name: 'อีกคน' }) });
+            await p.go('report'); await fillReport(p, args.gate, 'ทด.50'); await p.click('#btnSaveNewIncident');
+            await p.go('close'); r.gone = closeForm(p);
+            return r;
+            """,
+            a=a, gate=self.free_gates[0], base=self.base_url,
+        )
+        self.assertEqual(out, {"same": ["ทด.1", "กำลังพิมพ์", ""], "back": "กำลังพิมพ์", "gone": ""})
+
+
+class TestReportFormStartsBlank(WebFormCase):
+    def test_saving_untouched_form_opens_nothing_and_names_missing_fields(self) -> None:
+        out = self.drive("await p.go('report'); await p.click('#btnSaveNewIncident'); return { posts: faultPosts(p).length, html: p.html() };")
+        self.assertIn('<span id="repCount">180</span>', out["html"])  # ยังไม่ค้นหา ต้องเห็นครบทั้งแขวง
+        self.assertEqual(out["posts"], 0)
+        for word in ("ยังไม่ได้เลือกเครื่องกั้น", "ยังไม่ได้กรอกวันที่ชำรุด", "ยังไม่ได้กรอกเลขที่โทรเลขแจ้งขัดข้อง", "ยังไม่ได้เลือกอาการ", "ยังไม่ได้เลือกสภาพการใช้งาน",
+                     "ยังไม่ได้เลือกการจัดคนเฝ้า", "ยังไม่ได้เลือกสาเหตุ", "ยังไม่ได้เลือกสถานะงานซ่อม", "ยังไม่ได้กรอกรายละเอียดสาเหตุ"):
+            with self.subTest(word):
+                self.assertIn(word, out["html"])
+
+    def test_form_is_blank_after_saving(self) -> None:
+        out = self.drive(
+            """
+            await p.go('report'); await fillReport(p, args.gate, 'ทด.51'); await p.click('#btnSaveNewIncident');
+            return { posts: faultPosts(p).map(x => x.status), flash: p.has('#repFlash'), chips: p.chips(),
+              form: ['inpRepSearch', 'selRepGate', 'inpRepDate', 'inpRepTime', 'inpRepTel', 'selRepCause', 'selRepWork', 'inpRepDetail'].map(p.value).join('') };
+            """,
+            gate=self.free_gates[0],
+        )
+        self.assertEqual(out, {"posts": [201], "flash": True, "chips": [], "form": ""})
+
+    def test_draft_does_not_follow_to_another_gate_from_gate_page(self) -> None:
+        out = self.drive(
+            """
+            await p.go('report'); await fillReport(p, args.a, 'ทด.52');
+            await p.go('gate'); p.type('selGateKm', String(args.b)); await p.settle(); await p.click('#btnGateToReport');
+            return { gate: p.value('selRepGate'), tel: p.value('inpRepTel'), chips: p.chips() };
+            """,
+            a=self.free_gates[0], b=self.free_gates[1],
+        )
+        self.assertEqual(out, {"gate": str(self.free_gates[1]), "tel": "", "chips": []})
+
+    def test_same_telegram_number_warns_and_person_decides(self) -> None:
+        self.sql("UPDATE fault SET report_telegram = 'ทด.07' WHERE id = ?", (self.open_ids[0],))
+        out = self.drive(
+            """
+            await p.go('report'); await fillReport(p, args.gate, 'ทด. 7');
+            const r = { shown: p.document.getElementById('repTelWarn').textContent };
+            p.answer = false; await p.click('#btnSaveNewIncident'); r.refused = faultPosts(p).length; r.kept = p.value('inpRepTel');
+            p.answer = true; await p.click('#btnSaveNewIncident'); r.accepted = faultPosts(p).map(x => x.status); r.asks = p.asks.length;
+            await fillReport(p, args.other, 'ทด.77'); await p.click('#btnSaveNewIncident'); r.asksAfterNew = p.asks.length;
+            return r;
+            """,
+            gate=self.free_gates[0], other=self.free_gates[1],
+        )
+        self.assertIn("ทด.07", out.pop("shown"))
+        self.assertEqual(out, {"refused": 0, "kept": "ทด. 7", "accepted": [201], "asks": 2, "asksAfterNew": 2})
+
+    def test_other_khaeng_telegram_does_not_warn(self) -> None:
+        self.sql("UPDATE fault SET report_telegram = 'ทด.07' WHERE id = ?", (self.open_ids[0],))
+        out = self.drive("await p.go('report'); p.type('inpRepTel', 'ทด.07'); return { hidden: p.document.getElementById('repTelWarn').hidden };", user="lamchi")
+        self.assertTrue(out["hidden"])
+
+
+    def test_demo_file_keeps_sample_then_blank(self) -> None:
+        out = self.drive(
+            """
+            await p.go('report'); const r = { sample: p.value('inpRepTel') };
+            await p.click('#btnSaveNewIncident'); r.saved = p.has('#repFlash'); r.after = p.value('inpRepTel');
+            await p.go('close'); await p.click('.btn-pick-close', { id: 1 }); fillClose(p, 'ทด.1', 'x'); await p.click('#btnCloseJob');
+            r.closed = p.has('#closeFlash'); r.form = closeForm(p); r.posts = p.posts.length;
+            return r;
+            """,
+            user=None,
+        )
+        self.assertEqual(out, {"sample": "หพ.01", "saved": True, "after": "", "closed": True, "form": "", "posts": 0})
+
+
+class TestUsabilityShownAsRecorded(WebFormCase):
+    def test_suspended_counts_as_down_and_unknown_is_not_guessed(self) -> None:
+        a, b, c = self.open_ids[:3]
+        self.sql("UPDATE fault SET usability = 'งดใช้งาน', cause = 'ระบบไฟฟ้า' WHERE id = ?", (a,))
+        self.sql("UPDATE fault SET usability = 'คำที่ไม่รู้จัก' WHERE id = ?", (b,))
+        self.sql("UPDATE fault SET usability = '' WHERE id = ?", (c,))
+        n = len(self.open_ids)
+        out = self.drive(
+            """
+            const r = { main: p.html() };
+            await p.go('khaeng'); r.khaeng = p.html();
+            await p.go('close'); await p.click('.btn-pick-close', { id: args.a }); r.chips = p.chips();
+            await p.click('#btnSaveProgress');
+            return r;
+            """,
+            a=a,
+        )
+        self.assertRegex(out["main"], rf'>{n - 2} <span[^>]*>เครื่อง</span></div>\s*<div[^>]*>ใช้ได้บางส่วน 0 · ไม่รู้สภาพ 2 ·')
+        self.assertRegex(out["main"], r'<strong>ระบบไฟฟ้า</strong></th><td[^>]*>1</td><td[^>]*>0</td>')
+        self.assertIn(f"ใช้ไม่ได้ {n - 2} · บางส่วน 0 · ไม่รู้สภาพ 2 ·", out["khaeng"])
+        self.assertIn('<span class="pill pill-gray">คำที่ไม่รู้จัก</span>', out["khaeng"])
+        self.assertIn('<span class="pill pill-gray">ไม่มีข้อมูล</span>', out["khaeng"])
+        self.assertNotIn("งดใช้งาน", out["khaeng"])
+        self.assertNotIn('pill-amber">ใช้ได้บางส่วน', out["khaeng"])
+        self.assertIn("ใช้ไม่ได้", out["chips"])
+        # คนไม่ได้เลือกสภาพใหม่ ค่าเดิมในฐานต้องไม่ถูกแก้
+        self.assertEqual(self.sql("SELECT usability FROM fault WHERE id = ?", (a,))[0]["usability"], "งดใช้งาน")
+
+    def test_page_reads_words_like_line_and_telegram_readers(self) -> None:
+        page = PAGE.read_text(encoding="utf-8")
+        start = page.index("  function readUse(")
+        source = page[start:page.index("  function normalizeThaiDate(", start)]
+        words = ["งดใช้งาน", "งดใช้เครื่องกั้น", "งด ใช้งาน", "ใช้ไม่ได้", "ใช้งานไม่ได้", "ใช้การไม่ได้", "ไม่สามารถใช้งานได้", "ใช้ได้บางส่วน", "ใช้งานได้เพียงบางส่วน", "คำอื่น"]
+        pairs = [["ทด.07", "ทด. 7"], ["ทด.7", "7"], ["ท.นสน.ทด. เลขที่ 07", "ทด.7"], ["ทด.๗", "ทด.7"], ["ทด.7", "ทด.17"], ["ทด.7", "ลอ.7"], ["—", "—"], ["ทด.7", ""], ["ทด.100", "ทด.1"]]
+        script = f"""
+const toArabic = s => String(s || '').replace(/[๐-๙]/g, d => '๐๑๒๓๔๕๖๗๘๙'.indexOf(d)).trim();
+{source}
+console.log(JSON.stringify([{json.dumps(words, ensure_ascii=False)}.map(readUse), {json.dumps(pairs, ensure_ascii=False)}.map(x => sameTelegram(x[0], x[1]))]));"""
+        f = self.tmp / "w.js"
+        f.write_text(script, encoding="utf-8")
+        proc = subprocess.run([self.node, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        uses, same = json.loads(proc.stdout)
+        self.assertEqual(uses, [plr.extract_usability(w) or w for w in words])
+        self.assertEqual(same, [tgr.same_telegram(*x) for x in pairs])
+
+
+class TestNothingLeftForNextAccount(WebFormCase):
+    LEFT = """
+      const left = async () => {
+        const r = { recorder: p.value('inpRecorderName'), stored: Object.keys(p.storage) };
+        await p.go('khaeng'); r.line = p.value('lineTextarea'); r.lineFlash = p.has('#lineErr') || p.has('#lineFlash');
+        await p.go('report'); r.rep = p.value('inpRepTel') + p.value('inpRepDetail') + p.chips().join(''); r.repFlash = p.has('#repErr') || p.has('#repFlash');
+        await p.go('close'); r.close = p.has('#inpCloseFix') ? closeForm(p) : ''; r.closeFlash = p.has('#closeErr') || p.has('#closeFlash');
+        return r;
+      };
+      const mess = async () => {
+        await p.go('khaeng'); p.type('lineTextarea', 'ข้อความของคนแรก');
+        await p.go('close'); p.type('inpCloseFix', 'ของคนแรก'); await p.click('#btnCloseJob');
+        await p.go('report'); await fillReport(p, args.gate, 'ทด.60'); p.type('inpRepDate', 'xx'); await p.click('#btnSaveNewIncident');
+      };
+    """
+    CLEAN = {"recorder": "", "stored": [], "line": "", "lineFlash": False, "rep": "", "repFlash": False, "close": "", "closeFlash": False}
+
+    def test_logout_clears_everything(self) -> None:
+        for nxt in ("lamchi", "khonkaen", "superuser"):
+            with self.subTest(nxt):
+                out = self.drive(self.LEFT + "await mess(); await p.click('#btnLogout'); const stored = Object.keys(p.storage); await login(args.next); return { stored, left: await left() };",
+                                 gate=self.free_gates[0], next=nxt)
+                self.assertEqual(out, {"stored": [], "left": self.CLEAN})
+
+    def test_expired_session_clears_everything_and_says_why(self) -> None:
+        out = self.drive(
+            self.LEFT + """
+            await mess();
+            p.cookie = 'gate_session=expired';
+            p.type('inpRepDate', '27 ธ.ค. 69'); await p.click('#btnSaveNewIncident');
+            const r = { login: p.has('#loginForm'), why: p.html().includes('หมดเวลาเข้าใช้แล้ว'), stored: Object.keys(p.storage) };
+            await login('lamchi'); r.left = await left();
+            return r;
+            """,
+            gate=self.free_gates[0],
+        )
+        self.assertEqual(out, {"login": True, "why": True, "stored": [], "left": self.CLEAN})
+
+    def test_other_account_signed_in_from_another_tab(self) -> None:
+        out = self.drive(
+            self.LEFT + """
+            await mess();
+            const resp = await fetch(args.base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'lamchi', password: args.pw }) });
+            p.cookie = resp.headers.get('set-cookie').split(';')[0];
+            await p.comeBack();
+            return await left();
+            """,
+            gate=self.free_gates[0], base=self.base_url, pw=PASSWORD,
+        )
+        self.assertEqual(out, self.CLEAN)
+
+    def test_same_account_coming_back_keeps_typing(self) -> None:
+        out = self.drive("await p.go('khaeng'); p.type('lineTextarea', 'ร่าง'); await p.comeBack(); return [p.value('lineTextarea'), p.value('inpRecorderName')];")
+        self.assertEqual(out, ["ร่าง", "คนแรก"])
+
+
+if __name__ == "__main__":
+    unittest.main()

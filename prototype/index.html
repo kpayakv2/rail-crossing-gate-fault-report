@@ -74,6 +74,7 @@
   .pill-green { background: var(--green-bg); color: var(--green); border: 1px solid var(--green-border); }
   .pill-gray { background: #EEF2F6; color: #344054; }
   .pill-blue { background: #EFF8FF; color: #175CD3; border: 1px solid #B2DDFF; }
+  [hidden] { display: none !important; }
   .banner { border-radius: 10px; padding: 12px 16px; font-size: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
   .banner-red { background: var(--red-bg); border: 1px solid var(--red-border); color: #7A271A; }
   .banner-amber { background: var(--amber-bg); border: 1px solid var(--amber-border); color: #7A2E0E; }
@@ -246,7 +247,33 @@
     { area: 'อุดรธานี (ขอนแก่น)', km: 'กม.534 (ค.4 ชั่วคราว)', detail: 'ทางผ่านชั่วคราวพืชสวนโลก ชนิด ค.4 (~4 เดือน) ห่าง กม.ถนนมิตรภาพ ก.1 ~200 ม. · ย้าย Box Track และจัดคนเฝ้า' }
   ];
 
-  const state = {
+  // ค่าว่างของฟอร์มแจ้งเหตุและฟอร์มอัปเดต/ปิดงาน ใช้ทั้งตอนเริ่ม หลังบันทึก และตอนเปลี่ยนเหตุ
+  function blankReportForm() {
+    return {
+      repSearch: '', repSelectedGateId: null, repSelectedKm: '',
+      repSym: '', repSymOther: '', repUse: '', repGuard: '', repCause: '', repWork: '',
+      repDate: '', repTime: '', repTel: '', repDetail: '', repPoliceNo: '', repDamageParty: '',
+      repFlash: '', repErr: '', repErrs: {}
+    };
+  }
+  function blankProgressForm() {
+    return { closeWork: '', closeUse: '', closeGuard: '', closeNote: '', closeTel2: '', closePoliceNo: '', closeDamageParty: '' };
+  }
+  function blankCloseForm() {
+    return {
+      ...blankProgressForm(),
+      closeDate: '', closeTime: '', closeTel: '', closeFix: '', closePart: '', closeQty: '',
+      closeFlash: '', closeErr: '', closeErrs: {}
+    };
+  }
+  // ตัวอย่างในฟอร์มแจ้งเหตุ ใช้เฉพาะตอนเปิดหน้าเป็นไฟล์เพื่อสาธิต เว็บที่ต่อเซิร์ฟเวอร์ต้องเริ่มว่าง
+  const DEMO_REPORT_FORM = {
+    repSearch: '539+715', repSelectedKm: '539+715.50', repSym: 'คานลงช้า', repUse: 'ใช้ได้บางส่วน', repGuard: 'ไม่ต้องจัด',
+    repCause: 'ระบบไฟฟ้า', repWork: 'รออะไหล่', repDate: '7 พ.ย. 2569', repTime: '09:30', repTel: 'หพ.01',
+    repDetail: 'กำลังตรวจสอบแก้ไข ตัวต้านทานชำรุด'
+  };
+
+  const initialState = () => ({
     apiMode: IS_HTTP,
     apiReady: false,
     apiError: '',
@@ -323,49 +350,63 @@
     // Incidents live state
     incidents: IS_HTTP ? [] : JSON.parse(JSON.stringify(INITIAL_INCIDENTS)),
     // Report form state
-    repSearch: '539+715',
-    repSelectedGateId: null,
-    repSelectedKm: '539+715.50',
-    repSym: 'คานลงช้า',
-    repSymOther: '',
-    repUse: 'ใช้ได้บางส่วน',
-    repGuard: 'ไม่ต้องจัด',
-    repCause: 'ระบบไฟฟ้า',
-    repWork: 'รออะไหล่',
-    repDate: '7 พ.ย. 2569',
-    repTime: '09:30',
-    repTel: 'หพ.01',
-    repDetail: 'กำลังตรวจสอบแก้ไข ตัวต้านทานชำรุด',
-    repPoliceNo: '',
-    repDamageParty: '',
-    repFlash: '',
-    repErr: '',
-    repErrs: {},
+    ...blankReportForm(),
+    ...(IS_HTTP ? {} : DEMO_REPORT_FORM),
     // Close state
     closeSelId: 1,
-    closeWork: '',
-    closeUse: '',
-    closeGuard: '',
-    closeNote: '',
-    closeTel2: '',
-    closePoliceNo: '',
-    closeDamageParty: '',
-    closeDate: '',
-    closeTime: '',
-    closeTel: '',
-    closeFix: '',
-    closePart: '',
-    closeQty: '',
-    closeFlash: '',
-    closeErr: '',
-    closeErrs: {},
+    ...blankCloseForm(),
     propErr: {},
     attachErr: {},
-    closedHistory: {} // gateId/km -> array of closed logs
-  };
+    closedHistory: {}, // gateId/km -> array of closed logs
+    faultTelegrams: [] // โทรเลขแจ้งของทุกเหตุ (รวมที่ปิดแล้ว) ใช้เตือนเลขซ้ำ
+  });
+  const state = initialState();
+
+  // ทางเดียวที่ใช้เปลี่ยนเหตุในหน้าอัปเดต/ปิดงาน: เหตุเปลี่ยนเมื่อไร ฟอร์มว่างเมื่อนั้น เหตุเดิมไม่แตะสิ่งที่พิมพ์ค้างไว้
+  function selectFault(id) {
+    if (state.closeSelId === id) return;
+    Object.assign(state, blankCloseForm(), { closeSelId: id });
+  }
+
+  // จบการใช้งานของบัญชีหนึ่ง: ทุกค่ากลับเป็นค่าเริ่มต้น รวมชื่อผู้บันทึกที่จำไว้ในเครื่อง
+  const RECORDER_KEY = 'gate_recorder_name_';
+  function endSession(msg) {
+    const { apiMode, authAccounts, loginUser } = state;
+    Object.keys(state).forEach(k => delete state[k]);
+    Object.assign(state, initialState(), { apiMode, authAccounts, loginUser, loginErr: msg || '' });
+    try {
+      Object.keys(localStorage).filter(k => k.startsWith(RECORDER_KEY)).forEach(k => localStorage.removeItem(k));
+    } catch (_) { /* เบราว์เซอร์ปิดที่เก็บข้อมูลไว้ */ }
+    pendingFocus = null;
+    pendingSay = msg ? { msg, isErr: true } : null;
+    const dlg = document.getElementById('zoomDialog');
+    if (dlg.open) dlg.close();
+  }
+  const SESSION_EXPIRED = 'หมดเวลาเข้าใช้แล้ว กรุณาเข้าสู่ระบบใหม่';
 
   function toArabic(s) {
     return String(s || '').replace(/[๐-๙]/g, ch => THAI_DIGITS[ch] || ch).trim();
+  }
+
+  // สภาพการใช้งานที่ใช้แสดงและนับ เกณฑ์เดียวกับ extract_usability ใน tools/parse_line_report.py คำที่ไม่รู้จักแสดงตามจริง ไม่เดา
+  function readUse(raw) {
+    const s = toArabic(raw).replace(/\s+/g, '');
+    if (!s) return 'ไม่มีข้อมูล';
+    if (/ใช้(?:งาน|การ)?ได้(?:แค่|เพียง)?บางส่วน/.test(s)) return 'ใช้ได้บางส่วน';
+    if (/งดใช้|ใช้(?:งาน|การ)?ไม่ได้|ไม่สามารถใช้/.test(s)) return 'ใช้ไม่ได้';
+    return String(raw).trim();
+  }
+
+  function usePill(use) {
+    const kind = { 'ใช้ไม่ได้': 'red', 'ใช้ได้บางส่วน': 'amber', 'ใช้งานได้ปกติ': 'green' }[use] || 'gray';
+    return `<span class="pill pill-${kind}">${escapeHtml(use)}</span>`;
+  }
+
+  // โทรเลขสองเลขเป็นฉบับเดียวกันได้หรือไม่ เกณฑ์เดียวกับ same_telegram ใน tools/telegram_reader.py
+  function sameTelegram(a, b) {
+    const [x, y] = [a, b].map(raw => toArabic(raw).replace(/\s+|โทรเลข|เลขที่|ที่/g, '').replace(/^ท\./, '')
+      .replace(/(^|\D)0+(?=\d)/g, '$1').replace(/\./g, '').match(/^(\D*)(\d+)/));
+    return Boolean(x && y && x[2] === y[2] && (x[1].endsWith(y[1]) || y[1].endsWith(x[1])));
   }
 
   function normalizeThaiDate(s) {
@@ -426,8 +467,8 @@
   }
 
   // กลุ่มปุ่มเลือกหนึ่งค่า พร้อมชื่อกลุ่มและสถานะกดอยู่
-  function chipGroup(groupId, label, arr, cur, cls) {
-    return `<div><div class="lab" id="${groupId}" style="margin-bottom:6px">${label}</div><div class="chip-group" role="group" aria-labelledby="${groupId}">${arr.map(x => `<button type="button" class="chip ${cls} ${cur === x ? 'on' : ''}" aria-pressed="${cur === x}" data-val="${escapeHtml(x)}">${escapeHtml(x)}</button>`).join('')}</div></div>`;
+  function chipGroup(groupId, label, arr, cur, cls, err) {
+    return `<div><div class="lab" id="${groupId}" style="margin-bottom:6px">${label}</div>${err ? `<span class="field-err" id="${groupId}Err" style="margin:0 0 6px">ผิดพลาด: ${escapeHtml(err)}</span>` : ''}<div class="chip-group" role="group" aria-labelledby="${groupId}"${err ? ` aria-describedby="${groupId}Err"` : ''}>${arr.map(x => `<button type="button" class="chip ${cls} ${cur === x ? 'on' : ''}" aria-pressed="${cur === x}" data-val="${escapeHtml(x)}">${escapeHtml(x)}</button>`).join('')}</div></div>`;
   }
 
   function flashBox(id, msg, kind, extra) {
@@ -687,6 +728,7 @@
     if (!resp.ok) {
       const err = new Error(data.error || `HTTP ${resp.status}`);
       err.status = resp.status;
+      if (resp.status === 401 && state.authenticated) endSession(SESSION_EXPIRED);
       throw err;
     }
     return data;
@@ -771,7 +813,7 @@
       state.authenticated = true;
       state.account = boot.account;
       state.role = boot.account.role;
-      const savedRec = localStorage.getItem('gate_recorder_name_' + boot.account.username);
+      const savedRec = localStorage.getItem(RECORDER_KEY + boot.account.username);
       if (savedRec && !state.recorderName) state.recorderName = savedRec;
       if (boot.account.role === 'khaeng' && boot.account.khaeng) {
         if (!state._didInitKhaeng) {
@@ -802,9 +844,13 @@
 
     const openInc = [];
     const closedMap = {};
+    state.faultTelegrams = [];
     (boot.faults || []).forEach(f => {
       const g = gateById[f.gate_id];
       if (!g) return;
+      state.faultTelegrams.push({
+        khaeng: g.khaeng, km: g.km, tel: f.report_telegram, date: formatThaiShortDate(f.reported_at, false), closed: f.cancel_telegram != null
+      });
       const logs = progByFault[f.id] || [];
       if (f.cancel_telegram == null) {
         const lastProg = logs.length ? logs[logs.length - 1] : null;
@@ -822,7 +868,7 @@
           sym: f.symptom === 'ยังไม่ระบุ' ? '' : (f.symptom_detail ? `${f.symptom} (${f.symptom_detail})` : f.symptom),
           cause: f.cause,
           causeDetail: (logs[0] && logs[0].note) ? logs[0].note : '—',
-          use: f.usability,
+          use: readUse(f.usability),
           guard: f.watchkeeper_status,
           work: f.repair_status,
           tel: f.report_telegram,
@@ -840,7 +886,7 @@
           log: logs.length
             ? logs.map(l => ({
                 when: formatThaiShortDate(l.recorded_at, false),
-                text: `${l.related_telegram ? 'โทรเลข ' + l.related_telegram + ' · ' : ''}${l.repair_status} · ${l.usability} · จัดคนเฝ้า: ${l.watchkeeper_status}${l.note ? ' · ' + l.note : ''}`
+                text: `${l.related_telegram ? 'โทรเลข ' + l.related_telegram + ' · ' : ''}${l.repair_status} · ${readUse(l.usability)} · จัดคนเฝ้า: ${l.watchkeeper_status}${l.note ? ' · ' + l.note : ''}`
               }))
             : [{ when: formatThaiShortDate(f.reported_at, false), text: `แจ้งขัดข้อง ${f.report_telegram} · ${f.symptom} · ${f.repair_status}` }]
         });
@@ -903,17 +949,11 @@
       ? state.incidents.filter(x => x.khaeng === state.account.khaeng)
       : state.incidents;
     if (!myOpen.some(x => x.id === state.closeSelId)) {
-      state.closeSelId = myOpen.length ? myOpen[0].id : -1;
+      selectFault(myOpen.length ? myOpen[0].id : -1);
     }
     if (!state.selectedGateId && state.allGates.length) {
       const def = state.allGates.find(g => g.khaeng === myKhaeng && g.km === state.selectedGateKm) || state.allGates.find(g => g.khaeng === myKhaeng) || state.allGates[0];
       if (def) { state.selectedGateId = def.id; state.selectedGateKm = def.km; }
-    }
-    const repPool = state.account && state.account.khaeng ? gatesForKhaeng(state.account.khaeng) : state.allGates;
-    if (repPool.length && !repPool.some(g => g.id === state.repSelectedGateId)) {
-      state.repSelectedGateId = repPool[0].id;
-      state.repSelectedKm = repPool[0].km;
-      state.repSearch = repPool[0].km;
     }
   }
 
@@ -927,32 +967,21 @@
       if (notice) notice.innerHTML = '';
       state.authAccounts = me.accounts || [];
       if (!me.authenticated) {
-        state.authenticated = false;
-        state.account = null;
-        state.apiReady = false;
-        state.apiError = '';
+        endSession(state.authenticated ? SESSION_EXPIRED : state.loginErr);
         if (!state.loginUser && state.authAccounts.length) {
           state.loginUser = state.authAccounts[0].username;
         }
         return;
       }
+      if (state.account && state.account.username !== me.account.username) endSession();
       state.authenticated = true;
       state.account = me.account;
       const boot = await apiRequest('GET', '/api/bootstrap');
       applyBootstrapData(boot);
       state.apiReady = true;
       state.apiError = '';
-      if (state.account && state.account.role === 'khaeng' && state.repDate === '7 พ.ย. 2569') {
-        state.repDate = formatThaiShortDate(state.serverToday, true);
-      }
     } catch (err) {
-      if (err && err.status === 401) {
-        state.authenticated = false;
-        state.account = null;
-        state.apiReady = false;
-        state.apiError = '';
-        return;
-      }
+      if (err && err.status === 401) return; // apiRequest ล้างข้อมูลและพากลับหน้าเข้าสู่ระบบแล้ว
       if (!authChecked && err && err.status === 404 && Array.isArray(DATA.unitsAllTons)) {
         enterOfflineDemoMode('โหมดสาธิต: ไม่พบเซิร์ฟเวอร์ฐานข้อมูล ใช้ข้อมูลตัวอย่าง และสิ่งที่กรอกจะหายเมื่อรีเฟรชหน้า');
         return;
@@ -1478,19 +1507,14 @@
     if (inpRec) {
       inpRec.oninput = e => {
         state.recorderName = e.target.value;
-        try { localStorage.setItem('gate_recorder_name_' + acc.username, state.recorderName); } catch (_) {}
+        try { localStorage.setItem(RECORDER_KEY + acc.username, state.recorderName); } catch (_) {}
       };
     }
     const btnOut = document.getElementById('btnLogout');
     if (btnOut) {
       btnOut.onclick = async () => {
         try { await apiRequest('POST', '/api/auth/logout', {}); } catch (_) {}
-        state.authenticated = false;
-        state.account = null;
-        state.apiReady = false;
-        state._didInitKhaeng = false;
-        state.loginPass = '';
-        state.loginErr = '';
+        endSession();
         await loadFromApi();
         render();
       };
@@ -1604,6 +1628,7 @@
     const unknownGuard = matchingIncidents.filter(x => x.use === 'ใช้ไม่ได้' && x.guard === 'ยังไม่ระบุ');
     const downCount = matchingIncidents.filter(x => x.use === 'ใช้ไม่ได้').length;
     const partCount = matchingIncidents.filter(x => x.use === 'ใช้ได้บางส่วน').length;
+    const unclearUse = matchingIncidents.filter(x => !['ใช้ไม่ได้', 'ใช้ได้บางส่วน', 'ใช้งานได้ปกติ'].includes(x.use)).length;
     const over30 = matchingIncidents.filter(x => x.days > 30);
     const maxDays = over30.length ? Math.max(...over30.map(x => x.days)) : 0;
     const maxGate = over30.find(x => x.days === maxDays);
@@ -1842,7 +1867,7 @@
         <div class="card">
           <div style="font-size:13px;color:var(--muted)">ใช้งานไม่ได้ (แขวงที่มีทะเบียนแล้ว)</div>
           <div class="kpi-num" style="color:var(--red);margin:6px 0">${downCount} <span style="font-size:16px;color:var(--muted);font-weight:500">เครื่อง</span></div>
-          <div style="font-size:12px;color:var(--muted)">ใช้ได้บางส่วน ${partCount} · จัดแล้ว ${matchingIncidents.filter(x => x.guard === 'จัดแล้ว').length} · จัดไม่ได้ ${matchingIncidents.filter(x => x.guard === 'จัดไม่ได้').length} · ยังไม่ระบุ ${unknownGuard.length}</div>
+          <div style="font-size:12px;color:var(--muted)">ใช้ได้บางส่วน ${partCount}${unclearUse ? ` · ไม่รู้สภาพ ${unclearUse}` : ''} · จัดแล้ว ${matchingIncidents.filter(x => x.guard === 'จัดแล้ว').length} · จัดไม่ได้ ${matchingIncidents.filter(x => x.guard === 'จัดไม่ได้').length} · ยังไม่ระบุ ${unknownGuard.length}</div>
         </div>
         <div class="card">
           <div style="font-size:13px;color:var(--muted)">ค้างเกิน 30 วัน</div>
@@ -2214,7 +2239,9 @@
     const canEdit = canEditKhaeng(u.name);
     const openList = isReg ? state.incidents.filter(x => x.khaeng === u.name).sort((a, b) => b.days - a.days) : [];
     const down = openList.filter(x => x.use === 'ใช้ไม่ได้').length;
-    const part = openList.length - down;
+    const part = openList.filter(x => x.use === 'ใช้ได้บางส่วน').length;
+    const fine = openList.filter(x => x.use === 'ใช้งานได้ปกติ').length;
+    const unclear = openList.length - down - part - fine;
     const over30 = openList.filter(x => x.days > 30).length;
     const urgent = openList.filter(x => x.use === 'ใช้ไม่ได้' && (x.guard === 'ยังไม่จัด' || x.guard === 'จัดไม่ได้')).length;
 
@@ -2277,7 +2304,7 @@
       <section class="grid-4">
         <div class="card"><div style="font-size:13px;color:var(--muted)">ทั้งหมด</div><div class="kpi-num">${u.total}</div>${retiredList.length ? `<div style="font-size:12px;color:var(--muted)">ยกเลิกแล้วอีก ${retiredList.length} แห่ง (ไม่นับรวม)</div>` : ''}</div>
         <div class="card"><div style="font-size:13px;color:var(--muted)">ปกติ</div><div class="kpi-num" style="color:var(--green)">${kpiNormal}</div></div>
-        <div class="card"><div style="font-size:13px;color:var(--muted)">ชำรุด</div><div class="kpi-num" style="color:var(--red)">${u.broken === null ? '—' : u.broken}</div>${isReg ? `<div style="font-size:12px;color:var(--muted)">ใช้ไม่ได้ ${down} · บางส่วน ${part} · เกิน 30 วัน ${over30} · เร่งด่วน ${urgent}</div>` : ''}</div>
+        <div class="card"><div style="font-size:13px;color:var(--muted)">ชำรุด</div><div class="kpi-num" style="color:var(--red)">${u.broken === null ? '—' : u.broken}</div>${isReg ? `<div style="font-size:12px;color:var(--muted)">ใช้ไม่ได้ ${down} · บางส่วน ${part}${fine ? ` · ใช้งานได้ปกติ ${fine}` : ''}${unclear ? ` · ไม่รู้สภาพ ${unclear}` : ''} · เกิน 30 วัน ${over30} · เร่งด่วน ${urgent}</div>` : ''}</div>
         <div class="card"><div style="font-size:13px;color:var(--muted)">ไม่ได้ใช้งาน</div><div class="kpi-num">${u.off === null ? '—' : u.off}</div>${u.unknownStatus ? `<div style="font-size:12px;color:var(--amber);font-weight:600">ไม่มีข้อมูลสถานะ ${u.unknownStatus} แห่ง (รอแขวงยืนยัน · ไม่นับในปกติ)</div>` : ''}</div>
       </section>
 
@@ -2327,7 +2354,7 @@
                     <td>${escapeHtml(r.between)}<div style="font-size:12px;color:var(--muted)">ตอน${escapeHtml(r.ton)}</div></td>
                     <td>${r.sym ? escapeHtml(r.sym) : '<span class="muted-empty">ยังไม่ระบุ</span>'}</td>
                     <td>${escapeHtml(r.cause)} <span style="font-size:12px;color:var(--muted)">· ${escapeHtml(r.causeDetail)}</span></td>
-                    <td>${r.use === 'ใช้ไม่ได้' ? '<span class="pill pill-red">ใช้ไม่ได้</span>' : '<span class="pill pill-amber">ใช้ได้บางส่วน</span>'} ${isUrg ? '<span class="pill pill-red">เหตุเร่งด่วน</span>' : ''}${r.autoApplied ? ' <span class="pill pill-blue">นำเข้าอัตโนมัติจาก LINE</span>' : ''}</td>
+                    <td>${usePill(r.use)} ${isUrg ? '<span class="pill pill-red">เหตุเร่งด่วน</span>' : ''}${r.autoApplied ? ' <span class="pill pill-blue">นำเข้าอัตโนมัติจาก LINE</span>' : ''}</td>
                     <td>${escapeHtml(r.guard)}</td>
                     <td>${escapeHtml(r.work)}</td>
                     <td style="white-space:nowrap">${escapeHtml(r.tel)}<div style="font-size:12px;color:var(--muted)">${escapeHtml(r.date)}</div></td>
@@ -2767,14 +2794,30 @@
 
   function repSearchResult() {
     const q = toArabic(state.repSearch).toLowerCase();
-    return repPool().filter(g => !q || g.km.toLowerCase().includes(q) || (g.gate_code || '').includes(q) || g.between.toLowerCase().includes(q)).slice(0, 40);
+    if (!q) return repPool(); // ยังไม่ค้นหา ต้องเห็นครบทุกเครื่อง
+    return repPool().filter(g => g.km.toLowerCase().includes(q) || (g.gate_code || '').includes(q) || g.between.toLowerCase().includes(q)).slice(0, 40);
+  }
+
+  // เครื่องที่คนเลือกไว้ในฟอร์มแจ้งเหตุ ไม่เลือกให้เอง
+  function repPicked() {
+    const id = state.repSelectedGateId;
+    return repPool().find(g => id != null ? g.id === id : g.km === state.repSelectedKm) || null;
+  }
+
+  // เตือนเมื่อเลขโทรเลขซ้ำกับเหตุของแขวงเดียวกัน ให้คนตัดสินเอง เพราะโทรเลขฉบับเดียวแจ้งหลายเครื่องได้
+  function repTelegramWarning() {
+    const khaeng = (repPool()[0] || {}).khaeng;
+    const hits = (state.apiReady ? state.faultTelegrams : state.incidents).filter(f => f.khaeng === khaeng && sameTelegram(f.tel, state.repTel));
+    if (!hits.length) return '';
+    const shown = hits.slice(-3).reverse().map(f => `กม.${f.km} (${f.tel} · ${f.date} · ${f.closed ? 'ปิดแล้ว' : 'ยังไม่ยกเลิก'})`).join(', ');
+    return `เลขโทรเลขนี้ตรงกับเหตุขัดข้องที่มีอยู่ ${hits.length} เหตุ: ${shown}${hits.length > 3 ? ' และอื่นๆ' : ''}`;
   }
 
   // ตัวเลือกเครื่องกั้น: ถ้าเครื่องที่เลือกอยู่ไม่ติดผลค้นหา ต้องบอกให้ชัดว่ายังเป็นเครื่องเดิม
   function gateOptions(list, cur, useId) {
-    const curVal = useId ? String(cur.id || '') : cur.km;
+    const curVal = !cur ? '' : useId ? String(cur.id || '') : cur.km;
     const isInList = list.some(g => (useId ? String(g.id || '') === curVal : g.km === curVal));
-    const keep = isInList ? '' :
+    const keep = isInList ? '' : !cur ? `<option value="" selected>${list.length ? '— เลือกเครื่องกั้น —' : '— ไม่พบเครื่องกั้นที่ตรง —'}</option>` :
       `<option value="" selected>${list.length ? '— เลือกใหม่จากผลค้นหา' : '— ไม่พบเครื่องกั้นที่ตรง'} · ยังเลือกอยู่ ${escapeHtml(cur.khaeng || '')} กม.${escapeHtml(cur.km)} —</option>`;
     return keep + list.map(g => {
       const val = useId ? String(g.id || '') : g.km;
@@ -3009,18 +3052,18 @@
     const pool = repPool();
     const matches = repSearchResult();
     const errs = state.repErrs;
-    const picked = (state.repSelectedGateId != null && pool.find(g => g.id === state.repSelectedGateId))
-      || pool.find(g => g.km === state.repSelectedKm)
-      || matches[0]
-      || pool[0];
-    if (!picked) return '<section class="card"><p>ไม่พบเครื่องกั้นในแขวงของคุณ</p></section>';
-    const openExisting = state.incidents.find(i => (picked.id ? i.gateId === picked.id : i.km === picked.km));
-    const useIdSel = Boolean(state.apiReady && picked.id);
+    const picked = repPicked();
+    if (!pool.length) return '<section class="card"><p>ไม่พบเครื่องกั้นในแขวงของคุณ</p></section>';
+    const khaeng = escapeHtml(pool[0].khaeng || 'ขอนแก่น');
+    const telWarn = repTelegramWarning();
+    const pick = (cur, list) => `<option value="" ${cur ? '' : 'selected'}>— เลือก —</option>` + list.map(x => `<option ${cur === x ? 'selected' : ''}>${x}</option>`).join('');
+    const openExisting = picked && state.incidents.find(i => (picked.id ? i.gateId === picked.id : i.km === picked.km));
+    const useIdSel = Boolean(state.apiReady);
 
     return `
       <div>
-        <h1 style="margin:0;font-size:26px">แจ้งเหตุขัดข้อง (เปิดงาน · แขวง${escapeHtml(picked.khaeng || 'ขอนแก่น')})</h1>
-        <p style="margin:4px 0 0;color:var(--muted);font-size:13px">บังคับเลือกเครื่องกั้นจากรายชื่อในทะเบียน ${pool.length} เครื่องของแขวง${escapeHtml(picked.khaeng || 'ขอนแก่น')} (ห้ามพิมพ์ กม. เองเพื่อป้องกันพิมพ์ผิด)</p>
+        <h1 style="margin:0;font-size:26px">แจ้งเหตุขัดข้อง (เปิดงาน · แขวง${khaeng})</h1>
+        <p style="margin:4px 0 0;color:var(--muted);font-size:13px">บังคับเลือกเครื่องกั้นจากรายชื่อในทะเบียน ${pool.length} เครื่องของแขวง${khaeng} (ห้ามพิมพ์ กม. เองเพื่อป้องกันพิมพ์ผิด)</p>
         <p class="hint" style="margin:4px 0 0">ช่องที่มีเครื่องหมาย * ต้องกรอก</p>
       </div>
       ${flashBox('repFlash', state.repFlash, 'green')}
@@ -3030,12 +3073,10 @@
         <h2 style="margin:0;font-size:17px">1. เลือกเครื่องกั้นและโทรเลขแจ้ง</h2>
         <div class="grid-2">
           <label class="lab">ค้นหา กม. หรือชื่อสถานี<input class="inp" id="inpRepSearch" value="${escapeHtml(state.repSearch)}" placeholder="พิมพ์ กม. หรือชื่อสถานี"></label>
-          <label class="lab"><span>เลือกเครื่องกั้นจากทะเบียน (<span id="repCount">${matches.length}</span> เครื่องที่ตรง)</span>
-            <select id="selRepGate">${gateOptions(matches, picked, useIdSel)}</select>
-          </label>
+          ${field('selRepGate', `เลือกเครื่องกั้นจากทะเบียน (<span id="repCount">${matches.length}</span> เครื่องที่ตรง) *`, a => `<select ${a}>${gateOptions(matches, picked, useIdSel)}</select>`, { err: errs.selRepGate })}
         </div>
         <div id="repPicked" style="background:#F4F6F8;border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:13px">
-          <strong>${escapeHtml(picked.type)} กม.${escapeHtml(picked.km)}</strong> · ${escapeHtml(picked.between)} · ตอน${escapeHtml(picked.ton)} · ${escapeHtml(picked.double_track)} · ระบบ: ${escapeHtml(picked.system)} · ผู้ดูแล: ${escapeHtml(picked.owner)}
+          ${picked ? `<strong>${escapeHtml(picked.type)} กม.${escapeHtml(picked.km)}</strong> · ${escapeHtml(picked.between)} · ตอน${escapeHtml(picked.ton)} · ${escapeHtml(picked.double_track)} · ระบบ: ${escapeHtml(picked.system)} · ผู้ดูแล: ${escapeHtml(picked.owner)}` : 'ยังไม่ได้เลือกเครื่องกั้น'}
         </div>
         ${openExisting ? `
           <div class="banner banner-amber">
@@ -3051,21 +3092,22 @@
           ${field('inpRepTime', 'เวลา', a => `<input class="inp" ${a} value="${escapeHtml(state.repTime)}">`, { hint: TIME_HINT, err: errs.inpRepTime })}
           ${field('inpRepTel', 'เลขที่โทรเลขแจ้งขัดข้อง *', a => `<input class="inp" ${a} value="${escapeHtml(state.repTel)}">`, { err: errs.inpRepTel })}
         </div>
+        <div class="banner banner-amber" id="repTelWarn" role="status" ${telWarn ? '' : 'hidden'}>${escapeHtml(telWarn)}</div>
       </section>
 
       <section class="card" style="display:flex;flex-direction:column;gap:14px">
         <h2 style="margin:0;font-size:17px">2. อาการ สภาพการใช้งาน และจัดคนเฝ้า</h2>
-        ${chipGroup('grpRepSym', 'อาการ *', ['คานลงแล้วไม่ขึ้น','คานลงช้า','คานไม่ลง','ไฟวาบไม่ติด','ไม่ทำงานด้านขบวนขึ้นหรือลง','อื่นๆ'], state.repSym, 'rep-sym')}
+        ${chipGroup('grpRepSym', 'อาการ *', ['คานลงแล้วไม่ขึ้น','คานลงช้า','คานไม่ลง','ไฟวาบไม่ติด','ไม่ทำงานด้านขบวนขึ้นหรือลง','อื่นๆ'], state.repSym, 'rep-sym', errs.grpRepSym)}
         ${state.repSym === 'อื่นๆ' ? `${field('inpRepSymOther', 'ระบุอาการ *', a => `<input class="inp" ${a} value="${escapeHtml(state.repSymOther)}">`, { hint: 'อาการที่สังเกตได้ เช่น รถชนคานแต่ยังใช้งานได้', err: errs.inpRepSymOther })}` : ''}
-        ${chipGroup('grpRepUse', 'สภาพการใช้งาน *', ['ใช้งานได้ปกติ','ใช้ได้บางส่วน','ใช้ไม่ได้'], state.repUse, 'rep-use')}
-        ${chipGroup('grpRepGuard', 'จัดคนเฝ้า *', ['จัดแล้ว','ยังไม่จัด','จัดไม่ได้','ไม่ต้องจัด'], state.repGuard, 'rep-guard')}
+        ${chipGroup('grpRepUse', 'สภาพการใช้งาน *', ['ใช้งานได้ปกติ','ใช้ได้บางส่วน','ใช้ไม่ได้'], state.repUse, 'rep-use', errs.grpRepUse)}
+        ${chipGroup('grpRepGuard', 'จัดคนเฝ้า *', ['จัดแล้ว','ยังไม่จัด','จัดไม่ได้','ไม่ต้องจัด'], state.repGuard, 'rep-guard', errs.grpRepGuard)}
       </section>
 
       <section class="card" style="display:flex;flex-direction:column;gap:14px">
         <h2 style="margin:0;font-size:17px">3. สาเหตุและงานซ่อม</h2>
         <div class="grid-2">
-          <label class="lab">สาเหตุ *<select id="selRepCause" aria-required="true">${CAUSE_OPTIONS.map(c => `<option ${state.repCause === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-          <label class="lab">สถานะงานซ่อม *<select id="selRepWork" aria-required="true">${['รอดำเนินการ','กำลังดำเนินการ','รออะไหล่'].map(w => `<option ${state.repWork === w ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
+          ${field('selRepCause', 'สาเหตุ *', a => `<select ${a}>${pick(state.repCause, CAUSE_OPTIONS)}</select>`, { err: errs.selRepCause })}
+          ${field('selRepWork', 'สถานะงานซ่อม *', a => `<select ${a}>${pick(state.repWork, ['รอดำเนินการ', 'กำลังดำเนินการ', 'รออะไหล่'])}</select>`, { err: errs.selRepWork })}
         </div>
         ${state.repCause === 'โจรกรรม/ทำลายทรัพย์สิน' ? `<label class="lab">เลขที่แจ้งความ (ไม่บังคับ · กรอกหรือแก้ภายหลังได้)<input class="inp" id="inpRepPoliceNo" value="${escapeHtml(state.repPoliceNo)}" placeholder="เช่น ประจำวันข้อ 4 สภ.น้ำพอง"></label>` : ''}
         ${state.repCause === 'งานก่อสร้างภายนอก' ? `<label class="lab">ผู้ก่อความเสียหาย (ไม่บังคับ · หน่วยงานหรือเลขสัญญา)<input class="inp" id="inpRepDamageParty" value="${escapeHtml(state.repDamageParty)}" placeholder="เช่น ผู้รับเหมาขยายถนน / เลขสัญญา"></label>` : ''}
@@ -3084,7 +3126,7 @@
       .filter(r => !myKhaeng || r.khaeng === myKhaeng)
       .sort((a, b) => b.lastDays - a.lastDays);
     const cur = rows.find(r => r.id === state.closeSelId) || rows[0] || null;
-    if (cur && state.closeSelId !== cur.id) state.closeSelId = cur.id;
+    if (cur) selectFault(cur.id);
 
     const curWork = cur ? (state.closeWork || cur.work) : '';
     const curUse = cur ? (state.closeUse || cur.use) : '';
@@ -3312,8 +3354,7 @@
           state.loginErr = '';
           try {
             await apiRequest('POST', '/api/auth/login', { username, password });
-            state.loginPass = '';
-            state._didInitKhaeng = false;
+            endSession(); // กันผลของคำสั่งที่ค้างจากบัญชีก่อน
             await loadFromApi();
             if (state.account && state.account.role === 'khaeng' && state.account.khaeng) {
               state.activeKhaeng = state.account.khaeng;
@@ -3350,9 +3391,10 @@
         state.propBatchSel = {};
         state.lineParsed = null;
         state.lineDiffs = null;
-        state.lineFlash = state.lineErr = state.repFlash = state.repErr = state.closeFlash = state.closeErr = '';
-        state.repErrs = {}; state.closeErrs = {}; state.propErr = {}; state.attachErr = {};
-        state.closeSelId = state.incidents.length ? state.incidents[0].id : -1;
+        state.lineFlash = state.lineErr = '';
+        Object.assign(state, blankReportForm(), DEMO_REPORT_FORM, blankCloseForm());
+        state.propErr = {}; state.attachErr = {};
+        selectFault(state.incidents.length ? state.incidents[0].id : -1);
         say('ล้างข้อมูลที่แก้ไขกลับเป็นข้อมูลตัวอย่างแล้ว');
         render();
       };
@@ -3515,7 +3557,7 @@
         state.page = 'gate';
         render();
       });
-      document.querySelectorAll('.btn-go-close').forEach(b => b.onclick = () => { state.closeSelId = Number(b.dataset.id); state.page = 'close'; render(); });
+      document.querySelectorAll('.btn-go-close').forEach(b => b.onclick = () => { selectFault(Number(b.dataset.id)); state.page = 'close'; render(); });
 
       const sayLine = () => { if (state.lineErr) say(state.lineErr, true); else if (state.lineFlash) say(state.lineFlash); };
       const ta = document.getElementById('lineTextarea');
@@ -4012,6 +4054,9 @@
       };
       const btnGateRep = document.getElementById('btnGateToReport');
       if (btnGateRep) btnGateRep.onclick = () => {
+        const before = repPicked();
+        if (before && before.km !== btnGateRep.dataset.km) Object.assign(state, blankReportForm()); // ร่างของเครื่องอื่นต้องไม่ติดมา
+        state.repFlash = '';
         state.repSelectedGateId = btnGateRep.dataset.id ? Number(btnGateRep.dataset.id) : null;
         if (isAdminAccount() && state.repSelectedGateId != null) {
           const gk = findGateAnyById(state.repSelectedGateId);
@@ -4144,10 +4189,9 @@
 
     if (state.page === 'report') {
       const rPool = repPool();
-      const rPicked = (state.repSelectedGateId != null && rPool.find(g => g.id === state.repSelectedGateId))
-        || rPool.find(g => g.km === state.repSelectedKm)
-        || rPool[0];
-      const useIdRep = Boolean(state.apiReady && rPicked && rPicked.id);
+      if (!rPool.length) return;
+      const rPicked = repPicked();
+      const useIdRep = Boolean(state.apiReady);
       document.getElementById('inpRepSearch').oninput = e => {
         state.repSearch = e.target.value;
         updateSearch('selRepGate', 'repCount', repSearchResult(), rPicked, useIdRep);
@@ -4165,15 +4209,20 @@
         render();
       };
       const goEx = document.getElementById('btnGoCloseExisting');
-      if (goEx) goEx.onclick = () => { state.closeSelId = Number(goEx.dataset.id); state.page = 'close'; render(); };
-      document.querySelectorAll('.rep-sym').forEach(b => b.onclick = () => { state.repSym = b.dataset.val; if (state.repSym === 'อื่นๆ') say('มีช่องระบุอาการเพิ่มถัดจากปุ่มอาการ'); render(); });
-      document.querySelectorAll('.rep-use').forEach(b => b.onclick = () => { state.repUse = b.dataset.val; render(); });
-      document.querySelectorAll('.rep-guard').forEach(b => b.onclick = () => { state.repGuard = b.dataset.val; render(); });
+      if (goEx) goEx.onclick = () => { selectFault(Number(goEx.dataset.id)); state.page = 'close'; render(); };
+      document.querySelectorAll('.rep-sym').forEach(b => b.onclick = () => { state.repSym = b.dataset.val; delete state.repErrs.grpRepSym; if (state.repSym === 'อื่นๆ') say('มีช่องระบุอาการเพิ่มถัดจากปุ่มอาการ'); render(); });
+      document.querySelectorAll('.rep-use').forEach(b => b.onclick = () => { state.repUse = b.dataset.val; delete state.repErrs.grpRepUse; render(); });
+      document.querySelectorAll('.rep-guard').forEach(b => b.onclick = () => { state.repGuard = b.dataset.val; delete state.repErrs.grpRepGuard; render(); });
       const symOth = document.getElementById('inpRepSymOther');
       if (symOth) symOth.oninput = e => { state.repSymOther = e.target.value; };
       document.getElementById('inpRepDate').oninput = e => { state.repDate = e.target.value; };
       document.getElementById('inpRepTime').oninput = e => { state.repTime = e.target.value; };
-      document.getElementById('inpRepTel').oninput = e => { state.repTel = e.target.value; };
+      document.getElementById('inpRepTel').oninput = e => {
+        state.repTel = e.target.value;
+        const box = document.getElementById('repTelWarn');
+        box.textContent = repTelegramWarning();
+        box.hidden = !box.textContent;
+      };
       document.getElementById('selRepCause').onchange = e => { state.repCause = e.target.value; if (state.repCause === 'โจรกรรม/ทำลายทรัพย์สิน') say('มีช่องเลขที่แจ้งความเพิ่ม'); if (state.repCause === 'งานก่อสร้างภายนอก') say('มีช่องผู้ก่อความเสียหายเพิ่ม'); render(); };
       document.getElementById('selRepWork').onchange = e => { state.repWork = e.target.value; };
       const inpPol = document.getElementById('inpRepPoliceNo');
@@ -4184,34 +4233,40 @@
 
       document.getElementById('btnSaveNewIncident').onclick = async () => {
         const errs = {};
+        if (!rPicked) errs.selRepGate = 'ยังไม่ได้เลือกเครื่องกั้น';
         if (!state.repDate.trim()) errs.inpRepDate = 'ยังไม่ได้กรอกวันที่ชำรุด';
         else if (!looksLikeDate(state.repDate)) errs.inpRepDate = DATE_ERR;
         if (state.repTime.trim() && !looksLikeTime(state.repTime)) errs.inpRepTime = TIME_ERR;
         if (!state.repTel.trim()) errs.inpRepTel = 'ยังไม่ได้กรอกเลขที่โทรเลขแจ้งขัดข้อง';
+        if (!state.repSym) errs.grpRepSym = 'ยังไม่ได้เลือกอาการ';
         if (state.repSym === 'อื่นๆ' && !state.repSymOther.trim()) errs.inpRepSymOther = 'ยังไม่ได้ระบุอาการ';
+        if (!state.repUse) errs.grpRepUse = 'ยังไม่ได้เลือกสภาพการใช้งาน';
+        if (!state.repGuard) errs.grpRepGuard = 'ยังไม่ได้เลือกการจัดคนเฝ้า';
+        if (!state.repCause) errs.selRepCause = 'ยังไม่ได้เลือกสาเหตุ';
+        if (!state.repWork) errs.selRepWork = 'ยังไม่ได้เลือกสถานะงานซ่อม';
         if (!state.repDetail.trim()) errs.inpRepDetail = 'ยังไม่ได้กรอกรายละเอียดสาเหตุ';
         state.repErrs = errs;
         if (Object.keys(errs).length) {
           state.repFlash = '';
           state.repErr = 'ยังบันทึกไม่ได้ · ' + Object.values(errs).join(' · ');
           say(state.repErr, true);
-          focusNext('#' + Object.keys(errs)[0]);
+          const first = Object.keys(errs)[0];
+          focusNext(first.startsWith('grp') ? `[aria-labelledby="${first}"] button` : '#' + first);
           render();
           return;
         }
-        const g = (state.repSelectedGateId != null && rPool.find(x => x.id === state.repSelectedGateId))
-          || rPool.find(x => x.km === state.repSelectedKm)
-          || rPicked;
-        if (!g) return;
+        const g = rPicked;
         const recorderName = currentRecorderName(msg => { state.repErr = msg; state.repFlash = ''; });
         if (!recorderName) { render(); return; }
+        const telWarn = repTelegramWarning();
+        if (telWarn && !confirm(telWarn + '\n\nถ้าโทรเลขฉบับเดียวแจ้งหลายเครื่อง ให้บันทึกต่อได้ ต้องการบันทึกต่อไหม')) return;
         const symFinal = state.repSym === 'อื่นๆ' ? `อื่นๆ (${state.repSymOther.trim()})` : state.repSym;
         if (state.apiMode && g.id) {
           try {
             await apiRequest('POST', '/api/faults', {
               gate_id: g.id,
-              report_telegram: state.repTel || '—',
-              reported_at: state.repDate || state.serverToday || '2026-11-09',
+              report_telegram: state.repTel,
+              reported_at: state.repDate,
               symptom: state.repSym,
               symptom_detail: state.repSym === 'อื่นๆ' ? state.repSymOther.trim() : null,
               cause: state.repCause,
@@ -4220,12 +4275,12 @@
               repair_status: state.repWork,
               police_report_no: state.repCause === 'โจรกรรม/ทำลายทรัพย์สิน' ? (state.repPoliceNo.trim() || null) : null,
               damage_party: state.repCause === 'งานก่อสร้างภายนอก' ? (state.repDamageParty.trim() || null) : null,
-              note: state.repDetail || 'เปิดเหตุขัดข้องจากหน้าเว็บ',
+              note: state.repDetail,
               actor: recorderName,
               recorder_name: recorderName
             });
             await loadFromApi();
-            state.repErr = '';
+            Object.assign(state, blankReportForm());
             state.repFlash = `เปิดเหตุขัดข้อง กม.${g.km} ลงฐานข้อมูลแล้ว · เพิ่มเข้าเมนู "งานค้าง"`;
           } catch (err) {
             state.repFlash = '';
@@ -4246,7 +4301,7 @@
           lat: g.lat || null, lng: g.lng || null,
           log: [{ when: state.repDate || 'วันนี้', text: `แจ้งขัดข้อง ${state.repTel} · ${symFinal} · ${state.repWork}` }]
         });
-        state.repErr = '';
+        Object.assign(state, blankReportForm());
         state.repFlash = `เปิดเหตุขัดข้อง กม.${g.km} แล้ว · เพิ่มเข้าเมนู "งานค้าง"`;
         focusNext('#repFlash');
         render();
@@ -4255,8 +4310,8 @@
 
     if (state.page === 'close') {
       document.querySelectorAll('.btn-pick-close').forEach(b => b.onclick = () => {
-        state.closeSelId = Number(b.dataset.id);
-        state.closeWork = state.closeUse = state.closeGuard = state.closeNote = state.closeTel2 = state.closePoliceNo = state.closeDamageParty = state.closeDate = state.closeTime = state.closeTel = state.closeFix = state.closePart = state.closeQty = state.closeFlash = state.closeErr = '';
+        selectFault(Number(b.dataset.id));
+        state.closeFlash = state.closeErr = '';
         state.closeErrs = {};
         say(() => 'เลือก ' + textOf('#closeTitle') + ' แบบฟอร์มอยู่ถัดจากรายการ');
         render();
@@ -4291,7 +4346,7 @@
           try {
             await apiRequest('POST', `/api/faults/${cur.id}/progress`, {
               repair_status: nextWork,
-              usability: nextUse,
+              usability: state.closeUse || null, // ไม่ได้เลือกใหม่ เซิร์ฟเวอร์คงค่าเดิม
               watchkeeper_status: nextGuard,
               related_telegram: state.closeTel2.trim() || null,
               note: state.closeNote.trim() || null,
@@ -4303,7 +4358,7 @@
             await loadFromApi();
             state.closeFlash = `บันทึกความคืบหน้า กม.${cur.km} ลงฐานข้อมูลแล้ว`;
             state.closeErr = '';
-            state.closeNote = state.closeTel2 = state.closePoliceNo = state.closeDamageParty = '';
+            if (state.closeSelId === cur.id) Object.assign(state, blankProgressForm());
           } catch (err) {
             state.closeErr = err.message;
             state.closeFlash = '';
@@ -4319,7 +4374,7 @@
         cur.log.push({ when: 'วันนี้', text: `${state.closeTel2 ? 'โทรเลข ' + state.closeTel2 + ' · ' : ''}${cur.work} · ${cur.use} · จัดคนเฝ้า: ${cur.guard}${state.closeNote ? ' · ' + state.closeNote : ''}` });
         state.closeFlash = `บันทึกความคืบหน้า กม.${cur.km} แล้ว`;
         state.closeErr = '';
-        state.closeNote = state.closeTel2 = '';
+        Object.assign(state, blankProgressForm());
         focusNext('#closeFlash');
         render();
       };
@@ -4357,7 +4412,6 @@
             await loadFromApi();
             state.closeErr = '';
             state.closeFlash = `ปิดงาน กม.${cur.km} ลงฐานข้อมูลแล้ว · ย้ายไปประวัติเครื่องกั้น หายจากงานค้าง และนับเป็นปกติในรายงานรายสัปดาห์`;
-            state.closeDate = state.closeTime = state.closeTel = state.closeFix = state.closePart = state.closeQty = '';
           } catch (err) {
             state.closeErr = err.message;
             state.closeFlash = '';
@@ -4374,10 +4428,9 @@
           parts: sparePartsText
         });
         state.incidents = state.incidents.filter(x => x.id !== cur.id);
-        state.closeSelId = state.incidents.length ? state.incidents[0].id : -1;
+        selectFault(state.incidents.length ? state.incidents[0].id : -1);
         state.closeErr = '';
         state.closeFlash = `ปิดงาน กม.${cur.km} แล้ว · ย้ายไปประวัติเครื่องกั้น หายจากงานค้าง และนับเป็นปกติในรายงานรายสัปดาห์`;
-        state.closeDate = state.closeTime = state.closeTel = state.closeFix = state.closePart = state.closeQty = '';
         focusNext('#closeFlash');
         render();
       };
@@ -4464,6 +4517,15 @@
       announce(typeof toSay.msg === 'function' ? toSay.msg() : toSay.msg, toSay.isErr);
     }
   }
+
+  // กลับมาที่แท็บนี้: ถ้าหมดเวลาเข้าใช้ หรืออีกแท็บเข้าเป็นบัญชีอื่น ต้องไม่เหลือข้อมูลของคนก่อน
+  window.addEventListener('visibilitychange', async () => {
+    if (document.hidden || !state.apiMode || !state.account) return;
+    const me = await apiRequest('GET', '/api/auth/me').catch(() => null);
+    if (!me || !state.account || (me.authenticated && me.account.username === state.account.username)) return;
+    await loadFromApi();
+    render();
+  });
 
   if (state.apiMode) {
     loadFromApi().finally(render);
