@@ -238,6 +238,7 @@ def classify_line_text(text: str) -> str:
         or "โทรเลข" in s
         or re.search(r"ตาม\s+ท\.", s)
         or any(k in s for k in ("ขัดข้อง", "ชำรุด", "คานลง", "คานไม่", "ไฟวาบ", "โจรกรรม", "งัดตู้"))
+        or drl.reports_gate_fault(s)  # เช่น "เครื่องกั้นคานหัก" ที่ไม่มี กม. ให้คนเลือกเครื่อง
     ):
         return "incident"
     return "other"
