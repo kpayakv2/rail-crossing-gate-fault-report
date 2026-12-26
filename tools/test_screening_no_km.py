@@ -27,6 +27,13 @@ class TestClassifyWithoutKm(unittest.TestCase):
             "เครื่องกั้นใช้ไม่ได้",
             "เครื่องกั้นไม่ทำงาน",
             "เครื่องกั้นแก้ไขแล้ว",
+            "ไม้กั้นหัก",
+            "แผงกั้นหักครับ",
+            "ไม้กั้นไม่ลง",
+            "เครื่องกั้นค้างครับ",
+            "เครื่องกั้นถนนบ้านทดลอง ค้าง",
+            "ไม้กั้นลงค้าง 2 ชั่วโมงแล้ว",
+            "แผงกั้นค้างอยู่ครับ",
         ):
             with self.subTest(text):
                 self.assertEqual(srv.classify_line_text(text), "incident")
@@ -38,6 +45,12 @@ class TestClassifyWithoutKm(unittest.TestCase):
             "เครื่องกั้นใช้ได้ปกติแล้วครับ",
             "ช่วยตรวจสอบหน่อยว่าเครื่องกั้นทำงานปกติไหม",
             "รถยางหัก",
+            "งานค้างเครื่องกั้นมีอะไรบ้าง",
+            "เครื่องกั้นค้างซ่อมกี่แห่ง",
+            "เครื่องกั้นค้าง 3 แห่ง",
+            "ขอรายชื่อเครื่องกั้นที่ค้าง",
+            "เอกสารเครื่องกั้นค้างส่ง",
+            "ไม้กั้นปกติครับ",
             "ตารางเวรเฝ้าเครื่องกั้น ประจำวันที่ 5 ธ.ค. 69\nนายสมมติ หนึ่ง ลาเสีย",
         ):
             with self.subTest(text):
@@ -61,20 +74,24 @@ class TestWebhookWithoutKm(unittest.TestCase):
     def count(self, table: str) -> int:
         return self.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
-    def send(self, text: str) -> int:
+    def send(self, text: str, n: int = 1) -> int:
         return srv._process_line_webhook_events(self.ctx, [{
-            "type": "message", "webhookEventId": "ev-1", "timestamp": 1796518800000,
+            "type": "message", "webhookEventId": f"ev-{n}", "timestamp": 1796518800000,
             "source": {"groupId": "G-test", "userId": USER},
-            "message": {"id": "m-1", "type": "text", "text": text},
+            "message": {"id": f"m-{n}", "type": "text", "text": text},
         }], force_can_ask=False)["stored"]
 
     def test_waits_for_a_person_and_saves_no_fault(self) -> None:
-        self.assertEqual(self.send("แขวงขอนแก่น เครื่องกั้นคานหักครับ"), 1)
-        rows = self.conn.execute(
-            "SELECT status, gate_id, khaeng_name FROM proposal ORDER BY id DESC LIMIT ?",
-            (self.count("proposal") - self.proposals,),
-        ).fetchall()
-        self.assertEqual([tuple(r) for r in rows], [("pending", None, KK)])
+        texts = ("เครื่องกั้นคานหักครับ", "ไม้กั้นหัก", "แผงกั้นหัก", "เครื่องกั้นค้างครับ")
+        for n, text in enumerate(texts):
+            with self.subTest(text):
+                before = self.count("proposal")
+                self.assertEqual(self.send(f"แขวงขอนแก่น {text}", n), 1)
+                rows = self.conn.execute(
+                    "SELECT status, gate_id, khaeng_name FROM proposal ORDER BY id DESC LIMIT ?",
+                    (self.count("proposal") - before,),
+                ).fetchall()
+                self.assertEqual([tuple(r) for r in rows], [("pending", None, KK)])
         self.assertEqual(self.count("fault"), self.faults)
 
     def test_unknown_khaeng_is_kept_for_a_person_to_pick(self) -> None:
