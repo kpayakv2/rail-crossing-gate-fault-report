@@ -42,6 +42,7 @@ import line_pattern as lp
 import daily_report_lines as drl
 import gate_match as gm
 import parse_line_report as plr
+import repeat_reports as rpt
 import basket as bsk
 import build_ayutthaya_proto as bap
 
@@ -975,10 +976,13 @@ def ingest_daily_report_into_db(
         bool(p["proposed_payload"].get("unread_line")) and plr.unread_line_key(p["proposed_payload"]) not in dismissed_unread
         for p in generated["proposals"]
     )
+    fresh, _repeated = rpt.sort_out(
+        conn, khaeng_name, generated["proposals"], report_date=generated["report_date"], received_at=received_at
+    )
     created = _dedup_and_insert_proposals(
         conn,
         line_message_id,
-        generated["proposals"],
+        fresh,
         khaeng_name=khaeng_name,
         source_kind=source_kind,
         source_label=source_label,
@@ -993,6 +997,7 @@ def ingest_daily_report_into_db(
             report_date=generated["report_date"],
             received_at=received_at,
             line_message_id=line_message_id,
+            was_read=generated["was_read"],
         )
     return {
         "report_date": generated["report_date"],
@@ -1007,7 +1012,7 @@ def latest_daily_report_reads(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """จำนวนที่อ่านได้และบรรทัดที่ข้าม จากรายงานประจำวันแบบข้อความฉบับล่าสุดของแต่ละแขวง (อ่านซ้ำจากข้อความที่เก็บไว้)"""
     rows = conn.execute(
         """
-        SELECT khaeng_name, raw_text, received_at FROM line_message
+        SELECT id, khaeng_name, raw_text, received_at FROM line_message
         WHERE id IN (
             SELECT MAX(id) FROM line_message
             WHERE message_kind = 'daily_report' AND khaeng_status = 'resolved' AND is_unsent = 0
@@ -1027,12 +1032,24 @@ def latest_daily_report_reads(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             if plr.unread_line_key(plr._unread_line_proposal(u, parsed["report_date"], [])["proposed_payload"]) in dismissed_keys
         ]
         parsed["unread_count"] -= len(dismissed)
+        repeated: list[dict[str, str]] = []
+        if parsed["items"]:
+            # มองย้อนไปก่อนข้อความนี้ เพื่อบอกว่ารายการไหนเป็นเรื่องเดิมที่ปิดหรือปัดตกไปแล้ว
+            gates, retired, opened = _load_khaeng_scope_data(conn, r["khaeng_name"])
+            again = plr.generate_proposals_from_daily_report(
+                r["raw_text"], gates, opened, retired_gates=retired, aliases=active_gate_aliases(conn, r["khaeng_name"]),
+                received_at=r["received_at"],
+            )
+            _kept, repeated = rpt.sort_out(
+                conn, r["khaeng_name"], again["proposals"], report_date=again["report_date"], received_at=r["received_at"],
+                exclude_message_id=r["id"],
+            )
         out.append({
             "khaeng_name": r["khaeng_name"],
             "received_at": r["received_at"],
             "report_date": parsed["report_date"],
             **{k: parsed[k] for k in plr.REPORT_COUNT_KEYS},
-            "skipped": parsed["skipped"] + [{"text": t, "why": "คนแขวงปัดตกบรรทัดนี้ไปแล้ว"} for t in dismissed],
+            "skipped": parsed["skipped"] + [{"text": t, "why": "คนแขวงปัดตกบรรทัดนี้ไปแล้ว"} for t in dismissed] + repeated,
         })
     return out
 
@@ -1103,6 +1120,7 @@ def ingest_incident_text_into_db(
                 for km in kms
             ]
 
+    proposals, _repeated = rpt.sort_out(conn, khaeng_name, proposals, received_at=received_at, may_drop=False)
     created = _dedup_and_insert_proposals(
         conn,
         line_message_id,
@@ -1150,6 +1168,10 @@ def _generate_and_store_ocr_proposals(
     created: list[dict[str, Any]] = []
     auto_applied_count = 0
     if generated["has_registry"] and generated["proposals"]:
+        generated["proposals"], _repeated = rpt.sort_out(
+            conn, generated["khaeng"], generated["proposals"], report_date=generated.get("report_date"), received_at=received_at,
+            may_drop=generated.get("image_category") == "daily_report",
+        )
         created = _dedup_and_insert_proposals(
             conn,
             line_message_id,
@@ -1173,6 +1195,7 @@ def _generate_and_store_ocr_proposals(
             report_date=generated.get("report_date"),
             received_at=received_at,
             line_message_id=line_message_id,
+            was_read=any(ocr_obj.get(k) for k in ("open_fault_items", "resolved_items", "out_of_service_items", "by_scope")),
         )
     return {"generated": generated, "created_proposals": created, "auto_applied_count": auto_applied_count}
 
@@ -1988,11 +2011,15 @@ def _record_auto_daily_confirmation(
     report_date: str | None,
     received_at: str | None,
     line_message_id: int | None,
+    was_read: bool,
 ) -> None:
+    """นับว่าวันนั้นมีรายงาน เฉพาะเมื่ออ่านเนื้อหาได้จริงและแขวงเปิดนำเข้าอัตโนมัติ"""
     if not khaeng_name:
         return
     if _note_unreadable_report_date(conn, line_message_id, report_date, received_at):
         return  # ไม่รู้ว่าเป็นรายงานของวันไหน จึงไม่ยืนยันวันที่รับข้อความแทน
+    if not was_read or not _is_auto_apply_enabled(conn, khaeng_name):
+        return
     confirm_date = (
         parse_date_to_iso(report_date)
         or (received_at[:10] if received_at and len(received_at) >= 10 else None)
@@ -3481,6 +3508,7 @@ def _finalize_pattern_report(
             return {"created": [], "result": f"บันทึกแล้ว: ปิดข้อรอซ่อม #{target}"}
         return {"created": [], "result": f"ไม่พบข้อรอซ่อม #{target} ที่ค้างอยู่"}
     prop = _pattern_report_to_proposal(conn, report, ctx, received_at)
+    [prop], _repeated = rpt.sort_out(conn, ctx["khaeng"], [prop], received_at=received_at, may_drop=False)
     created = _dedup_and_insert_proposals(conn, line_message_id, [prop], khaeng_name=ctx["khaeng"], source_kind="line")
     if auto_apply:
         created, _n = _auto_apply_proposals(conn, created)

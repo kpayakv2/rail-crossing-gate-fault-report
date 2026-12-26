@@ -182,6 +182,15 @@ def telegram_key(raw: object) -> str:
     return re.sub(r"(?<!\d)0+(?=\d)", "", s).replace(".", "")
 
 
+def same_telegram(a: object, b: object) -> bool:
+    """เลขโทรเลขสองเลขเป็นฉบับเดียวกันได้หรือไม่ ฝ่ายหนึ่งพิมพ์ตัวย่อไม่ครบก็ยังถือว่าตรง (กข.3 / ท.นสน.กข. เลขที่ 03 / 3)"""
+    pair = [re.match(r"(\D*)(\d+)", telegram_key(x)) for x in (a, b)]
+    if not all(pair) or pair[0].group(2) != pair[1].group(2):
+        return False
+    orgs = sorted((m.group(1) for m in pair), key=len)
+    return orgs[1].endswith(orgs[0])
+
+
 def _is_org_like_word(text: str, m: re.Match[str], org: str, dated: bool) -> bool:
     """ตัวย่อที่เหมือนเดือนหรือคำอื่นตรงนี้เป็นโทรเลขหรือไม่ เช่น "กค.04 ลว.23 ธ.ค. 69" ใช่ แต่ "23 กค.69" ไม่ใช่"""
     typed = m.group("org")

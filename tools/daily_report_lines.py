@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 
 from gate_match import to_arabic
-from telegram_reader import says_fixed
+from telegram_reader import read_telegrams, same_telegram, says_fixed
 
 # ชนิดรายการ
 FAULT = "fault"            # เครื่องกั้นชำรุด (หรือแก้ไขแล้วในวันนั้น)
@@ -426,6 +426,15 @@ def _drop_repeats(entries: list[Entry]) -> list[Entry]:
     def rank(e: Entry) -> tuple[bool, int]:
         return e.numbered, len(e.text)
 
+    # แก้ไขแล้วกับยังเสียที่โทรเลขแจ้งต่างกัน เป็นคนละเหตุของเครื่องเดียวกัน ไม่ใช่การเขียนซ้ำ
+    faults = [e for e in entries if e.kind == FAULT]
+    told = [(says_fixed(e.text), read_telegrams(e.text).report) for e in faults]
+    for i, a in enumerate(faults):
+        for j, b in enumerate(faults[:i]):
+            if set(a.kms) & set(b.kms) and told[i][0] != told[j][0] and told[i][1] and told[j][1]:
+                if not same_telegram(told[i][1], told[j][1]):
+                    a.numbered = b.numbered = True
+
     best: dict[str, Entry] = {}
     for e in entries:
         if e.kind == FAULT:
@@ -532,6 +541,15 @@ def read_entries(text: str) -> list[Entry]:
         blocks.append(current)
 
     return _drop_repeats([e for b in blocks for e in ([b] if isinstance(b, Entry) else _entries_of(b))])
+
+
+def says_gate_totals_or_normal(text: str) -> bool:
+    """มียอดรวมเครื่องกั้น หรือบอกว่าเครื่องกั้นปกติ คือรายงานที่อ่านได้จริงแม้ไม่มีรายการเสีย"""
+    lines = [_BULLET_RE.sub("", ln.strip()) for ln in text.splitlines()]
+    return any(
+        _TYPE_RE.search(ln) and (_COUNT_RE.search(ln) or _status(ln)) or "เครื่องกั้น" in ln and _status(ln) == NORMAL
+        for ln in lines
+    )
 
 
 def is_roster(text: str) -> bool:
