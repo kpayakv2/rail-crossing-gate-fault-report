@@ -36,6 +36,12 @@ FIELD_ALIASES: list[tuple[str, str]] = sorted(
         ("จัดคนเฝ้า", "watchkeeper"),
         ("คนเฝ้า", "watchkeeper"),
         ("โทรเลข", "telegram"),
+        ("โทรเลขที่", "telegram"),
+        ("โทรเลขแจ้ง", "telegram_report"),
+        ("โทรเลขแจ้งขัดข้อง", "telegram_report"),
+        ("โทรเลขยกเลิก", "telegram_cancel"),
+        ("โทรเลขยกเลิกขัดข้อง", "telegram_cancel"),
+        ("โทรเลขแจ้งยกเลิก", "telegram_cancel"),
         ("สถานะงานซ่อม", "repair_status"),
         ("สถานะ", "repair_status"),
         ("หมายเหตุ", "note"),
@@ -63,6 +69,8 @@ FIELD_LABEL = {
     "usability": "สภาพการใช้งาน",
     "watchkeeper": "จัดคนเฝ้า",
     "telegram": "โทรเลข",
+    "telegram_report": "โทรเลขแจ้ง",
+    "telegram_cancel": "โทรเลขยกเลิก",
     "repair_status": "สถานะ",
     "note": "หมายเหตุ",
     "item_text": "รายการ",
@@ -132,20 +140,82 @@ def _first_line(text: str) -> str:
     return ""
 
 
-def detect_prefix(text: str) -> str | None:
-    head = plr.to_arabic(_first_line(text))
-    for prefix in sorted(PREFIX_KIND, key=len, reverse=True):
-        if head.startswith(prefix):
-            return prefix
+_TONE = "[่้๊๋]?"
+# คำขึ้นต้นที่สะกดเพี้ยน (วรรณยุกต์ตก เว้นวรรค ใ/ไ สลับ สระอิอีอึอืสลับ) เรียงให้คำที่เจาะจงกว่ามาก่อน
+_PREFIX_RES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(p), prefix)
+    for p, prefix in (
+        (rf"แจ{_TONE}ง\s*ซ{_TONE}อม\s*(?:แล้ว\s*)?(?:เสร็จ(?:แล้ว|เรียบร้อย)?|เรียบร้อย(?:แล้ว)?)", "แจ้งใช้ได้"),
+        (rf"แจ{_TONE}ง\s*ซ{_TONE}อม(?!บำรุง|แซม)", "แจ้งซ่อม"),
+        (rf"แจ{_TONE}ง\s*เส[ิีึื]ย(?!ใจ|ง|หาย|ชีวิต|เวลา|สละ|ดาย)", "แจ้งเสีย"),
+        (rf"แจ{_TONE}ง\s*[ใไ]ช{_TONE}\s*(?:งาน|การ)?\s*[ใไ]ด{_TONE}", "แจ้งใช้ได้"),
+        (rf"แจ{_TONE}ง\s*ค[ึื]น\s*ด[ิี]", "แจ้งคืนดี"),
+        (rf"ความ\s*ค[ิีึื]บ\s*หน{_TONE}า", "ความคืบหน้า"),
+    )
+)
+_LEAD_IN_RE = re.compile(r"(?:ขออนุญาต|ขอ|รบกวน|สวัสดี|เรียน(?:ทุกท่าน)?|ครับ|ค่ะ|คะ|นะ|[^0-9A-Za-zก-๙])*")
+_POLITE_RE = re.compile(
+    r"^(?:ขอบคุณ|ขอบพระคุณ|จึงเรียน|เรียน|เพื่อ(?:โปรด)?ทราบ|สวัสดี|ผู้แจ้ง|ผู้รายงาน|ลงชื่อ|(?:นะ)?(?:ครับ|ค่ะ|คะ)$)|^[^0-9A-Za-zก-๙]*$"
+)
+
+
+def _prefix_at(line: str) -> tuple[str, int] | None:
+    """คำขึ้นต้นมาตรฐานและตำแหน่งที่จบ ยอมให้มีขีด คำทักทาย หรือคำว่า "ขอ" นำหน้า"""
+    start = _LEAD_IN_RE.match(line).end()
+    for pattern, prefix in _PREFIX_RES:
+        m = pattern.match(line, start)
+        if m:
+            return prefix, m.end()
     return None
+
+
+def _lines(text: str) -> list[str]:
+    return [s for s in (plr.to_arabic(ln) for ln in (text or "").splitlines()) if s]
+
+
+def _prefix_line(lines: list[str]) -> int | None:
+    """บรรทัดแรกที่เป็นคำขึ้นต้น บรรทัดก่อนหน้าต้องเป็นแค่คำทักทายหรือชื่อแขวง ไม่ใช่เนื้อเรื่อง"""
+    for i, ln in enumerate(lines[:4]):
+        if _prefix_at(ln):
+            return i
+        if not (_POLITE_RE.search(ln) or re.fullmatch(r"(?:แขวง|สสญ)\S*(?:\s+\S+)?", ln)):
+            return None
+    return None
+
+
+def detect_prefix(text: str) -> str | None:
+    lines = _lines(text)
+    i = _prefix_line(lines)
+    return None if i is None else _prefix_at(lines[i])[0]
 
 
 def is_pattern_message(text: str) -> bool:
     return detect_prefix(text) is not None
 
 
+def split_messages(text: str) -> list[str]:
+    """ข้อความเดียวที่มีหลายเรื่อง แยกที่คำขึ้นต้นถัดไปซึ่งบอก กม. หรืออุปกรณ์ของตัวเอง (ไม่อย่างนั้นยังเป็นเรื่องเดิม)"""
+    lines = _lines(text)
+    first = _prefix_line(lines)
+    if first is None:
+        return [text]
+    starts = [0]
+    for i in range(first + 1, len(lines)):
+        found = _prefix_at(lines[i])
+        if found and (_read_km(lines[i][found[1]:]) or read_equipment(lines[i][found[1]:])):
+            starts.append(i)
+    if len(starts) == 1:
+        return [text]
+    return ["\n".join(lines[a:b]) for a, b in zip(starts, [*starts[1:], len(lines)])]
+
+
 def normalize_choice(key: str, raw: str) -> str | None:
-    val = re.sub(r"\s+", "", raw or "")
+    val = re.sub(r"\s+", "", plr.to_arabic(raw or ""))
+    said = {"usability": plr.extract_usability, "watchkeeper": plr.extract_watchkeeper}.get(key, lambda _t: "")(val)
+    if said:
+        return said
+    if key == "usability" and re.search(r"(?:ไม่|ผิด)ปกติ", val):
+        return None  # บอกแค่ว่าไม่ปกติ ยังไม่รู้ว่าใช้ได้บางส่วนหรือใช้ไม่ได้ ให้ถามกลับ
     for alias, canon in CHOICE_ALIASES.get(key, ()):
         if alias in val:
             return canon
@@ -172,18 +242,18 @@ def read_equipment(text: str) -> tuple[dict[str, Any], str] | None:
     return None
 
 
-def _parse_field_line(line: str) -> tuple[str, str] | None:
-    """อ่านหนึ่งบรรทัดเป็น (คีย์, ค่า) ถ้าขึ้นต้นด้วยชื่อหัวข้อ หรือเดาจากค่าตัวเลือก"""
-    s = plr.to_arabic(line).strip()
-    if not s:
-        return None
+def _labelled_field(line: str) -> tuple[str, str] | None:
+    """อ่านหนึ่งบรรทัดที่ขึ้นต้นด้วยชื่อหัวข้อ เป็น (คีย์, ค่า)"""
+    s = plr.to_arabic(line)
     for alias, key in FIELD_ALIASES:
         if s.startswith(alias):
             rest = s[len(alias):]
             if key == "km":
                 km = _read_km(s)
                 return ("km", km) if km else None
-            if rest and not (rest[0] in " :：\t" or key in ("khaeng", "station")):
+            joined = key in ("khaeng", "station") or key in CHOICES and normalize_choice(key, rest)
+            joined = joined or key.startswith("telegram") and plr.is_telegram_number(rest)
+            if rest and not (rest[0] in " :：\t" or joined):
                 continue
             value = rest.lstrip(" :：\t").strip()
             if not value:
@@ -191,23 +261,47 @@ def _parse_field_line(line: str) -> tuple[str, str] | None:
             if key in CHOICES:
                 return key, (normalize_choice(key, value) or value)
             return key, value
-    for key in ("usability", "watchkeeper"):
-        val = normalize_choice(key, s)
-        if val:
-            return key, val
     return None
+
+
+_CHOICE_WORDS_RE = re.compile(
+    r"ใช้|งดใช้|งาน|การ|ได้|ไม่|สามารถ|บางส่วน|ปกติ|จัด|ยัง|ต้อง|แล้ว|คน|พนักงาน|เจ้าหน้าที่|เฝ้า|เข็นแผง|กั้นถนน|เครื่องกั้น|ถนน"
+    r"|ตอนนี้|ขณะนี้|ครับ|ค่ะ|คะ|นะ|[^0-9A-Za-zก-๙]"
+)
+
+
+def _guessed_fields(line: str) -> dict[str, str]:
+    """บรรทัดที่ไม่มีหัวข้อ อ่านเป็นตัวเลือกเมื่อทั้งบรรทัดมีแต่คำของตัวเลือกเท่านั้น"""
+    s = plr.to_arabic(line)
+    if _CHOICE_WORDS_RE.sub("", s):
+        return {}
+    return {k: v for k in ("usability", "watchkeeper") if (v := normalize_choice(k, s))}
+
+
+def _parse_field_line(line: str) -> tuple[str, str] | None:
+    """อ่านหนึ่งบรรทัดเป็น (คีย์, ค่า) ถ้าขึ้นต้นด้วยชื่อหัวข้อ หรือเดาจากค่าตัวเลือก"""
+    return _labelled_field(line) or next(iter(_guessed_fields(line).items()), None)
 
 
 def parse_report(text: str, known_khaengs: list[str] | None = None) -> dict[str, Any]:
     """อ่านข้อความแพทเทิร์นใหม่ คืน dict ของคำขึ้นต้น แขวง กม. #เลขข้อ และหัวข้อ"""
-    prefix = detect_prefix(text)
-    lines = [ln for ln in (text or "").splitlines() if ln.strip()]
-    head = plr.to_arabic(lines[0].strip()) if lines else ""
-    rest_head = head[len(prefix):] if prefix else head
+    lines = _lines(text)
+    at = _prefix_line(lines)
+    prefix, cut = (_prefix_at(lines[at]) or (None, 0)) if at is not None else (None, 0)
+    before, lines = " ".join(lines[:at or 0]), lines[at or 0:]
+    rest_head = lines[0][cut:] if lines else ""
     m_ref = re.search(r"#\s*(\d+)", rest_head)
     khaeng_text, _found = plr.detect_khaeng_in_text(rest_head, known_khaengs)
+    if not khaeng_text and before:
+        khaeng_text, _found = plr.detect_khaeng_in_text(before, known_khaengs)
+    raw_km = _read_km(rest_head)
+    kind = PREFIX_KIND.get(prefix or "")
     fields: dict[str, str] = {}
+    guessed: dict[str, str] = {}
     unparsed: list[str] = []
+    doubts: list[str] = []
+    if len(drl.split_by_gate(rest_head)) > 1 or len(drl.read_kms(rest_head)) > 1:
+        doubts.append("ข้อความเดียวมีหลาย กม. ระบบใช้ กม. แรก")
     asset: dict[str, Any] = {}
 
     def take_equipment(text: str) -> bool:
@@ -228,9 +322,18 @@ def parse_report(text: str, known_khaengs: list[str] | None = None) -> dict[str,
     for ln in lines[1:]:
         if take_equipment(ln):
             continue
-        got = _parse_field_line(ln)
+        got = _labelled_field(ln)
         if got is None:
-            unparsed.append(ln.strip())
+            guess = _guessed_fields(ln)
+            if not guess and kind == "open_fault" and plr.extract_symptom(ln) and not _read_km(ln):
+                guess = {"symptom": ln}
+            if not guess and re.search(r"โทรเลข|^(?:ตาม\s*)?ท\.", ln) and plr.read_telegrams(ln).report:
+                guess = {"telegram": ln}
+            if guess:
+                for key, val in guess.items():
+                    guessed.setdefault(key, val)
+            elif not _POLITE_RE.search(ln):
+                unparsed.append(ln)
             continue
         key, val = got
         if key == "equipment":
@@ -245,17 +348,35 @@ def parse_report(text: str, known_khaengs: list[str] | None = None) -> dict[str,
             khaeng_text = khaeng_text or k2
             continue
         if key == "km":
+            if raw_km is None:
+                raw_km, rest_head = val, f"{rest_head} {ln}"
+            elif val != raw_km:
+                doubts.append("ข้อความเดียวมีหลาย กม. ระบบใช้ กม. แรก")
+            continue
+        if key in fields and fields[key] != val:
+            if key in CHOICES:
+                doubts.append(f"{FIELD_LABEL[key]} พิมพ์มาสองค่า ({fields[key]} / {val})")
+            else:
+                fields[key] += f" · {val}"
             continue
         fields[key] = val
+    for key, val in guessed.items():
+        fields.setdefault(key, val)  # ค่าที่มีหัวข้อกำกับมาก่อนค่าที่เดาจากบรรทัดอื่นเสมอ
+    named = "telegram_cancel" if kind == "close" else "telegram_report"
+    if fields.get(named) and not fields.get("telegram"):
+        fields["telegram"] = fields.pop(named)
+    if unparsed:
+        doubts.append(f"มีบรรทัดที่ระบบอ่านไม่ออก: {' / '.join(unparsed)}")
     return {
         "prefix": prefix,
-        "kind": PREFIX_KIND.get(prefix or ""),
+        "kind": kind,
         "khaeng_text": khaeng_text,
-        "raw_km": _read_km(rest_head),
+        "raw_km": raw_km,
         "gate_text": rest_head.strip(),
         "item_ref": int(m_ref.group(1)) if m_ref else None,
         "fields": fields,
         "unparsed": unparsed,
+        "doubts": list(dict.fromkeys(doubts)),
         "asset": (
             {"equipment": asset["equipment"], "ref": asset.get("ref"),
              "station_text": asset.get("station_text"), "ton_text": asset.get("ton_text")}
