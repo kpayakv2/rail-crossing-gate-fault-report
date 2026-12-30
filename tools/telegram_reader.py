@@ -50,7 +50,22 @@ _REPORT_ODD_DATE_RE = re.compile(rf"{_REPORT_DAY}{_ODD_DATE}")
 # คำว่าแก้ไขเสร็จ ที่ไม่ได้ตามหลังคำว่า รอ กำลัง หรือ ยังไม่
 _FIXED_RE = re.compile(
     r"แก้ไข\s*(?:(?:ได้|เป็น|จน|ให้|กลับมา|ใช้(?:งาน|การ)?ได้)\s*)*(?:แล้ว|เสร็จ|เรียบร้อย|ปกติ)"
-    r"|ซ่อม\s*(?:แล้ว)?\s*(?:เสร็จ|เรียบร้อย)|ยกเลิก(?:เหตุ)?ขัดข้องแล้ว"
+    r"|แก้ไข\s*เวลา\s*แล้ว|ซ่อม\s*(?:แล้ว)?\s*(?:เสร็จ|เรียบร้อย)|ยกเลิก(?:เหตุ)?ขัดข้องแล้ว|คืนดี"
+)
+# "ใช้งานได้ปกติ" นับว่าแก้ไขแล้วเมื่อมีคำที่บอกว่าเพิ่งกลับมาใช้ได้ และไม่ได้พูดถึงส่วนใดส่วนหนึ่งของเครื่อง
+_USABLE_RE = re.compile(r"ใช้(?:งาน|การ)?\s*ได้\s*(?:เป็น|ตาม)?\s*ปกติ")
+_BACK_BEFORE_RE = re.compile(r"(?:ทดลอง|ทดสอบ|กลับมา|ปัจจุบัน|ขณะนี้|ตอนนี้|แล้ว)\s*(?:แล้ว|สามารถ)?\s*$")
+_BACK_AFTER_RE = re.compile(rf"\s*(?:แล้ว|เวลา|เมื่อ|วันที่|{_DATED}|{_DATE})")
+_PART_BEFORE_RE = re.compile(
+    r"(?:ด้าน|ฝั่ง|ข้าง|ไฟ|เสียง|กระดิ่ง|สัญญาณ|แผง|คาน(?!ไม่|ช้า|หัก|ค้าง|ลง|ขึ้น|ชำรุด)|ตู้|แบต|มอเตอร์|ระบบ|มือ|แมน|เฉพาะ|บางส่วน|แต่)\S*\s*"
+    r"(?:ทดลอง|ทดสอบ|กลับมา|ปัจจุบัน|ขณะนี้|ตอนนี้|แล้ว|สามารถ|ยัง|\s)*$"
+)
+_PART_AFTER_RE = re.compile(r"\s*(?:แล้ว)?\s*(?:เฉพาะ|บางส่วน|แค่|เพียง|ยกเว้น|แต่|ด้าน|ฝั่ง|ข้างเดียว)")
+# ซ่อมแล้วแต่ยังไม่ส่งคืนใช้งาน ตามหลังคำว่าแก้ไขแล้ว
+_TRIAL_RE = re.compile(
+    r"ยังไม่\s*(?:ได้\s*)?(?:คืนดี|ส่งคืน|ยกเลิก|เรียบร้อย|แล้วเสร็จ)|รอ\s*(?:การ|ผล|ทำการ)?\s*(?:ทดลอง|ทดสอบ|คืนดี)"
+    r"|(?:ระหว่าง|กำลัง)\s*(?:การ|ทำการ)?\s*(?:ทดลอง|ทดสอบ|เฝ้าดู)"
+    r"|(?:ทดลอง|ทดสอบ)\s*(?:การ)?\s*(?:ใช้(?:งาน|การ)?|เดินเครื่อง)?(?!\S*?(?:แล้ว|ได้|ดี|ปกติ|ผ่าน|เรียบร้อย))(?!\s*(?:แล้ว|ได้|ผ่าน|ปกติ|เรียบร้อย))"
 )
 _NOT_YET_RE = re.compile(r"(?:รอ|กำลัง|ไม่|ไม่ได้|จะ|เพื่อ|หาก|ถ้า|ก่อน)\s*(?:การ|ทำการ|ดำเนินการ)?$")
 _STILL_BROKEN_RE = re.compile(
@@ -152,12 +167,47 @@ def read_report_date(text: str, near: str | None = None) -> str:
     return _date_text(m, near) if m else ""
 
 
+def _usable_spans(text: str) -> tuple[list[tuple[int, int]], bool]:
+    """(คำว่าใช้งานได้ปกติที่แน่ใจว่าพูดถึงทั้งเครื่องและเพิ่งกลับมาใช้ได้, มีคำที่ไม่แน่ใจ)"""
+    sure, unsure = [], False
+    for m in _USABLE_RE.finditer(text):
+        before = text[max(0, m.start() - 40):m.start()]
+        if _PART_BEFORE_RE.search(before) or _PART_AFTER_RE.match(text, m.end()) or _NOT_YET_RE.search(before):
+            continue
+        if _BACK_BEFORE_RE.search(before) or _BACK_AFTER_RE.match(text, m.end()):
+            sure.append(m.span())
+        else:
+            unsure = True
+    return sure, unsure
+
+
+def _told_fixed(text: str) -> list[tuple[int, int]]:
+    """ทุกที่ที่บอกว่าแก้ไขแล้ว ยังไม่ดูว่าอยู่ระหว่างทดลองหรือไม่"""
+    said = [m.span() for m in _FIXED_RE.finditer(text) if not _NOT_YET_RE.search(text[max(0, m.start() - 24):m.start()])]
+    return sorted(said + _usable_spans(text)[0])
+
+
 def _fixed_spans(text: str) -> list[tuple[int, int]]:
-    return [m.span() for m in _FIXED_RE.finditer(text) if not _NOT_YET_RE.search(text[max(0, m.start() - 24):m.start()])]
+    spans = _told_fixed(text)
+    # ยังทดลองใช้หรือยังไม่คืนดี คำว่าแก้ไขแล้วก่อนหน้านั้นจึงยังไม่นับ
+    trials = [m.start() for m in _TRIAL_RE.finditer(text) if not any(a <= m.end() <= b for a, b in spans)]
+    return [s for s in spans if not trials or s[0] > trials[-1]]
 
 
 def says_fixed(text: str) -> bool:
     return bool(_fixed_spans(to_arabic(text)))
+
+
+def on_trial(text: str) -> bool:
+    """บอกว่าแก้ไขแล้ว แต่ยังทดลองใช้หรือยังไม่คืนดี"""
+    s = to_arabic(text)
+    return bool(_told_fixed(s)) and not _fixed_spans(s)
+
+
+def maybe_fixed(text: str) -> bool:
+    """บอกแค่ว่าใช้งานได้ปกติ โดยไม่บอกว่าซ่อมหรือกลับมาใช้ได้แล้ว"""
+    s = to_arabic(text)
+    return not _told_fixed(s) and _usable_spans(s)[1]
 
 
 def broken_after_fix(text: str) -> bool:
@@ -298,6 +348,9 @@ def read_telegrams(text: str, near: str | None = None) -> Telegrams:
             out.cancel_date = _date_text(m, near)
             clock = _TIME_AFTER_RE.match(s, m.end())
             out.cancel_time = clock.group(1) if clock else ""
+        elif clock := _TIME_AFTER_RE.match(s, fixed[-1][1]):
+            out.cancel_time = clock.group(1)
+            _read_later_date(s[clock.end():], near, out)
         else:
             _read_later_date(s[fixed[-1][1]:], near, out)
     if out.cancel and telegram_key(out.cancel) == telegram_key(out.report):

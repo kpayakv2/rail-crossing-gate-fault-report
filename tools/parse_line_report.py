@@ -100,7 +100,7 @@ def extract_work_status(text: str) -> str:
         return "รอดำเนินการ"
     if "กำลัง" in text:
         return "กำลังดำเนินการ"
-    return ""
+    return "กำลังดำเนินการ" if tgr.on_trial(text) else ""
 
 
 def extract_usability(text: str) -> str:
@@ -176,8 +176,12 @@ def read_item_facts(
     default_date = report_date or iso_to_thai_short((received_at or "")[:10])
     t = read_telegrams(text, sent)
     work, reasons, extra = extract_work_status(text), list(t.doubts), {}
-    broken_again = tgr.broken_after_fix(text)
-    closed = work == "แก้ไขแล้ว" or bool(t.cancel) and not broken_again
+    broken_again, trial = tgr.broken_after_fix(text), tgr.on_trial(text)
+    closed = work == "แก้ไขแล้ว" or bool(t.cancel) and not broken_again and not trial
+    if t.cancel and trial:
+        reasons.append("ข้อความมีโทรเลขยกเลิก แต่บอกว่ายังทดลองใช้หรือยังไม่คืนดี")
+    if tgr.maybe_fixed(text) and not closed:
+        reasons.append('ข้อความบอกว่า "ใช้งานได้ปกติ" ไม่แน่ใจว่าแก้ไขแล้วทั้งเครื่องหรือไม่')
     if broken_again:
         reasons.append("ข้อความบอกว่าแก้ไขแล้ว แต่ยังมีคำว่าเสียหรือใช้ไม่ได้")
     if closed:

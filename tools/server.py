@@ -689,14 +689,28 @@ def _registry_dismissed_key(
     return ("registry_change", rkind, gate_id, khaeng_name, fp)
 
 
-def _dismissed_unread_keys(conn: sqlite3.Connection, khaeng_name: str | None) -> set[tuple[str, bool]]:
-    """บรรทัดที่อ่านไม่ออกซึ่งคนของแขวงนี้ปัดตกไปแล้ว"""
+def _settled_unread_keys(conn: sqlite3.Connection, khaeng_name: str | None) -> dict[tuple[str, bool], str]:
+    """บรรทัดที่อ่านไม่ออกซึ่งคนของแขวงนี้ตัดสินไปแล้ว พร้อมเหตุผลที่ไม่ถามซ้ำ: ปัดตก หรือเปิดเหตุให้แล้วและเหตุนั้นยังเปิดอยู่"""
     rows = conn.execute(
-        "SELECT proposed_payload_json FROM proposal WHERE status = 'dismissed' AND proposal_kind = 'open_fault' AND khaeng_name IS ?",
+        """
+        SELECT p.status, p.proposed_payload_json FROM proposal p
+        WHERE p.proposal_kind = 'open_fault' AND p.khaeng_name IS ? AND (
+            p.status = 'dismissed'
+            OR p.status = 'confirmed' AND EXISTS (
+                SELECT 1 FROM fault f WHERE f.cancel_telegram IS NULL AND (f.source_proposal_id = p.id OR f.id = p.fault_id)
+            )
+        )
+        """,
         (khaeng_name,),
     ).fetchall()
-    payloads = (_safe_json_loads(r["proposed_payload_json"]) or {} for r in rows)
-    return {plr.unread_line_key(p) for p in payloads if p.get("unread_line")}
+    out: dict[tuple[str, bool], str] = {}
+    for r in rows:
+        payload = _safe_json_loads(r["proposed_payload_json"]) or {}
+        if payload.get("unread_line"):
+            out[plr.unread_line_key(payload)] = (
+                "คนแขวงปัดตกบรรทัดนี้ไปแล้ว" if r["status"] == "dismissed" else "คนแขวงเปิดเหตุจากบรรทัดนี้แล้ว และเหตุยังไม่ปิด"
+            )
+    return out
 
 
 def _waiting_for(p_kind: str, payload: dict[str, Any]) -> tuple[bool, bool]:
@@ -723,6 +737,7 @@ def _dedup_and_insert_proposals(
         "SELECT proposal_kind, registry_change_kind, gate_id, raw_km, khaeng_name, proposed_payload_json FROM proposal WHERE status = 'pending'"
     ).fetchall()
     seen_keys: set[tuple[Any, ...]] = set()
+    told: dict[tuple[Any, ...], list[dict[str, Any]]] = {}  # เรื่องที่รออยู่ของเครื่องเดียวกัน
     for row in existing_pending:
         p_kind = row["proposal_kind"]
         payload_obj = _safe_json_loads(row["proposed_payload_json"]) or {}
@@ -741,7 +756,8 @@ def _dedup_and_insert_proposals(
         elif row["gate_id"] is None and not (row["raw_km"] or "").strip():
             seen_keys.add((p_kind, None, "", payload_obj.get("note", ""), row["khaeng_name"]))
         else:
-            seen_keys.add((p_kind, row["gate_id"], row["raw_km"], row["khaeng_name"], *_waiting_for(p_kind, payload_obj)))
+            place = (p_kind, row["gate_id"], row["raw_km"], row["khaeng_name"], *_waiting_for(p_kind, payload_obj))
+            told.setdefault(place, []).append(payload_obj)
 
     dismissed_registry_keys: set[tuple[Any, ...]] = set()
     for row in conn.execute(
@@ -752,7 +768,7 @@ def _dedup_and_insert_proposals(
             _registry_dismissed_key(row["registry_change_kind"], row["gate_id"], payload_obj, row["khaeng_name"])
         )
 
-    dismissed_unread = _dismissed_unread_keys(conn, khaeng_name)
+    settled_unread = _settled_unread_keys(conn, khaeng_name)
     created: list[dict[str, Any]] = []
     for p in proposals:
         p_kind = p["proposal_kind"]
@@ -783,14 +799,18 @@ def _dedup_and_insert_proposals(
             )
         elif p_payload.get("unread_line"):
             line_key = plr.unread_line_key(p_payload)
-            if line_key in dismissed_unread:
+            if line_key in settled_unread:
                 continue
             key = ("unread_line", khaeng_name, line_key)
         elif p.get("gate_id") is None and not str(p.get("raw_km") or "").strip():
             key = (p_kind, None, "", p_payload.get("note", ""), khaeng_name)
         else:
-            key = (p_kind, p.get("gate_id"), p.get("raw_km"), khaeng_name, *_waiting_for(p_kind, p_payload))
-        if key in seen_keys:
+            place = (p_kind, p.get("gate_id"), p.get("raw_km"), khaeng_name, *_waiting_for(p_kind, p_payload))
+            if any(rpt.same_story(p_kind, old, p_payload) for old in told.get(place, ())):
+                continue
+            told.setdefault(place, []).append(p_payload)
+            key = ()
+        if key and key in seen_keys:
             continue
         seen_keys.add(key)
 
@@ -972,9 +992,9 @@ def ingest_daily_report_into_db(
         raw_text, gates, open_faults, retired_gates=retired_gates, aliases=active_gate_aliases(conn, khaeng_name),
         received_at=received_at,
     )
-    dismissed_unread = _dismissed_unread_keys(conn, khaeng_name)
+    settled_unread = _settled_unread_keys(conn, khaeng_name)
     generated["unread_count"] = sum(
-        bool(p["proposed_payload"].get("unread_line")) and plr.unread_line_key(p["proposed_payload"]) not in dismissed_unread
+        bool(p["proposed_payload"].get("unread_line")) and plr.unread_line_key(p["proposed_payload"]) not in settled_unread
         for p in generated["proposals"]
     )
     fresh, _repeated = rpt.sort_out(
@@ -1027,12 +1047,12 @@ def latest_daily_report_reads(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         if is_before_live_since(conn, r["khaeng_name"], r["received_at"]):
             continue
         parsed = plr.parse_daily_report(r["raw_text"], [], r["received_at"])
-        dismissed_keys = _dismissed_unread_keys(conn, r["khaeng_name"])
-        dismissed = [
-            u["text"] for u in parsed["unread"]
-            if plr.unread_line_key(plr._unread_line_proposal(u, parsed["report_date"], [])["proposed_payload"]) in dismissed_keys
+        settled_keys = _settled_unread_keys(conn, r["khaeng_name"])
+        settled = [
+            {"text": u["text"], "why": settled_keys[key]} for u in parsed["unread"]
+            if (key := plr.unread_line_key(plr._unread_line_proposal(u, parsed["report_date"], [])["proposed_payload"])) in settled_keys
         ]
-        parsed["unread_count"] -= len(dismissed)
+        parsed["unread_count"] -= len(settled)
         repeated: list[dict[str, str]] = []
         if parsed["items"]:
             # มองย้อนไปก่อนข้อความนี้ เพื่อบอกว่ารายการไหนเป็นเรื่องเดิมที่ปิดหรือปัดตกไปแล้ว
@@ -1050,7 +1070,7 @@ def latest_daily_report_reads(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             "received_at": r["received_at"],
             "report_date": parsed["report_date"],
             **{k: parsed[k] for k in plr.REPORT_COUNT_KEYS},
-            "skipped": parsed["skipped"] + [{"text": t, "why": "คนแขวงปัดตกบรรทัดนี้ไปแล้ว"} for t in dismissed] + repeated,
+            "skipped": parsed["skipped"] + settled + repeated,
         })
     return out
 

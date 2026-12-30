@@ -14,7 +14,7 @@ from typing import Any
 
 import daily_report_lines as drl
 import parse_line_report as plr
-from telegram_reader import is_telegram_number, same_telegram
+from telegram_reader import is_telegram_number, read_telegrams, same_telegram
 
 # ข้อความที่ไม่มีเลขโทรเลขกำกับ เชื่อว่าเป็นเรื่องเดิมได้ไม่เกินกี่วันหลังปิดเหตุ
 SAME_TEXT_DAYS = 30
@@ -45,6 +45,40 @@ def _json(raw: str | None) -> dict[str, Any]:
 def _why(p: dict[str, Any], reason: str) -> None:
     payload = p["proposed_payload"]
     payload["review_reason"] = " · ".join(x for x in (payload.get("review_reason"), reason) if x)
+
+
+def _told_date(payload: dict[str, Any]) -> str | None:
+    """วันที่แจ้งที่ข้อความบอกเอง ไม่ใช่วันของรายงานที่ระบบเติมให้"""
+    reported = plr.date_to_iso(payload.get("reported_at") or payload.get("reported_at_line"))
+    return read_telegrams(str(payload.get("raw_text") or ""), reported).report_date or None
+
+
+def same_story(kind: str, waiting: dict[str, Any], new: dict[str, Any]) -> bool:
+    """ข้อเสนอใหม่เป็นเรื่องเดียวกับที่รออยู่ของเครื่องเดียวกันหรือไม่ ถ้ามีข้อมูลที่ของเดิมไม่มี ถือเป็นคนละเรื่องเพื่อไม่ให้หาย"""
+    if drl.line_key(str(waiting.get("raw_text") or "")) == drl.line_key(str(new.get("raw_text") or "")) != "":
+        return True
+    old_cancel, new_cancel = waiting.get("cancel_telegram"), new.get("cancel_telegram")
+    if is_telegram_number(new_cancel) and not same_telegram(old_cancel, new_cancel):
+        return False
+    old_tel, new_tel = (p.get("report_telegram") or p.get("related_telegram") for p in (waiting, new))
+    old_day, new_day = _told_date(waiting), _told_date(new)
+    gap = _days_apart(old_day, new_day)
+    if is_telegram_number(new_tel):
+        if not same_telegram(old_tel, new_tel) or (gap or 0) > SAME_NUMBER_DAYS:
+            return False
+        if kind == "open_fault":
+            return True
+    elif gap:
+        return False
+    if kind != "open_fault":
+        return waiting.get("diff_summary") == new.get("diff_summary")
+    if new.get("symptom") in (None, "", "ยังไม่ระบุ"):  # อาการที่ไม่อยู่ในรายการ เช่น คานหัก เทียบจากคำในข้อความ
+        old_words, new_words = (drl.symptom_words(str(p.get("raw_text") or "")) for p in (waiting, new))
+        if not new_words <= old_words:
+            return False
+    return all(
+        new.get(key) in (None, "", unknown, waiting.get(key)) for key, unknown in (("symptom", "ยังไม่ระบุ"), ("cause", "ไม่ทราบสาเหตุ"))
+    )
 
 
 class _History:

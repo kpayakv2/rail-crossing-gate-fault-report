@@ -52,6 +52,7 @@ _NUMBER_RE = re.compile(
 )
 _BULLET_RE = re.compile(r"^[-–—•*▪]+\s*")
 _CONNECTOR_RE = re.compile(r"^(?:[\s,.;:/&()]|และ|กับ|หรือ|-)*$")
+_MORE_KM_RE = re.compile(r"(?:และ|กับ|,)\s*$")  # "กม.… และ" แล้ว กม. ถัดไปอยู่บรรทัดใหม่
 _REFERENCE_RE = re.compile(r"(?:จาก|ยืม|ย้ายไป|ถึง|ใกล้|แทน|เหมือน|เช่นเดียวกับ)\s*$")
 
 _TYPE_RE = re.compile(r"^(?:ชนิด\s*)?[กข]\s*\.\s*\d")
@@ -116,9 +117,22 @@ _STATION_SCOPE_RE = re.compile(r"^มีสถานีที่(?:อยู่�
 _CLOSED_LINE_NOTE_RE = re.compile(
     r"^หมายเหตุ\s*[:.–-]?\s*อีก\s*\d+\s*แห่ง\s*(?:ที่\s*)?(?:ชำรุด|เสีย|ขัดข้อง).*(?:ปิดทาง|ไม่มีการเดิน)"
 )
+# "อีก 1 แห่ง" ที่บอกแค่ช่วงสถานี ชี้เครื่องไม่ได้ ต้องให้คนเลือก
+_ONE_MORE_GATE_RE = re.compile(
+    r"^หมายเหตุ.*(?:อีก\s*(?:จำนวน\s*)?1\s*(?:แห่ง|เครื่อง|จุด).*(?:ชำรุด|เสีย(?![มว])|ขัดข้อง)"
+    r"|(?:ชำรุด|เสีย|ขัดข้อง)\s*อีก\s*(?:จำนวน\s*)?1\s*(?:แห่ง|เครื่อง|จุด))"
+)
 _TYPE_SUMMARY_RE = re.compile(r"^ประเภท\s*[กข]\s*\.\s*\d.*\d\s*แห่ง")
 _FAULT_PART_RE = re.compile(r"^(?:ใน)?ส่วนที่\s*(?:ขัดข้อง|ชำรุด|เสีย)\s*[กข]\s*\.\s*\d.*\d\s*แห่ง")
 _REMOVAL_RE = re.compile(r"^รอ\s*(?:การ\s*)?อนุมัติ\s*(?:ให้\s*)?(?:การ\s*)?รื้อถอน$")
+
+# บรรทัดที่มีแต่คำว่าแก้ไขแล้ว: มีคำนำแบบ "รายการที่" เป็นหัวข้อแน่ ถ้าไม่มีต้องดูบรรทัดรอบข้าง
+_FIXED_LINE_RE = re.compile(
+    r"^(?P<lead>(?:รายการ|เครื่อง(?:กั้น(?:ถนน)?)?|งาน|เหตุ|ส่วน)\s*(?:ที่)?\s*)?(?:ได้)?แก้ไข\s*(?:แล้ว|เสร็จ|เรียบร้อย|\s)+(?:ใน)?(?:วันนี้)?$"
+)
+_NOTHING_RE = re.compile(r"^[-–\s]*(?:ไม่มี(?:รายการ)?|0\s*(?:แห่ง|เครื่อง|รายการ)?|[-–]+)$")
+_WAITING_RE = re.compile(r"รอ\s*(?:การ)?\s*(?:แก้ไข|ดำเนินการ|อะไหล่|ซ่อม)|กำลัง|ยังไม่")
+_NOT_THEFT_RE = re.compile(r"(?:ไม่(?:มี|พบ|ได้)?(?:การ|ถูก)?|เคย(?:ถูก)?|ป้องกัน(?:การ|ถูก)?|กัน)\s*(?:ถูก|โดน|คนร้าย|การ)*\s*$")
 
 _SIDE = r"ด้าน\s*(?:ทิศ\s*)?(?:เหนือ|ใต้|ตะวันออก|ตะวันตก)"
 _PAIR = r"(?:สถานี\s*)?[ก-๙.]+\s*[-–]\s*(?:สถานี\s*)?[ก-๙.]+"
@@ -151,6 +165,7 @@ _WHY_CONFLICT = "ข้อความขัดกัน: มีทั้งอ�
 _WHY_IN_INACTIVE = "อยู่ใต้หัวข้อยกเลิกหรือกำลังก่อสร้าง แต่รายการบอกว่าชำรุด"
 _WHY_IN_FIXED = "อยู่ใต้หัวข้อแก้ไขแล้วเสร็จ แต่รายการไม่บอกว่าแก้ไขแล้ว"
 _WHY_DETAIL = "รายละเอียดใต้รายการนี้บอกว่าแก้ไขแล้ว ปกติ หรือเลิกใช้ ต้องให้คนตรวจ"
+_WHY_MAYBE_HEADING = 'มีบรรทัด "แก้ไขแล้ว" ต่อจากรายการนี้ แยกไม่ออกว่าเครื่องนี้แก้ไขแล้ว หรือเป็นหัวข้อของรายการถัดไป'
 _SKIP_TITLE = "หัวรายงานหรือคำลงท้าย"
 _SKIP_HEADING = "หัวข้อหรือบรรทัดสรุป"
 _SKIP_ROUTINE = "ข้อความประจำของรายงาน"
@@ -202,7 +217,12 @@ def says_fault(text: str) -> bool:
 
 
 def says_theft(text: str) -> bool:
-    return bool(_THEFT_RE.search(text))
+    return any(not _NOT_THEFT_RE.search(text[max(0, m.start() - 24):m.start()]) for m in _THEFT_RE.finditer(text))
+
+
+def symptom_words(text: str) -> set[str]:
+    """คำบอกอาการทุกคำในข้อความ ใช้เทียบว่าเล่าอาการเดียวกันหรือไม่"""
+    return {re.sub(r"\s+", "", m.group(0)) for m in _SYMPTOM_RE.finditer(to_arabic(text))}
 
 
 def reports_gate_fault(text: str) -> bool:
@@ -231,6 +251,8 @@ def _routine_kind(body: str, *, in_item: bool) -> str | None:
         return None if _GATE_WORD_RE.search(rest) or re.search(r"บ้าน|ชุมชน|ทางผ่าน|ถนน", rest) else STATION
     rest = _COUNTED_FAULT_RE.sub(" ", _NO_FAULT_RE.sub(" ", body))
     theft = _THEFT_RE.search(rest)
+    if _ONE_MORE_GATE_RE.search(body):
+        return None
     if _AREA_RE.search(body):
         return None if theft or _FAULT_RE.search(rest) else SKIPPED
     if _CLOSED_LINE_NOTE_RE.search(body):
@@ -261,6 +283,8 @@ def _status(text: str) -> str | None:
     if _CONSTRUCTION_RE.search(clean) and not symptom:
         return INACTIVE
     if _FAULT_RE.search(clean):
+        return FAULT
+    if _GATE_WORD_RE.search(clean) and says_theft(clean):
         return FAULT
     if _NORMAL_RE.search(clean):
         return NORMAL
@@ -361,6 +385,7 @@ class _Block:
     context: str | None
     scope: str
     in_list: bool = False  # อยู่ใต้บรรทัดสถานีที่รับผิดชอบ
+    unclear: str = ""      # เหตุที่ต้องให้คนตรวจแม้อ่านรายการได้
     details: list[str] = field(default_factory=list)
 
 
@@ -384,6 +409,10 @@ def _takes_detail(block: _Block, body: str) -> bool:
 
 def _entries_of(block: _Block) -> list[Entry]:
     out = _entries_of_line(block)
+    if block.unclear:
+        for e in out:
+            if e.kind == FAULT:
+                e.kind, e.reason = UNREAD, block.unclear
     if not block.details:
         return out
     text = " ".join(block.details)
@@ -466,6 +495,30 @@ def _drop_repeats(entries: list[Entry]) -> list[Entry]:
     return out
 
 
+_HEADING, _PART_OF_ITEM, _UNCLEAR = "heading", "part", "unclear"
+
+
+def _item_number(line: str) -> int | None:
+    m = _NUMBER_RE.match(line)
+    return int(re.search(r"\d+", m.group(0)).group(0)) if m else None
+
+
+def _read_fixed_line(m: re.Match[str], item: _Block, item_line: str, rest: list[str]) -> str:
+    """บรรทัด "แก้ไขแล้ว" ที่ต่อจากรายการ เป็นหัวข้อของส่วนถัดไป หรือบอกว่ารายการนั้นแก้ไขแล้ว"""
+    if m.group("lead"):
+        return _HEADING
+    after = next((ln for ln in rest if ln.strip()), "")
+    if _NOTHING_RE.search(after):
+        return _HEADING
+    mine, following = _item_number(item_line), _item_number(after)
+    if mine is not None and following is not None:
+        return _PART_OF_ITEM if following > mine else _HEADING
+    waiting = bool(_WAITING_RE.search(item.line))
+    if _find_kms(after) or following is not None:  # ไม่มีเลขข้อให้เทียบ
+        return _UNCLEAR if waiting or item.context == FAULT else _PART_OF_ITEM
+    return _PART_OF_ITEM
+
+
 def read_entries(text: str) -> list[Entry]:
     """อ่านรายงานประจำวัน (เลขอารบิกแล้ว) คืนทุกรายการตามลำดับในข้อความ"""
     blocks: list[_Block | Entry] = []
@@ -477,7 +530,9 @@ def read_entries(text: str) -> list[Entry]:
     def skip(body: str, why: str, kind: str = SKIPPED) -> None:
         blocks.append(Entry(kind, body, scope=scope, reason=why))
 
-    for line in (ln.strip() for ln in text.splitlines()):
+    lines = [ln.strip() for ln in text.splitlines()]
+    item_line = ""  # บรรทัดแรกของรายการปัจจุบัน พร้อมเลขข้อ
+    for at, line in enumerate(lines):
         if not re.search(r"[0-9A-Za-zก-๙]", line):
             continue
         m_scope = _SCOPE_RE.search(line)
@@ -497,6 +552,14 @@ def read_entries(text: str) -> list[Entry]:
             if current is None and _WHEN_RE.search(body):
                 skip(body, _SKIP_TITLE)
                 continue
+            fixed_line = _FIXED_LINE_RE.search(body) if current and not m_no else None
+            if fixed_line:
+                meaning = _read_fixed_line(fixed_line, current, item_line, lines[at + 1:])
+                if meaning != _PART_OF_ITEM:
+                    current.unclear = _WHY_MAYBE_HEADING if meaning == _UNCLEAR else current.unclear
+                    skip(body, _SKIP_HEADING)
+                    current, in_list, context = None, False, _FIXED
+                    continue
             routine = _routine_kind(body, in_item=current is not None)
             if routine:
                 if _TYPE_SUMMARY_RE.search(body) or _FAULT_PART_RE.search(body):
@@ -527,12 +590,16 @@ def read_entries(text: str) -> list[Entry]:
             # "กม." ที่ตามด้วยเลขไม่ครบรูปแบบ เป็นเครื่องอื่นที่อ่าน กม. ไม่ออก ไม่ใช่ส่วนต่อ
             other_km = _PART_KM_RE.search(body)
             next_station = current and _is_station_list(body, in_list) and _is_station_list(current.line, current.in_list)
-            if current and not (m_no or signal or another or other_km or next_station):
+            one_more = _ONE_MORE_GATE_RE.search(body)
+            if current and not (m_no or signal or another or other_km or next_station or one_more):
                 if current.details:
                     current.details[-1] += " " + body
                 else:
                     current.line += " " + body
                 continue
+        elif current and not m_no and _MORE_KM_RE.search(current.line) and _find_kms(current.line, current.numbered):
+            current.line += " " + body
+            continue
         elif current and not m_no and not bullet and not _find_kms(current.line, current.numbered):
             # คำอธิบายมาก่อน กม. อยู่บรรทัดถัดไป
             of_station = current.context == STATION or _SIGNAL_RE.search(current.line)
@@ -543,7 +610,7 @@ def read_entries(text: str) -> list[Entry]:
         if _TYPE_RE.search(body):
             context = None
         in_list = in_list and not has_km and _is_station_list(body, True)
-        current = _Block(body, old_number, context, scope, in_list)
+        current, item_line = _Block(body, old_number, context, scope, in_list), line
         blocks.append(current)
 
     return _drop_repeats([e for b in blocks for e in ([b] if isinstance(b, Entry) else _entries_of(b))])
