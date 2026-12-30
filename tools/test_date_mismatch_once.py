@@ -13,6 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
+import seeded_test_db
 import server as srv
 
 AT = "2026-12-05T08:00:00+07:00"
@@ -24,6 +25,7 @@ class TestDateMismatchOnce(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = pathlib.Path(tmp.name)
+        seeded_test_db.copy_to(base / "t.db")
         ctx = srv.AppContext(
             root=ROOT, db_path=base / "t.db", images_dir=base / "img", sql_path=base / "t.sql",
             channel_secret="x", internal_secret="y", allow_reset=True,

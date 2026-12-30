@@ -15,6 +15,7 @@ if str(ROOT / "tools") not in sys.path:
 
 import daily_report_lines as drl
 import parse_line_report as plr
+import seeded_test_db
 import server as srv
 
 HEAD = "แจ้งสถานะเครื่องกั้นถนน แขวงขอนแก่น\nประจำวันที่ 5 ธ.ค. 69\n"
@@ -313,6 +314,7 @@ class TestIngest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = pathlib.Path(tmp.name)
+        seeded_test_db.copy_to(base / "t.db")
         self.ctx = srv.AppContext(
             root=ROOT, db_path=base / "t.db", images_dir=base / "img", sql_path=base / "t.sql",
             channel_secret="x", internal_secret="y", allow_reset=True,

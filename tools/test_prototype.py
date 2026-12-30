@@ -27,6 +27,7 @@ if str(ROOT / "tools") not in sys.path:
 import basket as bsk
 import build_ayutthaya_proto as bap
 import line_pattern as lp
+import seeded_test_db
 import server as srv
 
 TZ = dt.timezone(dt.timedelta(hours=7))
@@ -221,6 +222,8 @@ class TestPrototypeEndToEnd(unittest.TestCase):
             use_flex=True,
             is_proto=True,
         )
+        (tmp / "prod").mkdir()
+        seeded_test_db.copy_to(tmp / "prod" / "khonkaen.db")
         self.prod_ctx = srv.AppContext(
             root=ROOT,
             data_dir=tmp / "prod",

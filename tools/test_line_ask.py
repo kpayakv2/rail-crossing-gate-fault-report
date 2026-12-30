@@ -24,6 +24,7 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
 import line_pattern as lp
+import seeded_test_db
 import server as srv
 
 TZ = dt.timezone(dt.timedelta(hours=7))
@@ -79,6 +80,7 @@ class TestLineAskWebhook(unittest.TestCase):
         tmp = pathlib.Path(self._tmp.name)
         self.secret = "ask-channel-secret"
         self.sent: list[tuple[str | None, list[dict], str | None]] = []
+        seeded_test_db.copy_to(tmp / "ask.db")
         self.ctx = srv.AppContext(
             root=ROOT,
             db_path=tmp / "ask.db",
