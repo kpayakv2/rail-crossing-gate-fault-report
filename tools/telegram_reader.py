@@ -67,6 +67,11 @@ _TRIAL_RE = re.compile(
     r"|(?:ระหว่าง|กำลัง)\s*(?:การ|ทำการ)?\s*(?:ทดลอง|ทดสอบ|เฝ้าดู)"
     r"|(?:ทดลอง|ทดสอบ)\s*(?:การ)?\s*(?:ใช้(?:งาน|การ)?|เดินเครื่อง)?(?!\S*?(?:แล้ว|ได้|ดี|ปกติ|ผ่าน|เรียบร้อย))(?!\s*(?:แล้ว|ได้|ผ่าน|ปกติ|เรียบร้อย))"
 )
+_WAITING_RE = re.compile(
+    r"รอ\s*(?:การ|ทำการ|เข้า)?\s*(?:ดำเนินการ|แก้ไข|ซ่อม|อะไหล่|จัดซื้อ|จัดหา)"
+    r"|(?:กำลัง|ระหว่าง)\s*(?:การ|ทำการ|เข้า)?\s*(?:ดำเนินการ|แก้ไข|ซ่อม|ตรวจสอบ|จัดซื้อ|จัดหา)"
+    r"|ยังไม่\s*(?:ได้\s*)?(?:รับการ\s*)?(?:ดำเนินการ|แก้ไข|ซ่อม)"
+)
 _NOT_YET_RE = re.compile(r"(?:รอ|กำลัง|ไม่|ไม่ได้|จะ|เพื่อ|หาก|ถ้า|ก่อน)\s*(?:การ|ทำการ|ดำเนินการ)?$")
 _STILL_BROKEN_RE = re.compile(
     r"ยัง(?:คง)?\s*(?:ใช้(?:งาน|การ)?\s*ไม่ได้|เสีย|ชำรุด|ขัดข้อง|ไม่หาย|ไม่ลง|ไม่ขึ้น|งดใช้)|กลับมา\s*(?:เสีย|ชำรุด|ขัดข้อง)"
@@ -167,6 +172,15 @@ def read_report_date(text: str, near: str | None = None) -> str:
     return _date_text(m, near) if m else ""
 
 
+_SECTION_DATE_RE = re.compile(rf"^(?:ณ\s*)?วันที่\s*{_DATE}")
+
+
+def read_section_date(line: str, near: str | None = None) -> str:
+    """วันที่ที่เป็นหัวของส่วนในรายงาน เช่น "ณ วันที่ 25 ธันวาคม 2569 มีรายละเอียดดังนี้" """
+    m = _SECTION_DATE_RE.search(to_arabic(line).strip())
+    return _date_text(m, near) if m else ""
+
+
 def _usable_spans(text: str) -> tuple[list[tuple[int, int]], bool]:
     """(คำว่าใช้งานได้ปกติที่แน่ใจว่าพูดถึงทั้งเครื่องและเพิ่งกลับมาใช้ได้, มีคำที่ไม่แน่ใจ)"""
     sure, unsure = [], False
@@ -202,6 +216,17 @@ def on_trial(text: str) -> bool:
     """บอกว่าแก้ไขแล้ว แต่ยังทดลองใช้หรือยังไม่คืนดี"""
     s = to_arabic(text)
     return bool(_told_fixed(s)) and not _fixed_spans(s)
+
+
+def fixed_but_waiting(text: str) -> bool:
+    """ข้อความเดียวบอกทั้งแก้ไขแล้วและยังรอหรือกำลังแก้ ไม่รู้ว่าอันไหนเป็นของเครื่องนี้"""
+    s = to_arabic(text)
+    return bool(_told_fixed(s)) and says_waiting(s)
+
+
+def says_waiting(text: str) -> bool:
+    """บอกว่ายังรอหรือกำลังแก้ไข ("ดำเนินการแก้ไข เวลา 16.40 น." เล่าว่าลงมือแล้ว จึงไม่นับ)"""
+    return bool(_WAITING_RE.search(to_arabic(text)))
 
 
 def maybe_fixed(text: str) -> bool:

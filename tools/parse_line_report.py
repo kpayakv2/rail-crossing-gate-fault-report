@@ -166,6 +166,9 @@ def far_date_reason(raw: str | None, sent: str | None, max_age_days: int, label:
     return ""
 
 
+BOTH_WAITING_AND_FIXED = "ข้อความบอกทั้งรอหรือกำลังแก้ไข และแก้ไขแล้ว แยกไม่ออกว่าเครื่องนี้ใช้ได้แล้วหรือยัง"
+
+
 def read_item_facts(
     text: str, *, report_date: str = "", received_at: str | None = None, max_age_days: int = DAILY_MAX_AGE_DAYS
 ) -> dict[str, Any]:
@@ -183,6 +186,8 @@ def read_item_facts(
         reasons.append("ข้อความมีโทรเลขยกเลิก แต่บอกว่ายังทดลองใช้หรือยังไม่คืนดี")
     if tgr.maybe_fixed(text) and not closed:
         reasons.append('ข้อความบอกว่า "ใช้งานได้ปกติ" ไม่แน่ใจว่าแก้ไขแล้วทั้งเครื่องหรือไม่')
+    if closed and tgr.fixed_but_waiting(text):
+        reasons.append(BOTH_WAITING_AND_FIXED)
     if broken_again:
         reasons.append("ข้อความบอกว่าแก้ไขแล้ว แต่ยังมีคำว่าเสียหรือใช้ไม่ได้")
     if closed:
@@ -219,6 +224,9 @@ def extract_telegram_and_date(text: str, near: str | None = None) -> tuple[str, 
     """โทรเลขแจ้งขัดข้องและวันที่ (โทรเลขยกเลิกอ่านด้วย read_telegrams)"""
     t = read_telegrams(text, near)
     return t.report, t.report_date
+
+
+SECTION_MAX_AGE_DAYS = 7  # เท่ากับเกณฑ์วันที่ของรายงานประจำวัน
 
 
 def _report_item(
@@ -296,9 +304,9 @@ def parse_daily_report(text: str, gates: list[dict[str, Any]], received_at: str 
     """อ่านรายงานประจำวันทุกรูปแบบที่พบ คืนรายการเครื่องกั้น พร้อมสิ่งที่แยกออกและบรรทัดที่อ่านไม่ออก"""
     norm = to_arabic(text)
     report_date = read_report_date(norm, received_at)
-    entries = drl.read_entries(norm)
+    entries = drl.read_entries(norm, received_at)
     items = [
-        {**_report_item(km, e.text, e.scope, report_date, gates, received_at=received_at, headed=e.headed), **({"details": e.details} if e.details else {})}
+        {**_report_item(km, e.text, e.scope, e.day or report_date, gates, received_at=received_at, headed=e.headed), **({"details": e.details} if e.details else {})}
         for e in entries if e.kind == drl.FAULT for km in e.kms
     ]
     unread = [
@@ -321,6 +329,20 @@ def parse_daily_report(text: str, gates: list[dict[str, Any]], received_at: str 
         "station_count": sum(e.kind == drl.STATION for e in entries),
         "inactive_count": sum(len(e.kms) for e in entries if e.kind == drl.INACTIVE),
     }
+
+
+def parse_sectioned_message(text: str, gates: list[dict[str, Any]], received_at: str | None = None) -> dict[str, Any]:
+    """ข้อความระหว่างวันที่เขียนเป็นส่วนแบบรายงาน อ่านทีละส่วนเหมือนรายงานประจำวัน แต่ไม่นับเป็นการยืนยันข้อมูลประจำวัน
+
+    บรรทัดที่อ่านไม่ออกเข้าคิวเฉพาะที่พูดถึงเครื่องกั้นเสียหรือมี กม.
+    """
+    parsed = parse_daily_report(text, gates, received_at)
+    unread = [u for u in parsed["unread"] if u["kms"] or drl.reports_gate_fault(u["text"])]
+    for it in parsed["items"]:
+        closed_on = it["extra"].get("cancelled_at") if it["extra"].get("cancelled_at_from") == "report" else ""
+        day = closed_on or (it["date"] if it["date_from"] == "report" else "")
+        it["reasons"] += [r for r in [far_date_reason(day, received_at, SECTION_MAX_AGE_DAYS, "วันที่ของรายงาน")] if r]
+    return {**parsed, "unread": unread, "unread_count": len(unread)}
 
 
 def _date_parts(raw: str | None, *, slash: bool) -> tuple[int, int, int] | None:
@@ -1228,6 +1250,8 @@ def generate_proposals_from_ocr_payload(
         if fixed:
             extra.update(cancel_unknown=True, cancelled_at=report_date or None, cancelled_at_from="report" if report_date else "sent")
         said = " ".join(x for x in (raw_sym, raw_cause, raw_work, raw_use, note) if x)
+        if fixed and tgr.says_waiting(said):
+            reasons.append(BOTH_WAITING_AND_FIXED)
         raw_line = " · ".join(x for x in (raw_km, raw_sym, raw_cause, tel if tel != "—" else "", note) if x)
         proposals.append(
             _build_item_proposal(
@@ -1273,6 +1297,8 @@ def generate_proposals_from_ocr_payload(
             far_date_reason(raw_open_date, sent, DAILY_MAX_AGE_DAYS, "วันที่แจ้ง"),
             far_date_reason(raw_close_date, sent, DAILY_MAX_AGE_DAYS, "วันที่ยกเลิก"),
         ]
+        if tgr.says_waiting(sym_cause):
+            reasons.append(BOTH_WAITING_AND_FIXED)
         if close_tel and telegram_key(close_tel) == telegram_key(open_tel):
             reasons.append(f"โทรเลขยกเลิกเป็นเลขเดียวกับโทรเลขแจ้ง ({close_tel})")
         raw_line = " · ".join(x for x in (raw_km, sym_cause, f"เปิด {open_tel}" if open_tel else "", f"ปิด {close_tel}" if close_tel else "") if x)

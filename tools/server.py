@@ -1136,8 +1136,9 @@ def ingest_incident_text_into_db(
         )
 
     aliases = active_gate_aliases(conn, khaeng_name)
-    parsed = plr.parse_line_message(raw_text, gates, received_at)
-    if parsed["items"]:
+    sectioned = drl.is_sectioned(plr.to_arabic(raw_text))
+    parsed = (plr.parse_sectioned_message if sectioned else plr.parse_line_message)(raw_text, gates, received_at)
+    if parsed["items"] or sectioned and (parsed["unread"] or parsed["out_of_service"]):
         generated = plr.generate_proposals_from_daily_report(
             raw_text, gates, open_faults, retired_gates=retired_gates, parsed=parsed, aliases=aliases, received_at=received_at,
         )
@@ -3562,6 +3563,8 @@ def _pattern_report_to_proposal(
         body = "\n".join(str(report.get("raw_text") or "").splitlines()[1:])
         if plr.extract_usability(body) or fields.get("usability") in ("ใช้ไม่ได้", "ใช้ได้บางส่วน") or plr.tgr.on_trial(body):
             reasons.append("แจ้งใช้ได้ แต่เนื้อความบอกว่ายังใช้ไม่ได้ ใช้ได้บางส่วน หรือยังทดลองใช้")
+        if plr.tgr.says_waiting(body):
+            reasons.append(plr.BOTH_WAITING_AND_FIXED)
     extra: dict[str, Any] = {"source": "line_pattern", "line_prefix": report.get("prefix")}
     for key, out_key in (
         ("note", "note_text"), ("repair_detail", "repair_detail"), ("spare_parts", "spare_parts"),

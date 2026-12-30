@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 
 from gate_match import to_arabic
-from telegram_reader import read_telegrams, same_telegram, says_fixed
+from telegram_reader import on_trial, read_section_date, read_telegrams, same_telegram, says_fixed
 
 # ชนิดรายการ
 FAULT = "fault"            # เครื่องกั้นชำรุด (หรือแก้ไขแล้วในวันนั้น)
@@ -38,6 +38,7 @@ class Entry:
     # เหตุการณ์เพิ่มเติมที่เขียนต่อใต้รายการ แยกจาก text เพื่อไม่ให้โทรเลขหรือวันที่ในนี้ไปแทนของรายการ
     details: list[str] = field(default_factory=list)
     headed: bool = False  # อยู่ใต้หัวข้อที่บอกว่าเครื่องกั้นชำรุด
+    day: str = ""  # วันที่ของส่วนที่รายการอยู่ ("ณ วันที่ ...") ว่าง = วันของรายงาน
 
 
 # "กม." เว้นได้เมื่อมีเครื่องหมาย + ส่วนแบบ กม./เสา ต้องมีคำนำหน้า ไม่อย่างนั้นจะปนกับวันที่และเลขโทรเลข
@@ -60,8 +61,12 @@ _TYPE_RE = re.compile(r"^(?:ชนิด\s*)?[กข]\s*\.\s*\d")
 _SCOPE_RE = re.compile(r"(?P<out>นอกทางโครงการทางคู่)|(?P<in>ในเขตโครงการทางคู่)")
 _COUNT_RE = re.compile(r"(?:\d+|-|–|ไม่มี)\s*(?:แห่ง|เครื่อง|รายการ|จุด|สถานี)")
 _TITLE_RE = re.compile(
-    r"ประจำ\s*วัน|^(?:แจ้ง|รายงาน)\s*(?:สถานะ|เครื่องกั้น|แขวง|สสญ)|^(?:แขวง|สสญ)"
+    r"ประจำ\s*วัน|^(?:แจ้ง|รายงาน)\s*(?:สถานะ|สถานการณ์|เครื่องกั้น|แขวง|สสญ)|^(?:แขวง|สสญ)"
 )
+# ขึ้นส่วนใหม่ของรายงาน ไม่ใช่ส่วนต่อของรายการข้างบน
+_SECTION_RE = re.compile(r"^ใน\s*ส่วน(?:ของ)?\s*(?:ระบบ|งาน|อุปกรณ์|เครื่องกั้น|อาณัติ)|^ณ\s*วันที่|รายละเอียด\s*(?:มี\s*)?(?:ดังนี้|ดังต่อไปนี้)\s*:?$")
+# หัวข้อที่บอกจำนวนเครื่องหรือแห่ง เช่น "ข.1 จำนวน 96 แห่ง" "เครื่องกั้นถนนฯ ขัดข้องได้รับการแก้ไขแล้วมีจำนวน 1 เครื่อง"
+_COUNT_LINE_RE = re.compile(r"^(?:[กข]\s*\.\s*\d|เครื่องกั้น|ระบบอาณัติ|อาณัติ).*จำนวน\s*\d+\s*(?:แห่ง|เครื่อง)")
 # วันที่หรือเวลาลอย ๆ: ถ้าอยู่ใต้รายการถือเป็นส่วนต่อของรายการนั้น
 _WHEN_RE = re.compile(r"^(?:วันที่\s*)?\d{1,2}\s*[ก-ฮเ][ก-๙]*\.?(?:[ก-ฮ]\.)?\s*\d{2,4}$|^(?:เวลา\s*)?\d{1,2}[.:]\d{2}\s*น\.?$")
 _CLOSING_RE = re.compile(r"^(?:เรื่อง|เรียน|จึงเรียน|ขอบคุณ|ขอบพระคุณ|ผู้รายงาน|ลงชื่อ|สวัสดี|(?:นะ)?(?:ครับ|ค่ะ)$)")
@@ -419,7 +424,8 @@ def _resolve(status: str | None, text: str, context: str | None, numbered: bool)
     if status == FAULT:
         if context in (INACTIVE, NOT_IN_USE):
             return UNREAD, _WHY_IN_INACTIVE
-        if context == _FIXED and not says_fixed(text):
+        # "แก้ไขแล้วทดลองใช้งาน ยังไม่คืนดี" บอกเองชัดว่าเหตุยังไม่จบ แม้อยู่ใต้หัวข้อแก้ไขแล้ว
+        if context == _FIXED and not says_fixed(text) and not on_trial(text):
             return UNREAD, _WHY_IN_FIXED
         return FAULT, ""
     if status:
@@ -440,6 +446,7 @@ class _Block:
     context: str | None
     scope: str
     in_list: bool = False  # อยู่ใต้บรรทัดสถานีที่รับผิดชอบ
+    day: str = ""
     unclear: str = ""      # เหตุที่ต้องให้คนตรวจแม้อ่านรายการได้
     details: list[str] = field(default_factory=list)
 
@@ -465,7 +472,7 @@ def _takes_detail(block: _Block, body: str) -> bool:
 def _entries_of(block: _Block) -> list[Entry]:
     out = _entries_of_line(block)
     for e in out:
-        e.headed = block.context == FAULT
+        e.headed, e.day = block.context == FAULT, block.day
     if block.unclear:
         for e in out:
             if e.kind == FAULT:
@@ -576,13 +583,22 @@ def _read_fixed_line(m: re.Match[str], item: _Block, item_line: str, rest: list[
     return _PART_OF_ITEM
 
 
-def read_entries(text: str) -> list[Entry]:
-    """อ่านรายงานประจำวัน (เลขอารบิกแล้ว) คืนทุกรายการตามลำดับในข้อความ"""
+def is_sectioned(text: str) -> bool:
+    """ข้อความที่แบ่งเป็นส่วน มีหัวข้อบอกจำนวนหรือขึ้นส่วนใหม่ ต้องอ่านทีละส่วน ไม่ใช่ตัดตาม กม. อย่างเดียว"""
+    lines = [_BULLET_RE.sub("", ln.strip()) for ln in text.splitlines() if ln.strip()]
+    return len(lines) > 1 and any(
+        (_SECTION_RE.search(ln) or _COUNT_LINE_RE.search(ln)) and not _find_kms(ln) for ln in lines
+    )
+
+
+def read_entries(text: str, near: str | None = None) -> list[Entry]:
+    """อ่านรายงานประจำวัน (เลขอารบิกแล้ว) คืนทุกรายการตามลำดับในข้อความ (near = วันส่ง ใช้เติมปีที่ไม่ได้พิมพ์)"""
     blocks: list[_Block | Entry] = []
     current: _Block | None = None
     context: str | None = None
     scope = ""
     in_list = False
+    day = ""
 
     def skip(body: str, why: str, kind: str = SKIPPED) -> None:
         blocks.append(Entry(kind, body, scope=scope, reason=why))
@@ -606,7 +622,13 @@ def read_entries(text: str) -> list[Entry]:
         has_km = bool(_find_kms(body, old_number))
 
         if not has_km:
+            if _SECTION_RE.search(body) and not m_no:
+                day = read_section_date(body, near) or day
+                skip(body, _SKIP_HEADING)
+                current, in_list, context = None, False, None
+                continue
             if current is None and _WHEN_RE.search(body):
+                day = read_section_date(body, near) or day
                 skip(body, _SKIP_TITLE)
                 continue
             fixed_line = _FIXED_LINE_RE.search(body) if current and not m_no else None
@@ -667,7 +689,7 @@ def read_entries(text: str) -> list[Entry]:
         if _TYPE_RE.search(body):
             context = None
         in_list = in_list and not has_km and _is_station_list(body, True)
-        current, item_line = _Block(body, old_number, context, scope, in_list), line
+        current, item_line = _Block(body, old_number, context, scope, in_list, day=day), line
         blocks.append(current)
 
     return _drop_repeats([e for b in blocks for e in ([b] if isinstance(b, Entry) else _entries_of(b))])

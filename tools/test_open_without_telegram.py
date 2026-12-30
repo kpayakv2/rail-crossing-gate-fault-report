@@ -580,6 +580,129 @@ class TestNotAReport(NoTelegramCase):
         self.assertEqual(self.faults(), [])
 
 
+class TestSectionedReport(NoTelegramCase):
+    """รายงานสถานการณ์ที่แยกส่วน เครื่องที่ยังรอแก้มาก่อน แล้วตามด้วยส่วน "แก้ไขแล้ว" (ข้อความแต่งขึ้น)"""
+
+    FIXED_KMS = ("155+833.85", "161+983.70", "165+314.00")
+    AT_MS = 1798246800000  # 26 ธ.ค. 2569 08:00 น.
+
+    def report(self, state: str = "รอดำเนินการแก้ไข", fixed: tuple[str, ...] = FIXED_KMS[:1], mark: str = ".") -> str:
+        items = "".join(
+            f"{i}{mark} เครื่องกั้นฯ กม.{km} (ข.1) (คานหักงอ)\n   - แจ้งขัดข้องเวลา 16.35 น.\n"
+            "   - ดำเนินการแก้ไข เวลา 16.40 น.\n   - คืนดี เวลา 19.40 น.\n"
+            for i, km in enumerate(fixed, 1)
+        )
+        return (
+            "แขวงบำรุงรักษาอาณัติสัญญาณขอนแก่น\nรายงานสถานการณ์\nวันที่ 26 ธันวาคม 2569\n\n"
+            f"ข.1 จำนวน 96 แห่ง  สถานะ  ใช้งานปกติ 95 แห่ง {state} 1 แห่ง\n   - กม.{KM} {state}\n\n"
+            "ในส่วนระบบอาณัติสัญญาณและเครื่องกั้นถนนฯ ขัดข้อง\nณ วันที่ 25 ธันวาคม 2569 มีรายละเอียดดังนี้\n\n"
+            f"เครื่องกั้นถนนฯ ขัดข้องได้รับการแก้ไขแล้วมีจำนวน {len(fixed)} เครื่อง\n{items}\n"
+            "ระบบอาณัติสัญญาณ ขัดข้องได้รับการแก้ไขแล้วมีจำนวน 0 แห่ง\n"
+        )
+
+    def check(self, fixed: tuple[str, ...]) -> None:
+        self.assertEqual([(f["km"], f["cancel_telegram"], f["reported_at"]) for f in self.faults()], [(KM, None, "2026-12-26")])
+        events = self.events()
+        self.assertEqual([(e["km"], e["event_date"]) for e in events], [(km, "2026-12-25") for km in fixed])
+        for e in events:
+            self.assertIn(e["km"], e["detail"])
+            self.assertIn("คืนดี", e["detail"])
+            for other in ("รายงานสถานการณ์", "จำนวน", KM, *(set(self.FIXED_KMS) - {e["km"]})):
+                self.assertNotIn(other, e["detail"])
+        self.assertEqual([p for p in self.proposals() if p["status"] == "pending"], [])
+
+    def test_waiting_gate_is_broken_and_the_next_section_is_fixed(self) -> None:
+        for state in ("รอดำเนินการแก้ไข", "อยู่ระหว่างดำเนินการแก้ไข"):
+            for n in (0, 1, 3):
+                for mark in (".", ")"):
+                    with self.subTest(state=state, fixed=n, mark=mark):
+                        self.doCleanups()
+                        self.setUp()
+                        self.line(self.report(state, self.FIXED_KMS[:n], mark), at_ms=self.AT_MS)
+                        self.check(self.FIXED_KMS[:n])
+
+    def test_open_fault_of_the_waiting_gate_stays_open(self) -> None:
+        self.web_fault()
+        self.line(self.report(), at_ms=self.AT_MS)
+        self.assertEqual([(f["km"], f["cancel_telegram"]) for f in self.faults()], [(KM, None)])
+
+    def test_open_fault_of_the_fixed_gate_is_closed_on_that_day(self) -> None:
+        km = self.FIXED_KMS[0]
+        self.web_fault(km)
+        self.line(self.report(), at_ms=self.AT_MS)
+        self.assertEqual([(f["km"], f["cancelled_at"]) for f in self.faults() if f["cancel_telegram"]], [(km, "2026-12-25")])
+
+    def test_sending_again_adds_nothing(self) -> None:
+        self.line(self.report(), self.report(), at_ms=self.AT_MS)
+        self.check(self.FIXED_KMS[:1])
+
+    def test_switch_is_off(self) -> None:
+        self.conn.execute("UPDATE khaeng_setting SET auto_apply_enabled = 0 WHERE khaeng = ?", (KK,))
+        self.line(self.report(), at_ms=self.AT_MS)
+        self.assertEqual((self.faults(), self.events()), ([], []))
+        self.assertEqual({p["raw_km"]: payload(p)["is_closed_today"] for p in self.proposals()}, {KM: False, self.FIXED_KMS[0]: True})
+
+
+class TestWaitingAndFixedInOneText(NoTelegramCase):
+    """กันพลาด: ข้อความของเครื่องเดียวมีทั้งยังรอแก้และแก้ไขแล้ว ระบบไม่ตัดสินเอง"""
+
+    def waits(self) -> None:
+        self.assertEqual(self.events(), [])
+        self.assertTrue(all(f["cancel_telegram"] is None for f in self.faults()))
+        [p] = [p for p in self.proposals() if p["status"] == "pending"]
+        self.assertIn("รอหรือกำลังแก้ไข", self.why(p))
+
+    def test_nothing_open(self) -> None:
+        for said in ("รอดำเนินการแก้ไข", "อยู่ระหว่างดำเนินการแก้ไข", "กำลังแก้ไข", "รออะไหล่"):
+            with self.subTest(said):
+                self.doCleanups()
+                self.setUp()
+                self.line(f"แขวงขอนแก่น กม.{KM} คานไม่ลง {said}\nรายการอื่นได้รับการแก้ไขแล้ว")
+                self.waits()
+
+    def test_fault_open(self) -> None:
+        self.web_fault()
+        self.line(f"แขวงขอนแก่น กม.{KM} คานไม่ลง รอดำเนินการแก้ไข\nรายการอื่นได้รับการแก้ไขแล้ว")
+        self.waits()
+
+    def test_pattern_message(self) -> None:
+        self.web_fault()
+        self.line(f"แจ้งใช้ได้ แขวงขอนแก่น กม.{KM}\nการซ่อม รออะไหล่")
+        self.waits()
+
+    def test_picture(self) -> None:
+        for data in (
+            {"resolved_items": [{"km": KM, "symptom_or_cause": "คานไม่ลง รอดำเนินการแก้ไข"}]},
+            {"open_fault_items": [{"km": KM, "symptom": "คานไม่ลง", "repair_status": "แก้ไขแล้ว", "note": "รออะไหล่"}]},
+        ):
+            with self.subTest(data):
+                self.doCleanups()
+                self.setUp()
+                self.ocr(**data)
+                self.waits()
+
+    def test_times_of_a_finished_repair_do_not_wait(self) -> None:
+        self.line(f"แขวงขอนแก่น กม.{KM} คานหักงอ แจ้งขัดข้องเวลา 16.35 น. ดำเนินการแก้ไข เวลา 16.40 น. คืนดี เวลา 19.40 น.")
+        self.assertEqual((self.faults(), len(self.events())), ([], 1))
+
+
+class TestSameGateInTheFixedSection(NoTelegramCase):
+    def test_still_on_trial_belongs_to_the_open_fault(self) -> None:
+        tel = "โทรเลข พอ.13 ลว.24 ธ.ค. 69"
+        for opened_with in ("อง.13", "พอ.13"):
+            with self.subTest(opened_with):
+                self.doCleanups()
+                self.setUp()
+                self.web_fault(report_telegram=opened_with)
+                self.daily(
+                    f"เครื่องกั้นชำรุด\n- กม.{KM} คานไม่ลง {tel} กำลังดำเนินการแก้ไข\n"
+                    f"รายการที่แก้ไขแล้ว\n- กม.{KM} คานไม่ลง {tel} แก้ไขแล้วทดลองใช้งาน ยังไม่คืนดี\n"
+                )
+                [f] = self.faults()
+                self.assertEqual((f["report_telegram"], f["cancel_telegram"], f["repair_status"]), (opened_with, None, "กำลังดำเนินการ"))
+                self.assertTrue(all(p["gate_id"] == f["gate_id"] and p["fault_id"] == f["id"] for p in self.proposals()))
+
+
 class TestNumberOrNothing(unittest.TestCase):
     def test_only_real_numbers_are_kept(self) -> None:
         for raw in (None, "", "—", "-", "จากรายงาน LINE", "ไม่มีข้อมูล", "รอโทรเลข", "ยังไม่ได้รับ", "25 ธ.ค. 69"):
