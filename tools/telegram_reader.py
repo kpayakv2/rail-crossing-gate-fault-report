@@ -223,6 +223,11 @@ def is_telegram_number(raw: object) -> bool:
     return bool(re.search(r"\d", s)) and not _NOT_A_NUMBER_RE.search(s) and not _DATE_RE.fullmatch(s)
 
 
+def telegram_or_none(raw: object) -> str | None:
+    """ค่าที่เก็บลงช่องโทรเลขได้: เลขจริง หรือว่าง ไม่เก็บขีดหรือคำอื่นแทนเลข"""
+    return str(raw).strip() if is_telegram_number(raw) else None
+
+
 def telegram_key(raw: object) -> str:
     """เลขโทรเลขสำหรับเทียบว่าเป็นฉบับเดียวกัน ไม่สนช่องว่าง คำนำ และเลขศูนย์ข้างหน้า"""
     if not is_telegram_number(raw):

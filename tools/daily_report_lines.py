@@ -37,6 +37,7 @@ class Entry:
     numbered: bool = False
     # เหตุการณ์เพิ่มเติมที่เขียนต่อใต้รายการ แยกจาก text เพื่อไม่ให้โทรเลขหรือวันที่ในนี้ไปแทนของรายการ
     details: list[str] = field(default_factory=list)
+    headed: bool = False  # อยู่ใต้หัวข้อที่บอกว่าเครื่องกั้นชำรุด
 
 
 # "กม." เว้นได้เมื่อมีเครื่องหมาย + ส่วนแบบ กม./เสา ต้องมีคำนำหน้า ไม่อย่างนั้นจะปนกับวันที่และเลขโทรเลข
@@ -225,6 +226,60 @@ def symptom_words(text: str) -> set[str]:
     return {re.sub(r"\s+", "", m.group(0)) for m in _SYMPTOM_RE.finditer(to_arabic(text))}
 
 
+_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("คานลงแล้วไม่ขึ้น", re.compile(r"(?:คาน\S*?|ลง\S*?)ไม่(?:ยก)?ขึ้น")),
+    ("คานไม่ลง", re.compile(r"คาน\S*?ไม่(?:ยอม)?ลง")),
+    ("คานลงช้า", re.compile(r"ลงช้า")),
+    ("คานหัก", re.compile(r"(?<!ไม่)หัก")),
+    ("คานค้าง", re.compile(r"คาน\S*?ค้าง|" + _STUCK)),
+    ("ไฟวาบไม่ติด", re.compile(r"ไฟ\S*?ไม่ติด")),
+    ("เสียงไม่ดัง", re.compile(r"ไม่ดัง")),
+    ("สายขาด", re.compile(r"สาย\S*?ขาด")),
+    ("ถูกชน", re.compile(r"(?<!ชุม)(?<!เ)ชน(?!ิด|บท|แดน|วน|ะ|ก)|อุบัติเหตุ")),
+)
+
+
+def symptom_kinds(text: str) -> list[str]:
+    """อาการที่ข้อความบอก เป็นชื่อเดียวกันแม้เขียนต่างกัน ใช้ดูว่ามีอาการใหม่หรือไม่"""
+    s = to_arabic(text)
+    return [name for name, rx in _KINDS if rx.search(s)] + (["ถูกโจรกรรม"] if says_theft(s) else [])
+
+
+_BROKEN_RE = re.compile(_SYMPTOM_RE.pattern + r"|ชำรุด|เสีย(?![มวง])|ขัดข้อง|ใช้(?:งาน|การ)?\s*ไม่ได้|งดใช้")
+_NOT_BROKEN_RE = re.compile(r"ไม่(?:ได้)?\s*(?:ชำรุด|เสีย|ขัดข้อง)")
+_ASKING_RE = re.compile(r"หรือไม่|หรือ(?:เปล่า|ยัง)|รึ(?:เปล่า|ยัง)|ไหม(?!้)|มั้ย|มั๊ย|[?？]|ไม่แน่ใจ")
+_GUESS_RE = re.compile(r"(?:น่าจะ|คาดว่า|อาจ(?!ารย์)|สงสัย|ถ้า|หาก|กรณี|ป้องกัน|ซ้อม).*|เคย(?:ถูก|มี)?\S*", re.DOTALL)
+
+_USABLE_RE = re.compile(r"ใช้(?:งาน|การ)?ได้(?!บางส่วน|\s*บางส่วน)|ปกติ")
+
+NOT_CLEARLY_BROKEN = "ข้อความไม่บอกชัดว่าเสีย"
+
+
+def broken_doubt(text: str, *, headed: bool = False, whole: str | None = None) -> str:
+    """เหตุผลที่ยังเปิดเหตุจากข้อความนี้เองไม่ได้ ("" = บอกชัดว่าเครื่องกั้นเสีย)
+
+    headed = อยู่ใต้หัวข้อเครื่องกั้นชำรุด · whole = ข้อความทั้งฉบับของข้อความระหว่างวัน ซึ่งต้องพูดถึงเครื่องกั้น
+    """
+    s = to_arabic(text)
+    if whole is not None:
+        other = _SIGNAL_RE.search(s) and not _GATE_WORD_RE.search(s)
+        if other or not _GATE_WORD_RE.search(to_arabic(whole)):
+            return "ข้อความไม่บอกว่าเป็นเครื่องกั้น อาจเป็นอุปกรณ์อื่นที่ กม. เดียวกัน"
+
+    def broken(t: str) -> bool:
+        t = _NOT_BROKEN_RE.sub(" ", _NO_FAULT_RE.sub(" ", t))
+        return bool(_BROKEN_RE.search(t)) or says_theft(t)
+
+    if _ASKING_RE.search(s):
+        return "ข้อความเป็นคำถามหรือไม่แน่ใจว่าเสีย"
+    if broken(_GUESS_RE.sub(" ", s)):
+        return ""
+    if broken(s):
+        return "ข้อความไม่แน่ใจว่าเสีย หรือพูดถึงเรื่องที่เคยเกิดหรือสมมติ"
+    denied = _NOT_BROKEN_RE.search(s) or _NO_FAULT_RE.search(s) or _USABLE_RE.search(s)
+    return "" if headed and not denied else NOT_CLEARLY_BROKEN
+
+
 def reports_gate_fault(text: str) -> bool:
     """ข้อความบอกอาการชำรุดของเครื่องกั้น (ไม่ใช่อุปกรณ์สัญญาณ)"""
     return says_fault(text) and bool(_GATE_WORD_RE.search(text))
@@ -409,6 +464,8 @@ def _takes_detail(block: _Block, body: str) -> bool:
 
 def _entries_of(block: _Block) -> list[Entry]:
     out = _entries_of_line(block)
+    for e in out:
+        e.headed = block.context == FAULT
     if block.unclear:
         for e in out:
             if e.kind == FAULT:

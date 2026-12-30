@@ -217,18 +217,19 @@ class TestLineAskWebhook(unittest.TestCase):
         self.assertIn("หมดอายุ", self.last_text())
         self.assertEqual(self.proposals(), [])
 
-    def test_unanswered_question_becomes_pending_review_after_timeout(self) -> None:
+    def test_unanswered_question_is_saved_with_the_missing_field_unknown(self) -> None:
         self.text(FULL.replace("จัดคนเฝ้า จัดแล้ว\n", ""))
         self.text("สวัสดีครับ", minutes=srv.ASK_TTL_MINUTES + 1)
         p = self.proposals()
         self.assertEqual(len(p), 1)
-        self.assertEqual(p[0]["status"], "pending")
+        # รู้เครื่องและชัดว่าเสีย ไม่ต้องรอคน ช่องที่ขาดเป็นยังไม่ระบุ (issue #61)
+        self.assertEqual((p[0]["status"], json.loads(p[0]["proposed_payload_json"])["watchkeeper_status"]), ("auto_applied", "ยังไม่ระบุ"))
 
 
 class TestLineAskWithoutToken(unittest.TestCase):
     """ยังไม่ใส่ LINE_CHANNEL_ACCESS_TOKEN: ทำแบบเดิม ข้อความไม่ครบเป็นข้อเสนอรอคนตรวจทันที ไม่ค้างรอคำตอบ"""
 
-    def test_incomplete_message_goes_straight_to_review(self) -> None:
+    def test_incomplete_message_is_saved_without_asking(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         saved = srv.os.environ.pop("LINE_CHANNEL_ACCESS_TOKEN", None)
@@ -246,7 +247,7 @@ class TestLineAskWithoutToken(unittest.TestCase):
             res = srv._advance_ask(conn, ask_id=None, line_message_id=int(cur.lastrowid), report=report, group_id=GROUP,
                                    sender_user_id=USER, received_at="2026-12-14T06:30:00+07:00", can_ask=ctx.can_ask_back())
             self.assertIsNone(res["message"])
-            self.assertEqual([p["status"] for p in res["created"]], ["pending"])
+            self.assertEqual([p["status"] for p in res["created"]], ["auto_applied"])
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM line_ask").fetchone()[0], 0)
         finally:
             conn.close()

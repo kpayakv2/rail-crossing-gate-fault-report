@@ -300,23 +300,13 @@ class TestPrototypeEndToEnd(unittest.TestCase):
         self.assertEqual(flex_reply["type"], "flex")
         self.assertEqual(flex_reply["contents"]["header"]["backgroundColor"], "#1B365D")
 
-        # ข้อความยังไม่ครบโทรเลข -> รอคนตรวจบนเว็บ ยังไม่เข้าตะกร้า (เฉพาะยืนยันแล้วถึงเข้าตะกร้า)
+        # ยังไม่มีโทรเลข -> เปิดเหตุทันทีโดยเว้นช่องโทรเลขว่าง + เข้าตะกร้า 1 แถว (issue #61)
         conn = self.proto_ctx.connect()
         try:
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM app_basket").fetchone()[0], 0)
-            pending_prop = conn.execute("SELECT id FROM proposal WHERE status = 'pending'").fetchone()
-            self.assertIsNotNone(pending_prop)
-            # คนแขวงยืนยันข้อเสนอในโปรโตไทป์ -> เปิดเหตุขัดข้อง + เข้าตะกร้า 1 แถว
-            srv._apply_proposal_review(
-                conn,
-                pending_prop["id"],
-                action="confirm",
-                actor="เจ้าหน้าที่อยุธยา",
-                account_username="ayutthaya",
-                session_khaeng="อยุธยา",
-            )
-            conn.commit()
+            self.assertEqual(conn.execute("SELECT report_telegram FROM fault").fetchall()[0][0], None)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM app_basket").fetchone()[0], 1)
             b1 = conn.execute("SELECT * FROM app_basket ORDER BY id DESC LIMIT 1").fetchone()
+            self.assertEqual((b1["tg1_no"], b1["tg1_date"]), (None, None))
             self.assertEqual((b1["action"], b1["level"], b1["point_id"]), ("open", "top", None),
                              "ทะเบียนร่างไม่มี PointID ต้องเว้นว่าง ห้ามใช้ กม. แทน")
         finally:
@@ -503,15 +493,16 @@ class TestPrototypeEndToEnd(unittest.TestCase):
     def _state(self) -> dict:
         return json.loads(self._get("/api/proto/state")[1])
 
-    def _send_fault_without_telegram(self, km: str, minutes: float) -> None:
+    def _send_fault_to_review(self, km: str, minutes: float) -> None:
+        """แจ้งเสียที่ช่องโทรเลขอ่านไม่ออก ต้องรอคนตรวจ"""
         self._send_text(
-            f"แจ้งเสีย แขวงอยุธยา กม.{km}\nอาการ ไฟวาบไม่ติด\nสภาพการใช้งาน ใช้ได้\nจัดคนเฝ้า ยังไม่จัด",
+            f"แจ้งเสีย แขวงอยุธยา กม.{km}\nอาการ ไฟวาบไม่ติด\nสภาพการใช้งาน ใช้ได้\nจัดคนเฝ้า ยังไม่จัด\nโทรเลข เลขเลือน 1 ตัว",
             minutes=minutes,
         )
 
     def test_proto_state_lists_pending_proposals(self) -> None:
         self.assertEqual(self._state()["proposals"], [])
-        self._send_fault_without_telegram("70+578.25", 0)
+        self._send_fault_to_review("70+578.25", 0)
         props = self._state()["proposals"]
         self.assertEqual(len(props), 1)
         p = props[0]
@@ -524,7 +515,7 @@ class TestPrototypeEndToEnd(unittest.TestCase):
         self.assertNotIn(USER, dumped)
 
     def test_proto_confirm_proposal_opens_fault_and_queues_basket(self) -> None:
-        self._send_fault_without_telegram("70+578.25", 0)
+        self._send_fault_to_review("70+578.25", 0)
         pid = self._state()["proposals"][0]["id"]
         with mock.patch.object(self.proto_ctx, "schedule_basket_sync") as sched:
             status, body = self._post_json(f"/api/proto/proposals/{pid}/review", {"action": "confirm"})
@@ -541,7 +532,7 @@ class TestPrototypeEndToEnd(unittest.TestCase):
         self.assertEqual(len(self._state()["app_basket"]), 1)
 
     def test_proto_dismiss_proposal_creates_nothing(self) -> None:
-        self._send_fault_without_telegram("70+578.25", 0)
+        self._send_fault_to_review("70+578.25", 0)
         pid = self._state()["proposals"][0]["id"]
         status, body = self._post_json(
             f"/api/proto/proposals/{pid}/review", {"action": "dismiss", "review_note": "ข้อมูลทดสอบ"}
@@ -560,7 +551,7 @@ class TestPrototypeEndToEnd(unittest.TestCase):
             prod_pending = conn.execute("SELECT COUNT(*) FROM proposal WHERE status = 'pending'").fetchone()[0]
         finally:
             conn.close()
-        self._send_fault_without_telegram("70+578.25", 0)
+        self._send_fault_to_review("70+578.25", 0)
         pid = self._state()["proposals"][0]["id"]
         self._post_json(f"/api/proto/proposals/{pid}/review", {"action": "confirm"})
         conn = self.prod_ctx.connect()

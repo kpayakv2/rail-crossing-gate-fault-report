@@ -7,6 +7,7 @@ A khaeng user opens a new เหตุขัดข้อง by picking a เค�
 - `report-pick` searches by กม. or station, then picks a gate from `#selRepGate`.
 - `report-save` stores a new fault and shows the green banner.
 - `report-validate` blocks a save with missing fields and lists them in a red banner.
+- `report-no-telegram` opens a fault without a number when `#chkRepNoTel` is ticked. The fault is stored with `report_telegram` NULL and shows the badge `รอโทรเลข`.
 - `report-one-open` refuses a second open fault on the same gate (amber banner in the UI, 409 from the API).
 - `report-scope` lets a khaeng account report only its own khaeng's gates (403 otherwise). `hq` cannot report (403).
 
@@ -38,6 +39,6 @@ Preconditions:
 - Typing in the search box does not change the picked gate. The old pick stays until you choose an option. Assert `#repPicked`, not the search text.
 - Every fill or chip click re-renders the form. Values persist in app state, but refs go stale. Run `find` again before the next action.
 - The API needs `actor` or `recorder_name` (the UI sends both from `ชื่อผู้บันทึก`). Without one it returns 400 "กรุณาระบุชื่อผู้บันทึกก่อนบันทึก" before it checks permissions, so a missing name hides a 403.
-- Required API fields: `gate_id report_telegram reported_at symptom cause usability watchkeeper_status repair_status`. `reported_at` is ISO (`2026-12-14`). The UI converts the Thai date.
+- Required API fields: `gate_id report_telegram` (or `telegram_pending: true`) `reported_at symptom cause usability watchkeeper_status repair_status`. `reported_at` is ISO (`2026-12-14`). The UI converts the Thai date.
 - A telegram number that matches another fault of the same khaeng shows `#repTelWarn`, and saving asks a `confirm()`. Accept it to save anyway.
 - A gate whose status is `ยกเลิกแล้ว` cannot take a fault (400).

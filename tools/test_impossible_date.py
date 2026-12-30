@@ -314,7 +314,8 @@ class TestStuckAsks(DbCase):
         self.expire()
         self.assertEqual(self.statuses(), ["expired", "expired"])
         bad, other = self.proposals()
-        self.assertEqual((bad["status"], other["status"]), ("pending", "pending"))
+        # หมดเวลาถามแล้ว: ข้อความที่ชัดบันทึกเลย (issue #61) ที่อ่านวันที่ไม่ได้ยังรอคน
+        self.assertEqual((bad["status"], other["status"]), ("pending", "auto_applied"))
         self.assertIn("อ่านวันที่ไม่ได้", bad["payload"]["review_reason"])
 
     def test_broken_row_goes_to_review_and_does_not_block_others(self) -> None:
@@ -329,7 +330,7 @@ class TestStuckAsks(DbCase):
         for p, text in ((a, "ข้อความจำลอง ก"), (b, "ข้อความจำลอง ข")):
             self.assertEqual((p["status"], p["raw_text"], p["khaeng_name"]), ("pending", text, "ขอนแก่น"))
             self.assertIn("บันทึกเองไม่สำเร็จ", p["payload"]["review_reason"])
-        self.assertEqual(ok["status"], "pending")
+        self.assertEqual(ok["status"], "auto_applied")
         self.expire()
         self.assertEqual(len(self.proposals()), 3)
 

@@ -67,6 +67,7 @@ class TestInitDb(unittest.TestCase):
             "station",
             "station_item",
             "gate_alias",
+            "gate_event",
         }
         self.assertEqual(tables, expected)
 

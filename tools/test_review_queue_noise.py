@@ -336,9 +336,9 @@ class TestQueue(unittest.TestCase):
         self.assertEqual((pl["report_telegram"], pl["reported_at"]), ("ทด.1", "1 ธ.ค. 69"))
         self.assertEqual(self.ingest(self.item(THEFT + "\n"), auto=True)["created_proposals"], [])
 
-    def test_detail_telegram_does_not_make_an_item_auto_apply(self) -> None:
+    def test_detail_telegram_is_not_the_report_telegram(self) -> None:
         [p] = self.ingest(self.item(THEFT + "\n", tel=""), auto=True)["created_proposals"]
-        self.assertEqual((p["status"], self.payload(p)["report_telegram"]), ("pending", "—"))
+        self.assertEqual((p["status"], self.payload(p)["report_telegram"]), ("auto_applied", "—"))
 
     def test_new_detail_on_an_open_fault_waits_for_a_person_once(self) -> None:
         for action in ("confirm", "dismiss"):

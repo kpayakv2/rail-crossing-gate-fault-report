@@ -447,9 +447,19 @@ def missing_fields(report: dict[str, Any], ctx: dict[str, Any] | None = None) ->
             missing.append(k)
     if kind == "progress" and not any(fields.get(k) for k in PROGRESS_ANY):
         missing.append("progress_any")
-    if kind == "close" and close_target(report, ctx) == "fault" and not fields.get("telegram"):
+    if kind == "close" and close_target(report, ctx) == "fault" and not fields.get("telegram") and ctx.get("has_open_fault", True):
         missing.append("telegram")
     return missing
+
+
+def clear_without_asking(report: dict[str, Any], ctx: dict[str, Any]) -> bool:
+    """กรอกไม่ครบแต่รู้เครื่องและชัดว่าเสียหรือใช้ได้แล้ว บันทึกได้เลยโดยช่องที่ขาดเป็นยังไม่ระบุ (issue #61)"""
+    if report.get("asset") or not ctx.get("gate_id"):
+        return False
+    missing, fields = missing_fields(report, ctx), report.get("fields", {})
+    if report.get("kind") == "open_fault":
+        return not any(fields.get(k) for k in missing)  # มีค่าแต่ไม่รู้จัก ให้คนดู
+    return report.get("kind") == "close" and close_target(report, ctx) == "fault" and missing in ([], ["telegram"])
 
 
 def close_target(report: dict[str, Any], ctx: dict[str, Any]) -> str | int | None:

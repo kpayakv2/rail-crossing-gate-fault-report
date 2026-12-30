@@ -347,5 +347,164 @@ class TestNothingLeftForNextAccount(WebFormCase):
         self.assertEqual(out, ["ร่าง", "คนแรก"])
 
 
+class TestFormsWithoutTelegram(WebFormCase):
+    """issue #61: แจ้ง เติมเลขทีหลัง และปิดได้ แม้ยังไม่มีเลขโทรเลข"""
+
+    def fault(self, fid: int) -> dict:
+        return self.sql("SELECT * FROM fault WHERE id = ?", (fid,))[0]
+
+    def newest(self) -> dict:
+        return self.sql("SELECT * FROM fault ORDER BY id DESC LIMIT 1")[0]
+
+    def test_report_without_a_number(self) -> None:
+        out = self.drive(
+            """
+            await p.go('report');
+            const r = { start: p.has('#chkRepNoTel') };
+            await fillReport(p, args.gate, '');
+            await p.click('#btnSaveNewIncident');
+            r.refused = [faultPosts(p).length, p.html().includes('ยังไม่มีเลขโทรเลข')];
+            await p.click('#chkRepNoTel');
+            r.date = p.value('inpRepDate');
+            await p.click('#btnSaveNewIncident');
+            r.post = faultPosts(p).at(-1);
+            r.ticked = /id="chkRepNoTel"[^>]*checked/.test(p.html());
+            await p.go('khaeng'); r.list = p.html().includes('รอโทรเลข');
+            await p.go('close'); await p.click('.btn-pick-close', { id: String(args.next) }); r.close = p.html().includes('รอโทรเลข');
+            r.bad = /แจ้งขัดข้อง (null|undefined|—)|แจ้ง (null|undefined)/.test(p.html());
+            return r;
+            """,
+            gate=self.free_gates[0], next=self.sql("SELECT seq + 1 AS n FROM sqlite_sequence WHERE name = 'fault'")[0]["n"],
+        )
+        self.assertEqual((out["start"], out["refused"], out["date"]), (True, [0, True], "27 ธ.ค. 69"))
+        self.assertEqual((out["post"]["status"], out["post"]["body"]["telegram_pending"]), (201, True))
+        self.assertEqual((out["ticked"], out["list"], out["close"], out["bad"]), (False, True, True, False))
+        f = self.newest()
+        self.assertEqual((f["report_telegram"], f["reported_at"], f["reported_at_from"]), (None, "2026-12-27", "web"))
+        self.assertEqual(self.sql("SELECT related_telegram FROM fault_progress WHERE fault_id = ?", (f["id"],)), [{"related_telegram": None}])
+        self.assertEqual(self.sql("SELECT tg1_no, tg1_date FROM app_basket ORDER BY id DESC LIMIT 1"), [{"tg1_no": None, "tg1_date": None}])
+
+    def test_ticking_drops_a_half_typed_number(self) -> None:
+        out = self.drive(
+            """
+            await p.go('report'); await fillReport(p, args.gate, 'ทด');
+            await p.click('#chkRepNoTel'); await p.click('#btnSaveNewIncident');
+            return faultPosts(p).at(-1).status;
+            """, gate=self.free_gates[0])
+        self.assertEqual((out, self.newest()["report_telegram"]), (201, None))
+
+    def test_words_are_not_a_number(self) -> None:
+        out = self.drive(
+            """
+            await p.go('report'); await fillReport(p, args.gate, 'รอเลข'); await p.click('#btnSaveNewIncident');
+            return [faultPosts(p).map(x => x.status), p.has('#repErr'), p.value('inpRepDetail')];
+            """, gate=self.free_gates[0])
+        self.assertEqual(out, [[], True, "ทดสอบ"])
+
+    def test_add_the_number_later(self) -> None:
+        fid, other = self.open_ids[:2]
+        self.sql("UPDATE fault SET report_telegram = NULL, reported_at = '2026-12-20', reported_at_from = 'report' WHERE id = ?", (fid,))
+        self.sql("UPDATE fault SET report_telegram = 'ทด.55' WHERE id = ?", (other,))
+        before = self.fault(fid)
+        out = self.drive(
+            """
+            await p.go('close'); await p.click('.btn-pick-close', { id: args.fid });
+            const r = { from: p.html().includes('วันจากรายงาน') };
+            p.type('inpAddTel', 'รอ'); await p.click('#btnAddTel'); r.words = p.posts.filter(x => /progress/.test(x.url)).length;
+            p.type('inpAddTel', 'ทด.55'); p.answer = false; await p.click('#btnAddTel'); r.asks = p.asks.length; r.kept = p.value('inpAddTel'); p.answer = true;
+            p.type('inpAddTel', 'ทด.77'); p.type('inpAddTelDate', '19 ธ.ค. 69'); await p.click('#btnAddTel');
+            r.status = p.posts.at(-1).status; r.gone = !p.has('#inpAddTel'); r.shown = p.html().includes('ทด.77');
+            await p.click('.btn-pick-close', { id: args.other }); r.otherHas = p.has('#inpAddTel');
+            return r;
+            """, fid=fid, other=other)
+        self.assertEqual(out, {"from": True, "words": 0, "asks": 1, "kept": "ทด.55", "status": 200, "gone": True, "shown": True, "otherHas": False})
+        after = self.fault(fid)
+        self.assertEqual((after["report_telegram"], after["reported_at"], after["reported_at_from"]), ("ทด.77", "2026-12-19", "telegram"))
+        for col in ("repair_status", "usability", "watchkeeper_status", "symptom"):
+            self.assertEqual(after[col], before[col])
+
+    def test_close_says_what_is_missing_then_lets_go(self) -> None:
+        fid = self.open_ids[0]
+        out = self.drive(
+            """
+            await p.go('close'); await p.click('.btn-pick-close', { id: args.fid });
+            const closes = () => p.posts.filter(x => /close$/.test(x.url));
+            await p.click('#btnCloseJob');
+            const r = { noDate: [p.has('#btnCloseIncomplete'), closes().length] };
+            p.type('inpCloseDate', '27 ธ.ค. 69'); await p.click('#btnCloseJob');
+            const banner = p.html().split('id="closeMissing"')[1] || '';
+            r.missing = ['เลขที่โทรเลขยกเลิกขัดข้อง', 'รายละเอียดการซ่อม'].map(w => banner.includes(w)); r.held = closes().length;
+            await p.click('#btnCloseIncomplete');
+            r.post = closes().at(-1); r.form = closeForm(p);
+            await p.go('gate');
+            return r;
+            """, fid=fid)
+        self.assertEqual((out["noDate"], out["missing"], out["held"], out["post"]["status"], out["form"]), ([False, 0], [True, True], 0, 200, ""))
+        f = self.fault(fid)
+        self.assertEqual((f["cancel_telegram"], f["repair_detail"], f["cancelled_at"]), ("ไม่มีข้อมูล", "ไม่มีข้อมูล", "2026-12-27"))
+
+    def test_history_and_missing_facts_on_gate_page(self) -> None:
+        gid = self.free_gates[0]
+        self.sql("INSERT INTO gate_event (gate_id, event_date, date_from, detail, recorded_by, recorded_at) VALUES (?, '2026-12-20', 'report', 'ทดสอบ <b>ใช้ได้แล้ว', 'system', '2026-12-20')", (gid,))
+        self.sql("INSERT INTO fault (gate_id, report_telegram, reported_at, symptom, cause, usability, watchkeeper_status, repair_status, cancel_telegram, cancelled_at,"
+                 " repair_detail, source_channel, created_by, created_at, updated_by, updated_at) VALUES (?, NULL, '2026-12-01', 'คานไม่ลง', 'ไม่ทราบสาเหตุ', 'ใช้ไม่ได้',"
+                 " 'จัดแล้ว', 'แก้ไขแล้ว', 'ไม่มีข้อมูล', '2026-12-02', 'ไม่มีข้อมูล', 'web', 'x', '2026-12-01', 'x', '2026-12-02')", (gid,))
+        km = self.sql("SELECT km FROM gate WHERE id = ?", (gid,))[0]["km"]
+        out = self.drive(
+            """
+            await p.go('report'); await p.go('gate'); p.type('inpGateSearch', args.km); p.type('selGateKm', String(args.gid)); await p.settle();
+            const h = p.html();
+            return [h.includes('ทดสอบ &lt;b&gt;ใช้ได้แล้ว'), h.includes('ไม่มีเลขโทรเลข'), /ยังขาด[^<]*โทรเลขแจ้ง[^<]*โทรเลขยกเลิก[^<]*รายละเอียดการซ่อม/.test(h), /แจ้ง (null|undefined|—)/.test(h)];
+            """, gid=gid, km=km)
+        self.assertEqual(out, [True, True, True, False])
+
+
+class TestApiWithoutTelegram(WebFormCase):
+    def post(self, url: str, body: dict) -> dict:
+        return self.drive(
+            """
+            const login = await fetch(args.base + args.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: p.cookie }, body: JSON.stringify(args.data) });
+            return { status: login.status, ...(await login.json()) };
+            """, base=self.base_url, url=url, data={"recorder_name": "ทดสอบ", **body})
+
+    def report(self, **kw: object) -> dict:
+        return self.post("/api/faults", {
+            "gate_id": self.free_gates[0], "reported_at": "27 ธ.ค. 69", "symptom": "คานไม่ลง", "cause": "ระบบไฟฟ้า", "usability": "ใช้ไม่ได้",
+            "watchkeeper_status": "จัดแล้ว", "repair_status": "รออะไหล่", **kw})
+
+    def test_create(self) -> None:
+        self.assertEqual(self.report()["status"], 400)
+        self.assertEqual(self.report(report_telegram="รอเลข")["status"], 400)
+        self.assertEqual(self.report(report_telegram="—", telegram_pending=True)["status"], 201)
+        again = self.report(report_telegram="ทด.8")
+        self.assertEqual(again["status"], 409)
+        self.assertNotIn("None", again["error"])
+
+    def test_number_already_there_is_not_replaced(self) -> None:
+        fid = self.open_ids[0]
+        self.sql("UPDATE fault SET report_telegram = 'ทด.1' WHERE id = ?", (fid,))
+        self.assertEqual(self.post(f"/api/faults/{fid}/progress", {"report_telegram": "ทด.2"})["status"], 409)
+        self.assertEqual(self.post(f"/api/faults/{fid}/progress", {"related_telegram": "—"})["status"], 200)
+        self.assertEqual(self.sql("SELECT report_telegram FROM fault WHERE id = ?", (fid,)), [{"report_telegram": "ทด.1"}])
+        self.assertEqual(self.sql("SELECT related_telegram FROM fault_progress ORDER BY id DESC LIMIT 1"), [{"related_telegram": None}])
+
+    def test_number_fills_an_old_dash(self) -> None:
+        fid = self.open_ids[0]
+        self.sql("UPDATE fault SET report_telegram = '—', reported_at = '2026-12-20' WHERE id = ?", (fid,))
+        self.assertEqual(self.post(f"/api/faults/{fid}/progress", {"report_telegram": "รอ"})["status"], 400)
+        self.assertEqual(self.post(f"/api/faults/{fid}/progress", {"report_telegram": "ทด.2", "report_telegram_date": "31 พ.ย. 69"})["status"], 400)
+        r = self.post(f"/api/faults/{fid}/progress", {"report_telegram": "ทด.2"})
+        self.assertEqual((r["status"], r["fault"]["report_telegram"], r["fault"]["reported_at"]), (200, "ทด.2", "2026-12-20"))
+
+    def test_close(self) -> None:
+        fid = self.open_ids[0]
+        url = f"/api/faults/{fid}/close"
+        self.assertEqual(self.post(url, {"cancelled_at": "28 ธ.ค. 69"})["status"], 400)
+        self.assertEqual(self.post(url, {"allow_incomplete": True})["status"], 400)
+        self.assertEqual(self.post(url, {"cancelled_at": "28 ธ.ค. 69", "cancel_telegram": "รอเลข", "repair_detail": "x"})["status"], 400)
+        r = self.post(url, {"cancelled_at": "28 ธ.ค. 69", "cancel_telegram": "รอเลข", "repair_detail": "เปลี่ยนฟิวส์", "allow_incomplete": True})
+        self.assertEqual((r["status"], r["fault"]["cancel_telegram"], r["fault"]["repair_detail"]), (200, "ไม่มีข้อมูล", "เปลี่ยนฟิวส์"))
+
+
 if __name__ == "__main__":
     unittest.main()
