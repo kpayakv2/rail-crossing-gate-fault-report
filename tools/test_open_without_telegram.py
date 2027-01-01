@@ -686,6 +686,43 @@ class TestWaitingAndFixedInOneText(NoTelegramCase):
         self.assertEqual((self.faults(), len(self.events())), ([], 1))
 
 
+class TestClosingDateAfterTheTime(NoTelegramCase):
+    """โทรเลขยกเลิกที่เขียนเวลาก่อนวันที่ เช่น "คืนดี กข.5 10.30น.23 ธ.ค.69" วันปิดคือวันในข้อความ ไม่ใช่วันของรายงาน"""
+
+    def test_fault_is_closed_on_the_day_in_the_text(self) -> None:
+        for said in (
+            "แก้ไขแล้ว 22/12/69  คืนดี กข.5 10.30น.23 ธ.ค.69",
+            "แก้ไขแล้ว คืนดี ท.นสน.กข.5 เวลา10.30น.ลว.23 ธ.ค.69",
+            "แก้ไขแล้ว กข.5 เวลา 10.30 น. วันที่ 23 ธ.ค. 69",
+            "แก้ไขแล้ว กข.5 ลว.23 ธ.ค. 69 เวลา 10.30 น.",
+        ):
+            with self.subTest(said):
+                self.doCleanups()
+                self.setUp()
+                self.web_fault(report_telegram="กข.4", reported_at="2026-12-22")
+                self.daily(f"1) กม.{KM} คานไม่ลง โทรเลข กข.4 {said}\n")
+                [f] = self.faults()
+                self.assertIn("กข.5", f["cancel_telegram"] or "")
+                self.assertEqual(f["cancelled_at"], "2026-12-23")
+
+    def test_far_or_impossible_day_waits_for_a_person(self) -> None:
+        for day in ("31 พ.ย. 69", "29 ธ.ค. 69"):
+            with self.subTest(day):
+                self.doCleanups()
+                self.setUp()
+                self.web_fault(report_telegram="กข.4", reported_at="2026-12-22")
+                [p] = self.daily(f"1) กม.{KM} คานไม่ลง โทรเลข กข.4 แก้ไขแล้ว คืนดี กข.5 10.30 น. {day}\n")
+                self.assertEqual((p["status"], self.faults()[0]["cancel_telegram"]), ("pending", None), self.why(p))
+
+    def test_both_telegrams_keep_their_own_day(self) -> None:
+        t = plr.read_telegrams("โทรเลข กข.4 17.30 น. ลว.22 ธ.ค.69  แก้ไขแล้ว กข.5 เวลา 10.30น.ลว. 23/12/69", "2026-12-25")
+        self.assertEqual((t.report, t.report_date, t.cancel, t.cancel_date), ("กข.4", "22 ธ.ค. 69", "กข.5", "23 ธ.ค. 69"))
+
+    def test_report_telegram_does_not_take_that_day(self) -> None:
+        t = plr.read_telegrams("โทรเลข กข.4 เวลา 09.00 น. วันที่ 23 ธ.ค. 69 แก้ไขแล้ว", "2026-12-25")
+        self.assertEqual((t.report, t.report_date), ("กข.4", ""))
+
+
 class TestSameGateInTheFixedSection(NoTelegramCase):
     def test_still_on_trial_belongs_to_the_open_fault(self) -> None:
         tel = "โทรเลข พอ.13 ลว.24 ธ.ค. 69"

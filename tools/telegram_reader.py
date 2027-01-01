@@ -42,6 +42,7 @@ _DATED = r"(?:ลว|ลงวันที่|ลง|เมื่อ(?:วัน
 _DATE_AFTER_RE = re.compile(rf"[\s,(]*(?:{_DATED}[\s.:]*{_ODD_DATE}|{_DATED}?[\s.:]*{_DATE})")
 _DATE_AFTER_KNOWN_RE = re.compile(rf"[\s,(]*{_DATED}?[\s.:]*{_DATE}")
 _TIME_AFTER_RE = re.compile(r"[\s,)]*(?:เวลา\s*)?(\d{1,2}[.:]\d{2})(?!\d)(?=\s*น|\s|$|[,)])")
+_DATE_AFTER_CLOCK_RE = re.compile(rf"\s*(?:น\.?)?[\s,(]*{_DATED}?[\s.:]*{_DATE}")
 _LOOSE_DATE_RE = re.compile(rf"(?:ชำรุดวันที่|ลงวันที่|ลว)[\s.:]*{_DATE}")
 _REPORT_DAY = r"ประจำ\s*วัน\s*(?:(?:จันทร์|อังคาร|พุธ|พฤหัสบดี|พฤหัส|ศุกร์|เสาร์|อาทิตย์)\s*)?(?:ที่\s*)?"
 _REPORT_DATE_RE = re.compile(rf"{_REPORT_DAY}{_DATE}")
@@ -315,9 +316,13 @@ def _numbers(text: str, near: str | None) -> list[dict]:
             number = f"ท.{number}"
         end = after.end() if after else m.end()
         clock = _TIME_AFTER_RE.match(text, end)
+        # "กข.5 10.30น.31 ธ.ค.69" เขียนเวลาก่อนวันที่
+        late = _DATE_AFTER_CLOCK_RE.match(text, clock.end()) if clock and not after else None
         out.append({
             "number": number, "start": start, "end": clock.end() if clock else end,
             "date": _date_text(after, near) if after else "", "time": clock.group(1) if clock else "",
+            "date_after_time": _date_text(late, near) if late else "",
+            "issued_after_time": bool(late and re.search(r"ลว|ลงวันที่", late.group(0))),
         })
     return out
 
@@ -360,7 +365,10 @@ def read_telegrams(text: str, near: str | None = None) -> Telegrams:
             setattr(out, role, n["number"])
             setattr(out, f"{role}_date", n["date"])
             times[role] = n["time"]
+            if role == "report" and n["issued_after_time"]:
+                out.report_date = n["date_after_time"]
             if role == "cancel":
+                out.cancel_date = n["date"] or n["date_after_time"]
                 out.cancel_sure = sure or bool(out.report)
         elif telegram_key(n["number"]) not in (telegram_key(out.report), telegram_key(out.cancel)):
             out.doubts.append(f"มีโทรเลขหลายฉบับ ยังไม่ได้ใช้ {n['number']}")
