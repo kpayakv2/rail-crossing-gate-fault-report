@@ -447,7 +447,7 @@ class TestServer(unittest.TestCase):
         )
         self.assertEqual(st_539, 200)
 
-        # 3. ยืนยันเคส 241+515 -> 241+515.15 (แก้ไขแล้ววันนี้) -> บันทึกเป็นประวัติเปิดและปิดในวันเดียว เครื่องยังเป็น ปกติ
+        # 3. ยืนยันเคส 241+515 -> 241+515.15 (แก้ไขแล้ววันนี้ ไม่มีโทรเลข ไม่มีเหตุเปิด) -> ประวัติของเครื่อง ไม่สร้างเหตุ เครื่องยังเป็น ปกติ
         st_241, _ = self.request_json("POST", f"/api/proposals/{p_241['id']}/review", {"action": "confirm", "reviewed_by": "กาน"})
         self.assertEqual(st_241, 200)
 
@@ -484,9 +484,8 @@ class TestServer(unittest.TestCase):
 
         gate_241 = next(g for g in boot_after["gates"] if g["km"] == "241+515.15")
         self.assertEqual(gate_241["gate_status"], "ปกติ")
-        f_241 = [f for f in boot_after["faults"] if f["gate_id"] == gate_241["id"]]
-        self.assertEqual(len(f_241), 1)
-        self.assertIsNotNone(f_241[0]["cancel_telegram"])
+        self.assertEqual([f for f in boot_after["faults"] if f["gate_id"] == gate_241["id"]], [])
+        self.assertEqual([e["event_date"] for e in boot_after["gate_events"] if e["gate_id"] == gate_241["id"]], ["2026-11-09"])
 
         gate_481 = next(g for g in boot_after["gates"] if g["km"] == "481+724.00")
         f_481 = next(f for f in boot_after["faults"] if f["gate_id"] == gate_481["id"] and f["cancel_telegram"] is None)
@@ -955,8 +954,8 @@ class TestServer(unittest.TestCase):
                     "khaeng_name": "ขอนแก่น",
                     "report_date": "12 พ.ย. 69",
                     "open_fault_items": [
-                        {"km": "539+715.50", "symptom": "คานลงช้า", "cause": "ระบบไฟฟ้า", "telegram": ""},
-                        {"km": "241+515", "symptom": "คานไม่ลง", "cause": "กลไกคาน", "telegram": ""},
+                        {"km": "539+715.50", "symptom": "อาจจะคานลงช้า", "cause": "ระบบไฟฟ้า", "telegram": ""},
+                        {"km": "241+515", "symptom": "น่าจะคานไม่ลง", "cause": "กลไกคาน", "telegram": ""},
                     ],
                 },
             },
@@ -1954,22 +1953,16 @@ class TestLineIngestRealPatterns(unittest.TestCase):
         self.assertEqual(len(props), 2)
 
         prop_a = next(p for p in props if p["raw_km"] == "537+279.35")
-        self.assertEqual(prop_a["status"], "pending")  # open_date ว่างต้องรอคนตรวจ
+        # ไม่มีเหตุเปิด ไม่มีโทรเลขแจ้งและวันแจ้ง: เก็บเป็นประวัติของเครื่อง ไม่แต่งเหตุหรือวันแจ้งขึ้นมา (issue #61)
+        self.assertEqual(prop_a["status"], "auto_applied")
         payload_a = json.loads(prop_a["proposed_payload_json"])
-        self.assertEqual(payload_a["reported_at"], "10 ธ.ค. 69")
         self.assertEqual(payload_a["close_date"], "10 ธ.ค. 69")
-        self.assertTrue(payload_a.get("open_date_missing"))
+        self.assertTrue(payload_a["history_only"])
         self.assertIn("ไม่ระบุวันแจ้งขัดข้อง", payload_a["note"])
 
         prop_b = next(p for p in props if p["raw_km"] == "539+715.50")
         self.assertEqual(prop_b["status"], "auto_applied")  # วันแจ้ง + วันปิด + โทรเลขครบ ถูกนำเข้าอัตโนมัติ
 
-        st_ca, _ = self.request_json(
-            "POST",
-            f"/api/proposals/{prop_a['id']}/review",
-            {"action": "confirm", "recorder_name": "ผู้ทดสอบ"},
-        )
-        self.assertEqual(st_ca, 200)
         st_cb, _ = self.request_json(
             "POST",
             f"/api/proposals/{prop_b['id']}/review",
@@ -1978,10 +1971,10 @@ class TestLineIngestRealPatterns(unittest.TestCase):
         self.assertEqual(st_cb, 409)
 
         _, boot = self.request_json("GET", "/api/bootstrap")
-        f_a = next(f for f in boot["faults"] if f.get("source_proposal_id") == prop_a["id"])
+        self.assertFalse([f for f in boot["faults"] if f.get("source_proposal_id") == prop_a["id"]])
+        e_a = next(e for e in boot["gate_events"] if e["proposal_id"] == prop_a["id"])
         f_b = next(f for f in boot["faults"] if f.get("source_proposal_id") == prop_b["id"])
-        self.assertEqual(f_a["reported_at"], "2026-12-10")
-        self.assertEqual(f_a["cancelled_at"], "2026-12-10")
+        self.assertEqual((e_a["event_date"], e_a["cancel_telegram"]), ("2026-12-10", "ท.สม.01"))
         self.assertEqual(f_b["reported_at"], "2026-12-06")
         self.assertEqual(f_b["cancelled_at"], "2026-12-07")
 
@@ -2378,7 +2371,7 @@ class TestLevel2AutoApply(unittest.TestCase):
         sample_b64 = self._sample_png_b64()
 
         # 1. ทดสอบเปิดเหตุใหม่ (539+715.50), อัปเดตความคืบหน้าที่มีค่าเปลี่ยน (481+724.00 -> รออะไหล่),
-        #    และข้อยกเว้น (ขาดโทรเลข, กม. ไม่ตรงทะเบียน, เครื่องยกเลิกแล้ว)
+        #    และข้อยกเว้น (โทรเลขไม่มีเลขก็เปิดได้, กม. ไม่ตรงทะเบียนรอคนตรวจ)
         st1, r1 = self.request_json(
             "POST",
             "/api/internal/line-images",
@@ -2429,11 +2422,11 @@ class TestLevel2AutoApply(unittest.TestCase):
             headers=auth_h,
         )
         self.assertEqual(st1, 201)
-        self.assertEqual(r1["auto_applied_count"], 2)
+        self.assertEqual(r1["auto_applied_count"], 3)
         p_by_km = {p["raw_km"]: p for p in r1["created_proposals"]}
         self.assertEqual(p_by_km["539+715.50"]["status"], "auto_applied")
         self.assertEqual(p_by_km["481+724.00"]["status"], "auto_applied")
-        self.assertEqual(p_by_km["241+515"]["status"], "pending")  # ขาดโทรเลข รอคนตรวจ
+        self.assertEqual(p_by_km["241+515"]["status"], "auto_applied")  # ไม่มีโทรเลขก็ถือว่าชำรุดทันที (issue #61)
         self.assertEqual(p_by_km["สทบ.468/11-22"]["status"], "pending")  # กม./เสา ไม่ตรงทะเบียน
 
         # 2. ส่งรายงานถัดไปที่ปิดงาน 539+715.50 (resolved_items มีทั้ง open_date และ close_date)
@@ -2532,7 +2525,9 @@ class TestLevel2AutoApply(unittest.TestCase):
         )
         self.assertEqual(st_conf, 409)
 
-        # 7. ปัดตกแบบกลุ่ม (dismiss-batch) สำหรับ 241+515 และ สทบ.468/11-22
+        # 7. ปัดตกแบบกลุ่ม (dismiss-batch) สำหรับ 241+515 (ย้อนกลับมารอตรวจก่อน) และ สทบ.468/11-22
+        st_u241, _ = self.request_json("POST", f"/api/proposals/{p_by_km['241+515']['id']}/undo", {"recorder_name": "กาน"})
+        self.assertEqual(st_u241, 200)
         st_db, res_db = self.request_json(
             "POST",
             "/api/proposals/dismiss-batch",

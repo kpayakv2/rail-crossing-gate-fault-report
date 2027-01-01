@@ -13,6 +13,7 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
 import daily_report_lines as drl
+import seeded_test_db
 import server as srv
 
 KK = "ขอนแก่น"
@@ -87,6 +88,7 @@ class TestWebhookWithoutKm(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = pathlib.Path(tmp.name)
+        seeded_test_db.copy_to(base / "t.db")
         self.ctx = srv.AppContext(
             root=ROOT, db_path=base / "t.db", images_dir=base / "img", sql_path=base / "t.sql",
             channel_secret="x", internal_secret="y", allow_reset=True,

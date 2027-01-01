@@ -252,7 +252,7 @@
     return {
       repSearch: '', repSelectedGateId: null, repSelectedKm: '',
       repSym: '', repSymOther: '', repUse: '', repGuard: '', repCause: '', repWork: '',
-      repDate: '', repTime: '', repTel: '', repDetail: '', repPoliceNo: '', repDamageParty: '',
+      repDate: '', repTime: '', repTel: '', repNoTel: false, repDetail: '', repPoliceNo: '', repDamageParty: '',
       repFlash: '', repErr: '', repErrs: {}
     };
   }
@@ -263,7 +263,7 @@
     return {
       ...blankProgressForm(),
       closeDate: '', closeTime: '', closeTel: '', closeFix: '', closePart: '', closeQty: '',
-      closeFlash: '', closeErr: '', closeErrs: {}
+      addTel: '', addTelDate: '', closeFlash: '', closeErr: '', closeErrs: {}
     };
   }
   // ตัวอย่างในฟอร์มแจ้งเหตุ ใช้เฉพาะตอนเปิดหน้าเป็นไฟล์เพื่อสาธิต เว็บที่ต่อเซิร์ฟเวอร์ต้องเริ่มว่าง
@@ -357,6 +357,7 @@
     ...blankCloseForm(),
     propErr: {},
     attachErr: {},
+    gateEvents: [], // แจ้งว่าใช้ได้แล้วโดยไม่มีเหตุเปิดค้าง
     closedHistory: {}, // gateId/km -> array of closed logs
     faultTelegrams: [] // โทรเลขแจ้งของทุกเหตุ (รวมที่ปิดแล้ว) ใช้เตือนเลขซ้ำ
   });
@@ -401,6 +402,17 @@
     const kind = { 'ใช้ไม่ได้': 'red', 'ใช้ได้บางส่วน': 'amber', 'ใช้งานได้ปกติ': 'green' }[use] || 'gray';
     return `<span class="pill pill-${kind}">${escapeHtml(use)}</span>`;
   }
+
+  // เลขโทรเลขจริงหรือไม่ เกณฑ์เดียวกับ is_telegram_number ใน tools/telegram_reader.py
+  function hasTel(raw) {
+    const s = toArabic(raw);
+    return /\d/.test(s) && !/รอ(?!ง|\.\s*\d)|ยังไม่|ไม่มี|ไม่ได้|ไม่ทราบ|แก้ไข/.test(s) && !looksLikeDate(s);
+  }
+  // เลขโทรเลขแจ้งที่ใช้แสดง: เหตุเปิดที่ยังไม่มีเลขคือ "รอโทรเลข"
+  const telText = (raw, closed) => (hasTel(raw) ? String(raw) : closed ? 'ไม่มีเลขโทรเลข' : 'รอโทรเลข');
+  const telHtml = raw => (hasTel(raw) ? escapeHtml(raw) : '<span class="pill pill-amber">รอโทรเลข</span>');
+  // วันแจ้งที่ไม่ได้มาจากโทรเลขหรือคนกรอก ต้องบอกให้รู้
+  const dateFromText = from => ({ report: 'วันจากรายงาน', sent: 'วันที่ส่งข้อความ', message: 'วันจากข้อความ' })[from] || '';
 
   // โทรเลขสองเลขเป็นฉบับเดียวกันได้หรือไม่ เกณฑ์เดียวกับ same_telegram ใน tools/telegram_reader.py
   function sameTelegram(a, b) {
@@ -849,7 +861,7 @@
       const g = gateById[f.gate_id];
       if (!g) return;
       state.faultTelegrams.push({
-        khaeng: g.khaeng, km: g.km, tel: f.report_telegram, date: formatThaiShortDate(f.reported_at, false), closed: f.cancel_telegram != null
+        id: f.id, khaeng: g.khaeng, km: g.km, tel: f.report_telegram, date: formatThaiShortDate(f.reported_at, false), closed: f.cancel_telegram != null
       });
       const logs = progByFault[f.id] || [];
       if (f.cancel_telegram == null) {
@@ -873,6 +885,7 @@
           work: f.repair_status,
           tel: f.report_telegram,
           date: formatThaiShortDate(f.reported_at, false),
+          dateFrom: dateFromText(f.reported_at_from),
           reportedAtIso: f.reported_at,
           days: daysSinceDemoRef(f.reported_at),
           lastDays: daysSinceDemoRef(lastRecAt),
@@ -888,7 +901,7 @@
                 when: formatThaiShortDate(l.recorded_at, false),
                 text: `${l.related_telegram ? 'โทรเลข ' + l.related_telegram + ' · ' : ''}${l.repair_status} · ${readUse(l.usability)} · จัดคนเฝ้า: ${l.watchkeeper_status}${l.note ? ' · ' + l.note : ''}`
               }))
-            : [{ when: formatThaiShortDate(f.reported_at, false), text: `แจ้งขัดข้อง ${f.report_telegram} · ${f.symptom} · ${f.repair_status}` }]
+            : [{ when: formatThaiShortDate(f.reported_at, false), text: `แจ้งขัดข้อง ${telText(f.report_telegram)} · ${f.symptom} · ${f.repair_status}` }]
         });
       } else {
         const key = String(g.id);
@@ -903,8 +916,13 @@
         }
         const entry = {
           date: formatThaiShortDate(f.reported_at, true),
-          open: f.report_telegram,
-          close: `${f.cancel_telegram} (${formatThaiShortDate(f.cancelled_at, false)})`,
+          open: telText(f.report_telegram, true),
+          missing: [
+            hasTel(f.report_telegram) ? '' : 'โทรเลขแจ้งขัดข้อง',
+            hasTel(f.cancel_telegram) ? '' : 'โทรเลขยกเลิกขัดข้อง',
+            f.repair_detail && f.repair_detail !== 'ไม่มีข้อมูล' ? '' : 'รายละเอียดการซ่อม'
+          ].filter(Boolean),
+          close: `${telText(f.cancel_telegram, true)} (${formatThaiShortDate(f.cancelled_at, false)})`,
           dur: durTxt,
           sym: f.symptom,
           cause: f.cause,
@@ -921,6 +939,7 @@
     state.incidents = openInc;
     state.closedHistory = closedMap;
     state.registryHistory = boot.registry_history || [];
+    state.gateEvents = boot.gate_events || [];
     state.gateAliases = boot.gate_aliases || [];
     state.proposals = boot.proposals || [];
     state.lineMessages = boot.line_messages || [];
@@ -2105,7 +2124,7 @@
                       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:flex-end;margin-top:4px">
                         <div style="flex:1 1 160px;min-width:0">${field('attachSel' + im.id, `เหตุขัดข้องที่จะผูกกับรูป ${im.id} (เก็บครบ 90 วันหลังปิด)`, attrs => `<select ${attrs} class="sel-attach-fault" data-id="${im.id}" style="min-height:32px;font-size:12px">
                           <option value="">-- เลือกเหตุขัดข้อง --</option>
-                          ${kIncidents.map(inc => `<option value="${inc.id}" ${String(state.attachFaultSel[im.id] || '') === String(inc.id) ? 'selected' : ''}>กม.${escapeHtml(inc.km)} · ${escapeHtml(inc.tel)} (${escapeHtml(inc.sym || inc.cause)})</option>`).join('')}
+                          ${kIncidents.map(inc => `<option value="${inc.id}" ${String(state.attachFaultSel[im.id] || '') === String(inc.id) ? 'selected' : ''}>กม.${escapeHtml(inc.km)} · ${escapeHtml(telText(inc.tel))} (${escapeHtml(inc.sym || inc.cause)})</option>`).join('')}
                         </select>`, { err: state.attachErr[im.id] })}</div>
                         <button type="button" class="btn btn-outline btn-sm btn-attach-fault" data-id="${im.id}">ผูกกับเหตุขัดข้อง<span class="sr-only"> รหัสรูป ${im.id}</span></button>
                       </div>
@@ -2357,7 +2376,7 @@
                     <td>${usePill(r.use)} ${isUrg ? '<span class="pill pill-red">เหตุเร่งด่วน</span>' : ''}${r.autoApplied ? ' <span class="pill pill-blue">นำเข้าอัตโนมัติจาก LINE</span>' : ''}</td>
                     <td>${escapeHtml(r.guard)}</td>
                     <td>${escapeHtml(r.work)}</td>
-                    <td style="white-space:nowrap">${escapeHtml(r.tel)}<div style="font-size:12px;color:var(--muted)">${escapeHtml(r.date)}</div></td>
+                    <td style="white-space:nowrap">${telHtml(r.tel)}<div style="font-size:12px;color:var(--muted)">${escapeHtml(r.date)}</div>${r.dateFrom ? `<div style="font-size:12px;color:var(--muted)">(${r.dateFrom})</div>` : ''}</td>
                     <td class="num"><strong>${r.days} วัน</strong></td>
                     <td>${canEdit ? `<button type="button" class="btn btn-outline btn-sm btn-go-close" data-id="${r.id}">อัปเดต / ปิดงาน<span class="sr-only"> กม.${escapeHtml(r.km)}</span></button>` : '<span class="muted-empty">ดูอย่างเดียว</span>'}</td>
                   </tr>`;
@@ -2415,7 +2434,7 @@
                         try { pl = JSON.parse(p.proposed_payload_json || '{}'); } catch (_) {}
                         const kmTxt = pl.km || p.raw_km || '—';
                         const sumTxt = p.proposal_kind === 'open_fault'
-                          ? `${pl.symptom || '—'} · โทรเลข ${pl.report_telegram || '—'}`
+                          ? (pl.history_only ? 'แจ้งว่าใช้ได้แล้ว ไม่มีเหตุเปิดค้าง เก็บเป็นประวัติของเครื่อง' : `${pl.symptom || 'ยังไม่ระบุ'} · ${hasTel(pl.report_telegram) ? 'โทรเลข ' + pl.report_telegram : 'รอโทรเลข'}`)
                           : (pl.diff_summary || pl.note || 'อัปเดตความคืบหน้า');
                         return `
                           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:#FFF;border:1px solid var(--border);border-radius:8px;font-size:12px">
@@ -2492,7 +2511,7 @@
                           const telV = ed.report_telegram ?? payload.report_telegram ?? '—';
                           const dtV = payload.reported_at || '—';
                           const workV = ed.repair_status ?? payload.repair_status ?? 'รอดำเนินการ';
-                          detailHtml = `${escapeHtml(symV)} · ${escapeHtml(causeV)} · โทรเลข ${escapeHtml(telV)} (${escapeHtml(dtV)}) · ${escapeHtml(workV)}${payload.note ? ' · ' + escapeHtml(payload.note) : ''}`;
+                          detailHtml = `${escapeHtml(symV)} · ${escapeHtml(causeV)} · ${hasTel(telV) ? 'โทรเลข ' + escapeHtml(telV) : 'ไม่มีเลขโทรเลข'} (${escapeHtml(dtV)}${dateFromText(payload.reported_at_from) ? ' ' + dateFromText(payload.reported_at_from) : ''}) · ${escapeHtml(workV)}${payload.note ? ' · ' + escapeHtml(payload.note) : ''}`;
                         } else if (p.proposal_kind === 'fault_progress') {
                           const sumV = payload.diff_summary || payload.note || 'อัปเดตความคืบหน้า';
                           const workV = ed.repair_status ?? payload.repair_status ?? '—';
@@ -2544,7 +2563,7 @@
                           const workCur = ed.repair_status ?? payload.repair_status ?? 'รอดำเนินการ';
                           const noteCur = ed.note ?? payload.note ?? '';
                           const telField = p.proposal_kind === 'fault_progress' ? 'related_telegram' : 'report_telegram';
-                          const telCur = ed[telField] ?? payload[telField] ?? '';
+                          const telCur = ed[telField] ?? (hasTel(payload[telField]) ? payload[telField] : '');
                           const causeCur = ed.cause ?? payload.cause ?? 'ไม่ทราบสาเหตุ';
                           const symCur = ed.symptom ?? payload.symptom ?? '';
                           editBoxHtml = `
@@ -2806,8 +2825,10 @@
 
   // เตือนเมื่อเลขโทรเลขซ้ำกับเหตุของแขวงเดียวกัน ให้คนตัดสินเอง เพราะโทรเลขฉบับเดียวแจ้งหลายเครื่องได้
   function repTelegramWarning() {
-    const khaeng = (repPool()[0] || {}).khaeng;
-    const hits = (state.apiReady ? state.faultTelegrams : state.incidents).filter(f => f.khaeng === khaeng && sameTelegram(f.tel, state.repTel));
+    return state.repNoTel ? '' : sameTelegramWarning((repPool()[0] || {}).khaeng, state.repTel);
+  }
+  function sameTelegramWarning(khaeng, tel) {
+    const hits = (state.apiReady ? state.faultTelegrams : state.incidents).filter(f => f.khaeng === khaeng && sameTelegram(f.tel, tel));
     if (!hits.length) return '';
     const shown = hits.slice(-3).reverse().map(f => `กม.${f.km} (${f.tel} · ${f.date} · ${f.closed ? 'ปิดแล้ว' : 'ยังไม่ยกเลิก'})`).join(', ');
     return `เลขโทรเลขนี้ตรงกับเหตุขัดข้องที่มีอยู่ ${hits.length} เหตุ: ${shown}${hits.length > 3 ? ' และอื่นๆ' : ''}`;
@@ -2877,6 +2898,7 @@
     const closedLogs = (gate.id && state.closedHistory[String(gate.id)]) || state.closedHistory[gate.km] || [];
     const history = state.apiReady ? closedLogs : (gate.km === '537+279.35' ? GATE_537_HISTORY : []).concat(closedLogs);
     const regHist = state.registryHistory.filter(h => h.gate_id === gate.id);
+    const usableEvents = state.gateEvents.filter(e => gate.id && e.gate_id === gate.id);
     const pendingFlags = Array.isArray(gate.pending_flags) ? gate.pending_flags : [];
 
     let gateStatusLabel = '<span class="pill pill-green">ปกติ</span>';
@@ -2896,6 +2918,7 @@
             ${gate.gate_code ? `<span class="pill pill-blue">รหัส ${escapeHtml(gate.gate_code)}</span>` : ''}
             ${gateStatusLabel}
             ${gate.confirmed_at ? '' : '<span class="pill pill-amber">รอแขวงยืนยัน</span>'}
+            ${(openInc && !hasTel(openInc.tel)) ? '<span class="pill pill-amber">รอโทรเลข</span>' : ''}
             ${(openInc && openInc.autoApplied) ? '<span class="pill pill-blue">นำเข้าอัตโนมัติจาก LINE</span>' : ''}
             <span style="font-size:14px;color:var(--muted)">${escapeHtml(gate.between)} · แขวง${escapeHtml(gate.khaeng)} · ตอน${escapeHtml(gate.ton)}</span>
           </div>
@@ -3032,9 +3055,17 @@
               <div style="font-weight:700">${escapeHtml(h.date)} <span class="pill pill-gray" style="white-space:normal">แจ้ง ${escapeHtml(h.open)} · ยกเลิก ${escapeHtml(h.close)} · ${escapeHtml(h.dur)}</span></div>
               <div style="font-size:13px;margin-top:3px">อาการ: ${escapeHtml(h.sym)} · สาเหตุ: ${escapeHtml(h.cause)}</div>
               <div style="font-size:13px">การซ่อม: ${escapeHtml(h.fix)} · อะไหล่: ${escapeHtml(h.parts || 'ไม่มีข้อมูล')}</div>
+              ${(h.missing || []).length ? `<div style="font-size:12px;color:var(--amber);font-weight:600">ยังขาด: ${escapeHtml(h.missing.join(', '))}</div>` : ''}
               ${h.photoPath ? `<button type="button" class="btn btn-outline btn-sm btn-zoom-img" data-url="${escapeHtml(h.photoPath)}" data-title="รูปประกอบเหตุขัดข้อง ${escapeHtml(h.open)}" style="margin-top:4px;min-height:28px;font-size:12px">ดูรูปประกอบ<span class="sr-only"> ${escapeHtml(h.open)}</span></button>` : ''}
             </li>
           `).join('')}</ol>` : `<p class="muted-empty">ยังไม่มีประวัติเหตุขัดข้องที่ปิดงานแล้ว</p>`}
+          ${usableEvents.length ? `
+            <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+              <h3 style="font-size:13px;margin:0">แจ้งว่าใช้ได้แล้ว โดยไม่มีเหตุเปิดค้างบนเว็บ (${usableEvents.length})</h3>
+              <ul id="gateEvents" style="margin:6px 0 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere">
+                ${usableEvents.map(e => `<li><strong>${escapeHtml(formatThaiShortDate(e.event_date, true))}</strong>${dateFromText(e.date_from) ? ` (${dateFromText(e.date_from)})` : ''}: ${escapeHtml(e.detail)} · ${hasTel(e.cancel_telegram) ? 'โทรเลขยกเลิก ' + escapeHtml(e.cancel_telegram) : 'ไม่มีเลขโทรเลข'}</li>`).join('')}
+              </ul>
+            </div>` : ''}
           ${regHist.length ? `
             <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
               <h3 style="font-size:13px;margin:0">ประวัติปรับทะเบียน (${regHist.length})</h3>
@@ -3081,7 +3112,7 @@
         ${openExisting ? `
           <div class="banner banner-amber">
             <div>
-              <strong>เครื่องนี้ยังมีเหตุขัดข้องที่ยังไม่ยกเลิก (แจ้ง ${escapeHtml(openExisting.tel)} ${escapeHtml(openExisting.date)} · ${escapeHtml(openExisting.work)})</strong>
+              <strong>เครื่องนี้ยังมีเหตุขัดข้องที่ยังไม่ยกเลิก (แจ้ง ${escapeHtml(telText(openExisting.tel))} ${escapeHtml(openExisting.date)} · ${escapeHtml(openExisting.work)})</strong>
               <div style="font-size:13px">เครื่องกั้นหนึ่งเครื่องเปิดเหตุค้างได้ทีละหนึ่งเหตุ ถ้ามีโทรเลขใบใหม่ให้บันทึกเป็นความคืบหน้าของเหตุเดิม</div>
             </div>
             <button type="button" class="btn btn-primary btn-sm" id="btnGoCloseExisting" data-id="${openExisting.id}">ไปบันทึกความคืบหน้าเหตุเดิม</button>
@@ -3090,7 +3121,10 @@
         <div class="grid-3">
           ${field('inpRepDate', 'วันที่ชำรุด *', a => `<input class="inp" ${a} value="${escapeHtml(state.repDate)}">`, { hint: DATE_HINT, err: errs.inpRepDate })}
           ${field('inpRepTime', 'เวลา', a => `<input class="inp" ${a} value="${escapeHtml(state.repTime)}">`, { hint: TIME_HINT, err: errs.inpRepTime })}
-          ${field('inpRepTel', 'เลขที่โทรเลขแจ้งขัดข้อง *', a => `<input class="inp" ${a} value="${escapeHtml(state.repTel)}">`, { err: errs.inpRepTel })}
+          <div>
+            ${field('inpRepTel', state.repNoTel ? 'เลขที่โทรเลขแจ้งขัดข้อง (รอโทรเลข)' : 'เลขที่โทรเลขแจ้งขัดข้อง *', a => `<input class="inp" ${a} value="${escapeHtml(state.repTel)}" ${state.repNoTel ? 'disabled' : ''}>`, { err: errs.inpRepTel })}
+            <label style="display:flex;align-items:center;gap:8px;min-height:32px;margin-top:4px;font-size:13px;cursor:pointer"><input type="checkbox" id="chkRepNoTel" ${state.repNoTel ? 'checked' : ''}><span>ยังไม่มีเลขโทรเลข (เติมทีหลังได้ที่หน้างานค้าง)</span></label>
+          </div>
         </div>
         <div class="banner banner-amber" id="repTelWarn" role="status" ${telWarn ? '' : 'hidden'}>${escapeHtml(telWarn)}</div>
       </section>
@@ -3119,6 +3153,13 @@
     `;
   }
 
+  // ช่องที่ขาดแต่ยังปิดงานได้ (ว่าง = ครบแล้ว หรือมีช่องที่ต้องแก้ก่อน)
+  const CLOSE_OPTIONAL = { inpCloseTime: 'เวลา', inpCloseTel: 'เลขที่โทรเลขยกเลิกขัดข้อง', inpCloseFix: 'รายละเอียดการซ่อม' };
+  function closeGapNames(errs) {
+    const ids = Object.keys(errs);
+    return ids.every(id => CLOSE_OPTIONAL[id] && !(id === 'inpCloseTime' && errs[id] === TIME_ERR)) ? ids.map(id => CLOSE_OPTIONAL[id]) : [];
+  }
+
   // ===== PAGE 5: CLOSE =====
   function renderClose() {
     const myKhaeng = (state.apiMode && state.account && state.account.khaeng) ? state.account.khaeng : null;
@@ -3132,6 +3173,7 @@
     const curUse = cur ? (state.closeUse || cur.use) : '';
     const curGuard = cur ? (state.closeGuard || cur.guard) : '';
     const cErrs = state.closeErrs;
+    const closeGaps = closeGapNames(cErrs);
 
     return `
       <div>
@@ -3158,7 +3200,16 @@
           <div style="flex:2 1 min(100%,540px);min-width:0;max-width:100%;display:flex;flex-direction:column;gap:16px">
             <section class="card">
               <h2 id="closeTitle" style="margin:0 0 4px;font-size:19px">${escapeHtml(cur.type)} กม.${escapeHtml(cur.km)}</h2>
-              <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${escapeHtml(cur.between)} · ตอน${escapeHtml(cur.ton)} · แจ้ง ${escapeHtml(cur.tel)} ${escapeHtml(cur.date)} · ${escapeHtml(cur.cause)}</div>
+              <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${escapeHtml(cur.between)} · ตอน${escapeHtml(cur.ton)} · แจ้ง ${telHtml(cur.tel)} ${escapeHtml(cur.date)}${cur.dateFrom ? ` (${cur.dateFrom})` : ''} · ${escapeHtml(cur.cause)}</div>
+              ${hasTel(cur.tel) || !state.apiMode ? '' : `
+                <div class="banner banner-amber" style="display:block;margin-bottom:12px">
+                  <strong>เหตุนี้ยังรอเลขโทรเลขแจ้งขัดข้อง ได้เลขแล้วเติมที่นี่</strong>
+                  <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;margin-top:8px">
+                    <div style="flex:1 1 150px">${field('inpAddTel', 'เลขที่โทรเลขแจ้งขัดข้อง', a => `<input class="inp" ${a} value="${escapeHtml(state.addTel)}">`, { err: cErrs.inpAddTel })}</div>
+                    <div style="flex:1 1 150px">${field('inpAddTelDate', 'วันที่ในโทรเลข (ถ้ามี)', a => `<input class="inp" ${a} value="${escapeHtml(state.addTelDate)}">`, { hint: 'ใส่แล้ววันแจ้งจะเปลี่ยนตาม', err: cErrs.inpAddTelDate })}</div>
+                    <button type="button" class="btn btn-primary" id="btnAddTel" style="margin-top:22px">เติมเลขโทรเลข</button>
+                  </div>
+                </div>`}
               <h3 style="font-size:13px;margin:0">บันทึกความคืบหน้า:</h3>
               <ul style="margin:6px 0 0;padding-left:18px;font-size:13px">${cur.log.map(l => `<li><strong>${escapeHtml(l.when)}:</strong> ${escapeHtml(l.text)}</li>`).join('')}</ul>
               ${(() => {
@@ -3178,7 +3229,7 @@
                 <button type="button" class="btn btn-outline btn-sm" id="btnPresetProcurement">ตั้งค่า: ส่งเรื่องจัดซื้อจัดจ้าง</button>
               </div>
               ${chipGroup('grpClWork', 'สถานะงานซ่อม', ['รอดำเนินการ','กำลังดำเนินการ','รออะไหล่','แก้ไขแล้ว'], curWork, 'cl-work')}
-              ${curWork === 'แก้ไขแล้ว' ? '<div class="hint" id="clWorkNote" style="color:var(--amber)">สถานะ "แก้ไขแล้ว" เหตุยังค้างอยู่จนกว่าจะกรอกเลขที่โทรเลขยกเลิกขัดข้องในหัวข้อ 2 เพื่อปิดงาน</div>' : ''}
+              ${curWork === 'แก้ไขแล้ว' ? '<div class="hint" id="clWorkNote" style="color:var(--amber)">สถานะ "แก้ไขแล้ว" เหตุยังค้างอยู่จนกว่าจะปิดงานในหัวข้อ 2</div>' : ''}
               ${chipGroup('grpClUse', 'สภาพการใช้งาน', ['ใช้งานได้ปกติ','ใช้ได้บางส่วน','ใช้ไม่ได้'], curUse, 'cl-use')}
               ${chipGroup('grpClGuard', 'จัดคนเฝ้า', ['จัดแล้ว','ยังไม่จัด','จัดไม่ได้','ไม่ต้องจัด'], curGuard, 'cl-guard')}
               <div class="grid-2">
@@ -3202,6 +3253,12 @@
                 <label class="lab">อะไหล่ที่ใช้<input class="inp" id="inpClosePart" value="${escapeHtml(state.closePart)}" placeholder="เช่น หม้อแปลง 30 kVA"></label>
                 <label class="lab">จำนวน<input class="inp" id="inpCloseQty" type="number" min="1" value="${escapeHtml(state.closeQty)}" placeholder="1"></label>
               </div>
+              ${closeGaps.length ? `
+                <div class="banner banner-amber" id="closeMissing" style="display:block">
+                  <strong>ยังขาด: ${escapeHtml(closeGaps.join(', '))}</strong>
+                  <div style="font-size:13px;margin:4px 0 8px">กรอกให้ครบแล้วกดปิดงาน หรือปิดเลยโดยระบบจะบันทึกช่องที่ขาดว่า "ไม่มีข้อมูล"</div>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnCloseIncomplete">ปิดงานทั้งที่ข้อมูลยังไม่ครบ</button>
+                </div>` : ''}
               <button type="button" class="btn btn-primary" id="btnCloseJob" style="align-self:flex-start">ปิดงาน (ยกเลิกขัดข้อง)</button>
             </section>
           </div>
@@ -3994,7 +4051,7 @@
             gate_id: f.gate_id ? Number(f.gate_id) : null,
             symptom: f.symptom || 'ยังไม่ระบุ',
             cause: f.cause || 'ไม่ทราบสาเหตุ',
-            report_telegram: f.report_telegram || '—',
+            report_telegram: (f.report_telegram || '').trim() || null,
             note: f.note || 'สร้างข้อเสนอจากรูปรายงาน',
             khaeng_name: state.activeKhaeng,
             recorder_name: recorderName
@@ -4223,6 +4280,13 @@
         box.textContent = repTelegramWarning();
         box.hidden = !box.textContent;
       };
+      document.getElementById('chkRepNoTel').onclick = () => {
+        state.repNoTel = !state.repNoTel;
+        if (state.repNoTel) state.repTel = '';
+        delete state.repErrs.inpRepTel;
+        say(state.repNoTel ? 'บันทึกได้โดยยังไม่มีเลขโทรเลข' : 'ต้องกรอกเลขที่โทรเลขแจ้งขัดข้อง');
+        render();
+      };
       document.getElementById('selRepCause').onchange = e => { state.repCause = e.target.value; if (state.repCause === 'โจรกรรม/ทำลายทรัพย์สิน') say('มีช่องเลขที่แจ้งความเพิ่ม'); if (state.repCause === 'งานก่อสร้างภายนอก') say('มีช่องผู้ก่อความเสียหายเพิ่ม'); render(); };
       document.getElementById('selRepWork').onchange = e => { state.repWork = e.target.value; };
       const inpPol = document.getElementById('inpRepPoliceNo');
@@ -4237,7 +4301,9 @@
         if (!state.repDate.trim()) errs.inpRepDate = 'ยังไม่ได้กรอกวันที่ชำรุด';
         else if (!looksLikeDate(state.repDate)) errs.inpRepDate = DATE_ERR;
         if (state.repTime.trim() && !looksLikeTime(state.repTime)) errs.inpRepTime = TIME_ERR;
-        if (!state.repTel.trim()) errs.inpRepTel = 'ยังไม่ได้กรอกเลขที่โทรเลขแจ้งขัดข้อง';
+        if (!state.repNoTel && !hasTel(state.repTel)) errs.inpRepTel = state.repTel.trim()
+          ? 'เลขที่โทรเลขต้องเป็นเลขจริง ถ้ายังไม่มีให้เลือก "ยังไม่มีเลขโทรเลข"'
+          : 'ยังไม่ได้กรอกเลขที่โทรเลขแจ้งขัดข้อง ถ้ายังไม่มีให้เลือก "ยังไม่มีเลขโทรเลข"';
         if (!state.repSym) errs.grpRepSym = 'ยังไม่ได้เลือกอาการ';
         if (state.repSym === 'อื่นๆ' && !state.repSymOther.trim()) errs.inpRepSymOther = 'ยังไม่ได้ระบุอาการ';
         if (!state.repUse) errs.grpRepUse = 'ยังไม่ได้เลือกสภาพการใช้งาน';
@@ -4265,7 +4331,8 @@
           try {
             await apiRequest('POST', '/api/faults', {
               gate_id: g.id,
-              report_telegram: state.repTel,
+              report_telegram: state.repNoTel ? null : state.repTel,
+              telegram_pending: state.repNoTel,
               reported_at: state.repDate,
               symptom: state.repSym,
               symptom_detail: state.repSym === 'อื่นๆ' ? state.repSymOther.trim() : null,
@@ -4297,9 +4364,9 @@
           sym: symFinal,
           cause: state.repCause, causeDetail: state.repDetail || '—',
           use: state.repUse, guard: state.repGuard, work: state.repWork,
-          tel: state.repTel || '—', date: state.repDate || 'วันนี้', days: 1, lastDays: 0,
+          tel: state.repTel, date: state.repDate || 'วันนี้', days: 1, lastDays: 0,
           lat: g.lat || null, lng: g.lng || null,
-          log: [{ when: state.repDate || 'วันนี้', text: `แจ้งขัดข้อง ${state.repTel} · ${symFinal} · ${state.repWork}` }]
+          log: [{ when: state.repDate || 'วันนี้', text: `แจ้งขัดข้อง ${telText(state.repTel)} · ${symFinal} · ${state.repWork}` }]
         });
         Object.assign(state, blankReportForm());
         state.repFlash = `เปิดเหตุขัดข้อง กม.${g.km} แล้ว · เพิ่มเข้าเมนู "งานค้าง"`;
@@ -4336,6 +4403,44 @@
       document.getElementById('inpClosePart').oninput = e => { state.closePart = e.target.value; };
       document.getElementById('inpCloseQty').oninput = e => { state.closeQty = e.target.value; };
 
+      const btnAddTel = document.getElementById('btnAddTel');
+      if (btnAddTel) {
+        document.getElementById('inpAddTel').oninput = e => { state.addTel = e.target.value; };
+        document.getElementById('inpAddTelDate').oninput = e => { state.addTelDate = e.target.value; };
+        btnAddTel.onclick = async () => {
+          const errs = {};
+          if (!hasTel(state.addTel)) errs.inpAddTel = 'ยังไม่ได้กรอกเลขที่โทรเลข';
+          if (state.addTelDate.trim() && !looksLikeDate(state.addTelDate)) errs.inpAddTelDate = DATE_ERR;
+          state.closeErrs = errs;
+          state.closeErr = state.closeFlash = '';
+          if (Object.keys(errs).length) {
+            say(Object.values(errs).join(' · '), true);
+            focusNext('#' + Object.keys(errs)[0]);
+            render();
+            return;
+          }
+          const warn = sameTelegramWarning(cur.khaeng, state.addTel);
+          if (warn && !confirm(warn + '\n\nถ้าโทรเลขฉบับเดียวแจ้งหลายเครื่อง ให้บันทึกต่อได้ ต้องการบันทึกต่อไหม')) return;
+          const recorderName = currentRecorderName(msg => { state.closeErr = msg; });
+          if (!recorderName) { render(); return; }
+          try {
+            await apiRequest('POST', `/api/faults/${cur.id}/progress`, {
+              report_telegram: state.addTel.trim(),
+              report_telegram_date: state.addTelDate.trim() || null,
+              note: 'เติมเลขโทรเลขแจ้งขัดข้อง',
+              actor: recorderName,
+              recorder_name: recorderName
+            });
+            await loadFromApi();
+            state.addTel = state.addTelDate = '';
+            state.closeFlash = `เติมเลขโทรเลข กม.${cur.km} แล้ว`;
+          } catch (err) {
+            state.closeErr = err.message;
+          }
+          focusNext('#closeErr', '#closeFlash');
+          render();
+        };
+      }
       document.getElementById('btnSaveProgress').onclick = async () => {
         const nextWork = state.closeWork || cur.work;
         const nextUse = state.closeUse || cur.use;
@@ -4378,16 +4483,16 @@
         focusNext('#closeFlash');
         render();
       };
-      document.getElementById('btnCloseJob').onclick = async () => {
+      const closeJob = async allowIncomplete => {
         const errs = {};
         if (!state.closeDate.trim()) errs.inpCloseDate = 'ยังไม่ได้กรอกวันที่ใช้การได้ปกติ';
         else if (!looksLikeDate(state.closeDate)) errs.inpCloseDate = DATE_ERR;
         if (!state.closeTime.trim()) errs.inpCloseTime = 'ยังไม่ได้กรอกเวลา';
         else if (!looksLikeTime(state.closeTime)) errs.inpCloseTime = TIME_ERR;
-        if (!state.closeTel.trim()) errs.inpCloseTel = 'ยังไม่ได้กรอกเลขที่โทรเลขยกเลิกขัดข้อง';
+        if (!hasTel(state.closeTel)) errs.inpCloseTel = state.closeTel.trim() ? 'เลขที่โทรเลขต้องเป็นเลขจริง' : 'ยังไม่ได้กรอกเลขที่โทรเลขยกเลิกขัดข้อง';
         if (!state.closeFix.trim()) errs.inpCloseFix = 'ยังไม่ได้กรอกรายละเอียดการซ่อม';
         state.closeErrs = errs;
-        if (Object.keys(errs).length) {
+        if (Object.keys(errs).length && !(allowIncomplete && closeGapNames(errs).length)) {
           state.closeErr = 'ยังปิดงานไม่ได้ · ' + Object.values(errs).join(' · ');
           state.closeFlash = '';
           say(state.closeErr, true);
@@ -4405,6 +4510,7 @@
               cancel_telegram: state.closeTel.trim(),
               cancelled_at: state.closeDate.trim(),
               repair_detail: state.closeFix.trim(),
+              allow_incomplete: allowIncomplete,
               spare_parts: sparePartsText,
               actor: recorderName,
               recorder_name: recorderName
@@ -4423,8 +4529,8 @@
 
         state.closedHistory[cur.km] = state.closedHistory[cur.km] || [];
         state.closedHistory[cur.km].unshift({
-          date: cur.date, open: cur.tel, close: `${state.closeTel} (${state.closeDate})`, dur: `${cur.days} วัน`,
-          sym: cur.sym || 'ยังไม่ระบุ', cause: cur.cause, fix: state.closeFix,
+          date: cur.date, open: telText(cur.tel, true), close: `${telText(state.closeTel, true)} (${state.closeDate})`, dur: `${cur.days} วัน`,
+          sym: cur.sym || 'ยังไม่ระบุ', cause: cur.cause, fix: state.closeFix || 'ไม่มีข้อมูล',
           parts: sparePartsText
         });
         state.incidents = state.incidents.filter(x => x.id !== cur.id);
@@ -4434,6 +4540,9 @@
         focusNext('#closeFlash');
         render();
       };
+      document.getElementById('btnCloseJob').onclick = () => closeJob(false);
+      const btnGap = document.getElementById('btnCloseIncomplete');
+      if (btnGap) btnGap.onclick = () => closeJob(true);
     }
     if (state.page === 'flow') {
       const frame = document.getElementById('flowFrame');

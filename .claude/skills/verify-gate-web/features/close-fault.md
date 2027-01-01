@@ -7,6 +7,8 @@ In `งานค้าง` a khaeng user picks an open เหตุขัดข�
 - `close-pick` selects an open fault from the left list.
 - `close-progress` adds a progress row without closing.
 - `close-preset` uses `ตั้งค่า: ส่งเรื่องจัดซื้อจัดจ้าง` to prefill a procurement update.
+- `close-add-telegram` fills the missing report telegram (`#inpAddTel`, `#inpAddTelDate`, `#btnAddTel`), shown only while the fault waits for one.
+- `close-incomplete` closes with fields missing: `#btnCloseJob` lists what is missing in `#closeMissing`, then `#btnCloseIncomplete` closes. The working-again date is still required; missing values are stored as `ไม่มีข้อมูล`.
 - `close-job` closes the fault. The gate status returns to `ปกติ`.
 - `close-validate` refuses a close date before the report date (400), and a second close (409).
 
@@ -32,4 +34,4 @@ Preconditions:
 - Proven end to end in a disposable run: selected an open fault, saved progress, closed it in the UI, verified the closed row and normal gate status in the database, and confirmed the hq open-fault list no longer includes it.
 - `แก้ไขแล้ว` as repair status does not close the fault (hint `#clWorkNote`). Only `#btnCloseJob` closes it.
 - The police report number (`#inpClosePoliceNo`) and damage party (`#inpCloseDamageParty`) show only for the matching สาเหตุ.
-- API: `POST api/faults/<id>/progress` and `POST api/faults/<id>/close`. A second close returns `409 เหตุขัดข้องนี้ปิดงานไปแล้ว`.
+- API: `POST api/faults/<id>/progress` and `POST api/faults/<id>/close`. A number that already exists is not overwritten (`409`). `close` takes `allow_incomplete: true`. A second close returns `409 เหตุขัดข้องนี้ปิดงานไปแล้ว`.

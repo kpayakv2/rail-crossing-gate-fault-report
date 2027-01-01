@@ -243,7 +243,7 @@ class TestRefusedStaysRefused(RepeatCase):
         self.assertEqual(self.pending(), [])
 
     def test_new_information_comes_in(self) -> None:
-        self.review(self.daily(f"1) กม.{KM} คานไม่ลง\n")[0], "dismiss")
+        self.undo(self.daily(f"1) กม.{KM} คานไม่ลง\n")[0])
         self.daily(OPEN, head=NEXT_HEAD, at=NEXT)
         self.assertEqual(len(self.faults()), 1)
 
@@ -255,7 +255,7 @@ class TestRefusedStaysRefused(RepeatCase):
 
     def test_refused_line_without_telegram_asks_again_with_a_reason(self) -> None:
         line = f"1) กม.{KM} คานไม่ลง\n"
-        self.review(self.daily(line)[0], "dismiss")
+        self.undo(self.daily(line)[0])
         self.daily(line, head=NEXT_HEAD, at=NEXT)
         self.assertEqual(self.faults(), [])
         self.assertIn("เคยปัดตก", payload(self.pending()[0])["review_reason"])
