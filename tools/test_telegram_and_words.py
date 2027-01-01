@@ -16,6 +16,7 @@ if str(ROOT / "tools") not in sys.path:
 import basket as bsk
 import line_pattern as lp
 import parse_line_report as plr
+import seeded_test_db
 import server as srv
 
 AT = "2026-12-25T08:00:00+07:00"
@@ -31,6 +32,7 @@ class DbCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = pathlib.Path(tmp.name)
+        seeded_test_db.copy_to(base / "t.db")
         ctx = srv.AppContext(
             root=ROOT, db_path=base / "t.db", images_dir=base / "img", sql_path=base / "t.sql",
             channel_secret="x", internal_secret="y", allow_reset=True,
@@ -43,6 +45,11 @@ class DbCase(unittest.TestCase):
         self.conn.execute("DELETE FROM proposal")
         self.conn.execute("DELETE FROM fault")
         self.conn.execute("UPDATE gate SET gate_status = 'ปกติ' WHERE gate_status = 'ชำรุด'")
+
+    def clear_faults(self) -> None:
+        """ลบเหตุและข้อเสนอที่ข้อก่อนหน้าสร้าง ให้ข้อถัดไปเริ่มจากฐานว่าง"""
+        for table in ("app_basket", "line_ask", "fault_progress", "gate_event", "fault", "proposal"):
+            self.conn.execute(f"DELETE FROM {table}")
 
     def _message(self, text: str, kind: str, at: str) -> int:
         return self.conn.execute(
@@ -240,16 +247,15 @@ class TestDailyReport(DbCase):
         [f] = self.faults()
         self.assertEqual((f["report_telegram"], f["cancel_telegram"], f["cancelled_at"]), ("กข.04", "กข.05", "2026-12-24"))
 
-    def test_report_telegram_does_not_close(self) -> None:
-        for before in (False, True):
-            with self.subTest(before):
-                if before:
-                    self.daily(f"1) กม.{KM2} คานไม่ลง โทรเลข กข.04 ลว.23 ธ.ค. 69 รอดำเนินการ\n")
-                km = KM2 if before else KM
-                [p] = self.daily(f"1) กม.{km} คานไม่ลง โทรเลข กข.04 ลว.23 ธ.ค. 69 แก้ไขแล้ว\n")
-                self.assertEqual(p["status"], "pending")
-                self.assertIn("โทรเลขยกเลิก", payload(p)["review_reason"])
-                self.assertFalse([f for f in self.faults() if f["cancel_telegram"]])
+    def test_report_telegram_is_not_the_cancel_telegram(self) -> None:
+        fixed = "คานไม่ลง โทรเลข กข.04 ลว.23 ธ.ค. 69 แก้ไขแล้ว\n"
+        [p] = self.daily(f"1) กม.{KM} {fixed}")  # ไม่มีเหตุเปิด: ให้คนดู
+        self.assertEqual((p["status"], self.faults()), ("pending", []))
+        self.assertIn("โทรเลขยกเลิก", payload(p)["review_reason"])
+        self.daily(f"1) กม.{KM2} คานไม่ลง โทรเลข กข.04 ลว.23 ธ.ค. 69 รอดำเนินการ\n")
+        self.daily(f"1) กม.{KM2} {fixed}")  # มีเหตุเปิด: ปิดด้วยวันของรายงาน ไม่ยืมเลขหรือวันของโทรเลขแจ้ง
+        [f] = self.faults()
+        self.assertEqual((f["report_telegram"], f["cancel_telegram"], f["cancelled_at"]), ("กข.04", "ไม่มีข้อมูล", "2026-12-25"))
 
     def test_person_confirming_without_cancel_telegram_does_not_copy_the_report_one(self) -> None:
         [p] = self.daily(f"1) กม.{KM} คานไม่ลง โทรเลข กข.04 ลว.23 ธ.ค. 69 แก้ไขแล้ว\n")
@@ -261,17 +267,17 @@ class TestDailyReport(DbCase):
         [p] = self.daily(f"1) กม.{KM} คานไม่ลง โทรเลข กข.04 ลว.23 ธ.ค. 69 แก้ไขแล้ว กข.04 ลว.23 ธ.ค. 69\n")
         self.assertEqual(p["status"], "pending")
 
-    def test_no_telegram_words_wait_for_a_person(self) -> None:
+    def test_no_telegram_words_are_not_kept_as_a_number(self) -> None:
         for word in ("ยังไม่ได้รับ", "รอแจ้ง", "ไม่มีโทรเลข"):
             with self.subTest(word):
-                self.conn.execute("DELETE FROM proposal")
+                self.clear_faults()
                 [p] = self.daily(f"1) กม.{KM} คานไม่ลง โทรเลข {word} รอดำเนินการ\n")
-                self.assertEqual((p["status"], payload(p)["report_telegram"]), ("pending", "—"))
+                self.assertEqual((p["status"], [f["report_telegram"] for f in self.faults()]), ("auto_applied", [None]))
 
     def test_out_of_use_words(self) -> None:
         for body in ("งดใช้งาน", "งดใช้เครื่องกั้น จัดคนเข็นแผง", "คานไม่ขึ้น งดใช้งาน"):
             with self.subTest(body):
-                self.conn.execute("DELETE FROM proposal")
+                self.clear_faults()
                 [p] = self.daily(f"1) กม.{KM} {body}\n")
                 pl = payload(p)
                 self.assertEqual((p["proposal_kind"], pl["usability"]), ("open_fault", "ใช้ไม่ได้"))
@@ -344,8 +350,9 @@ class TestLiveMessages(DbCase):
     def test_waiting_for_telegram_is_not_a_telegram(self) -> None:
         for word in ("ยังไม่ได้รับ", "รอแจ้ง", "ไม่มีโทรเลข"):
             with self.subTest(word):
+                self.clear_faults()
                 self.line(self.FULL.replace("กข.04 ลว.24 ธ.ค 10.20 น.", word))
-                self.assertEqual(self.faults(), [])
+                self.assertEqual([f["report_telegram"] for f in self.faults()], [None])
 
     def test_close_keeps_labelled_report_telegram_apart(self) -> None:
         self.line(self.FULL)

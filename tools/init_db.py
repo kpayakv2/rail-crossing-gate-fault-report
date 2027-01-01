@@ -28,7 +28,7 @@ LINE_REPORT_TIMESTAMP = "2026-11-09T20:00:00+07:00"
 SEED_OPEN_FAULTS = [
     {
         "km": "486+254.50",
-        "report_telegram": "—",
+        "report_telegram": None,
         "reported_at": "2026-08-07",
         "symptom": "คานลงแล้วไม่ขึ้น",
         "cause": "โจรกรรม/ทำลายทรัพย์สิน",
@@ -199,8 +199,8 @@ CREATE UNIQUE INDEX idx_gate_code ON gate(gate_code);
 CREATE TABLE fault (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     gate_id INTEGER NOT NULL REFERENCES gate(id), -- เครื่องกั้น
-    report_telegram TEXT NOT NULL,       -- โทรเลขแจ้งขัดข้อง (เช่น อง.20, พอ.30)
-    reported_at TEXT NOT NULL,           -- วันที่ในโทรเลขแจ้งขัดข้อง (ใช้นับเสียซ้ำ 30 วัน)
+    report_telegram TEXT,                -- โทรเลขแจ้งขัดข้อง (เช่น อง.20, พอ.30) NULL = ยังไม่มีเลข ฐานเดิมอาจมี "—"
+    reported_at TEXT NOT NULL,           -- วันแจ้งขัดข้อง (ใช้นับเสียซ้ำ 30 วัน)
     reported_time TEXT,                  -- เวลาที่ชำรุด HH:MM (NULL = ไม่ได้กรอก)
     symptom TEXT NOT NULL,               -- อาการ
     symptom_detail TEXT,                 -- ระบุอาการเพิ่มเติมกรณีเลือก "อื่นๆ"
@@ -227,7 +227,8 @@ CREATE TABLE fault (
     updated_by TEXT NOT NULL,            -- ผู้แก้ไขล่าสุด
     updated_at TEXT NOT NULL,
     account_username TEXT,               -- บัญชีแขวงที่บันทึก
-    auto_applied INTEGER NOT NULL DEFAULT 0 -- 1 = ระบบอัตโนมัตินำเข้าจาก LINE
+    auto_applied INTEGER NOT NULL DEFAULT 0, -- 1 = ระบบอัตโนมัตินำเข้าจาก LINE
+    reported_at_from TEXT                -- ที่มาของวันแจ้ง: telegram / message (ข้อความบอก) / report (วันของรายงาน) / sent (วันที่ส่ง) / web (คนกรอก) NULL = ก่อนมีช่องนี้
 );
 
 -- ล็อกกติกา: เครื่องกั้นหนึ่งเครื่องเปิดเหตุขัดข้องค้างได้ทีละหนึ่งเหตุ
@@ -558,6 +559,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_gate_alias_active ON gate_alias(khaeng, te
 """
 SCHEMA_SQL += GATE_ALIAS_SQL
 
+# แจ้งว่าแก้ไขแล้วทั้งที่ไม่มีเหตุเปิดค้าง เก็บเป็นประวัติของเครื่อง ไม่ใช่เหตุขัดข้องและไม่นับเสียซ้ำ (issue #61)
+GATE_EVENT_SQL = """
+CREATE TABLE IF NOT EXISTS gate_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    gate_id INTEGER NOT NULL REFERENCES gate(id),
+    event_kind TEXT NOT NULL DEFAULT 'usable',        -- 'usable' = แจ้งว่าใช้ได้แล้ว
+    event_date TEXT NOT NULL,                         -- วันที่ใช้ได้ (YYYY-MM-DD)
+    date_from TEXT,                                   -- ที่มาของวัน: message / report / sent / web
+    detail TEXT NOT NULL,                             -- ข้อความที่แจ้ง
+    text_key TEXT,                                    -- ข้อความแบบไม่สนช่องว่าง ใช้กันบันทึกซ้ำ
+    cancel_telegram TEXT,                             -- โทรเลขยกเลิก (NULL = ไม่มีเลข)
+    line_message_id INTEGER REFERENCES line_message(id),
+    proposal_id INTEGER REFERENCES proposal(id),
+    recorded_by TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    account_username TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_gate_event_gate ON gate_event(gate_id, event_date);
+"""
+SCHEMA_SQL += GATE_EVENT_SQL
+
 TABLE_EXPORT_ORDER = [
     "unit_ton",
     "gate",
@@ -576,6 +598,7 @@ TABLE_EXPORT_ORDER = [
     "station",
     "station_item",
     "gate_alias",
+    "gate_event",
 ]
 
 DEFAULT_ACCOUNTS = (
@@ -614,12 +637,57 @@ def _add_column_if_missing(conn: sqlite3.Connection, table: str, col: str, ddl: 
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
 
 
+def _let_fault_have_no_telegram(conn: sqlite3.Connection) -> None:
+    """ตาราง fault เดิมบังคับมีโทรเลขแจ้ง สร้างใหม่ให้เว้นว่างได้โดยไม่เปลี่ยนข้อมูลในแถวใด รันซ้ำได้"""
+    info = {r[1]: r[3] for r in conn.execute("PRAGMA table_info(fault)").fetchall()}
+    if not info.get("report_telegram"):
+        return
+    ddl = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'fault'").fetchone()[0]
+    new_ddl, named = re.subn(r"^(\s*CREATE\s+TABLE\s+)[\"'`\[]?fault[\"'`\]]?(?=\s*\()", r"\1fault_new", ddl, count=1, flags=re.IGNORECASE)
+    new_ddl, freed = re.subn(r"(\breport_telegram[\"'`\]]?\s+TEXT)\s+NOT\s+NULL", r"\1", new_ddl, count=1, flags=re.IGNORECASE)
+    if not (named and freed):
+        raise RuntimeError("ไม่รู้จักโครงสร้างตาราง fault จึงไม่ไมเกรต")
+    others = [r[0] for r in conn.execute(
+        "SELECT sql FROM sqlite_master WHERE tbl_name = 'fault' AND type IN ('index', 'trigger') AND sql IS NOT NULL"
+    ).fetchall()]
+    cols = ", ".join(info)
+    conn.commit()
+    fk_prev = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    fk_before = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        count = conn.execute("SELECT COUNT(*) FROM fault").fetchone()[0]
+        last_id = conn.execute("SELECT MAX(seq) FROM sqlite_sequence WHERE name = 'fault'").fetchone()[0]
+        conn.execute(new_ddl)
+        conn.execute(f"INSERT INTO fault_new ({cols}) SELECT {cols} FROM fault")
+        if conn.execute("SELECT COUNT(*) FROM fault_new").fetchone()[0] != count:
+            raise RuntimeError("จำนวนเหตุขัดข้องหลังไมเกรตไม่เท่าเดิม")
+        conn.execute("DROP TABLE fault")
+        conn.execute("ALTER TABLE fault_new RENAME TO fault")
+        for sql in others:
+            conn.execute(sql)
+        if last_id is not None:  # เลขของเหตุที่ลบไปแล้วต้องไม่ถูกใช้ซ้ำ
+            conn.execute("DELETE FROM sqlite_sequence WHERE name = 'fault'")
+            conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('fault', ?)", (last_id,))
+        if len(conn.execute("PRAGMA foreign_key_check").fetchall()) > fk_before:
+            raise RuntimeError("พบข้อมูล foreign key ไม่ตรงหลังไมเกรต fault")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        if fk_prev:
+            conn.execute("PRAGMA foreign_keys = ON")
+
+
 def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
     """อัปเดตสคีมาฐานข้อมูลเดิม (เช่น C:\\gate-data\\khonkaen.db) แบบปลอดภัยโดยไม่ล้างข้อมูลเก่า"""
     import datetime as dt
 
     ts = now_str or dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).isoformat(timespec="seconds")
     conn.executescript(GATE_ALIAS_SQL)
+    conn.executescript(GATE_EVENT_SQL)
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS line_image (
@@ -836,6 +904,8 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
     _add_column_if_missing(conn, "fault", "cancelled_time", "cancelled_time TEXT")
     _add_column_if_missing(conn, "fault", "account_username", "account_username TEXT")
     _add_column_if_missing(conn, "fault", "auto_applied", "auto_applied INTEGER NOT NULL DEFAULT 0")
+    _let_fault_have_no_telegram(conn)
+    _add_column_if_missing(conn, "fault", "reported_at_from", "reported_at_from TEXT")
     _add_column_if_missing(conn, "fault_progress", "account_username", "account_username TEXT")
     _add_column_if_missing(conn, "khaeng_setting", "auto_apply_enabled", "auto_apply_enabled INTEGER NOT NULL DEFAULT 1")
     _add_column_if_missing(conn, "line_message", "khaeng_name", "khaeng_name TEXT")
@@ -1229,7 +1299,7 @@ def init_database(
                     sf["repair_status"],
                     sf["usability"],
                     sf["watchkeeper_status"],
-                    None if sf["report_telegram"] == "—" else sf["report_telegram"],
+                    sf["report_telegram"],
                     sf["note"],
                     sf["reported_at"],
                 ),

@@ -15,6 +15,7 @@ if str(ROOT / "tools") not in sys.path:
 
 import daily_report_lines as drl
 import parse_line_report as plr
+import seeded_test_db
 import server as srv
 
 HEAD = "แจ้งสถานะเครื่องกั้นถนน แขวงขอนแก่น\nประจำวันที่ 5 ธ.ค. 69\n"
@@ -222,6 +223,7 @@ class TestQueue(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = pathlib.Path(tmp.name)
+        seeded_test_db.copy_to(base / "t.db")
         self.ctx = srv.AppContext(
             root=ROOT, db_path=base / "t.db", images_dir=base / "img", sql_path=base / "t.sql",
             channel_secret="x", internal_secret="y", allow_reset=True,
@@ -334,9 +336,9 @@ class TestQueue(unittest.TestCase):
         self.assertEqual((pl["report_telegram"], pl["reported_at"]), ("ทด.1", "1 ธ.ค. 69"))
         self.assertEqual(self.ingest(self.item(THEFT + "\n"), auto=True)["created_proposals"], [])
 
-    def test_detail_telegram_does_not_make_an_item_auto_apply(self) -> None:
+    def test_detail_telegram_is_not_the_report_telegram(self) -> None:
         [p] = self.ingest(self.item(THEFT + "\n", tel=""), auto=True)["created_proposals"]
-        self.assertEqual((p["status"], self.payload(p)["report_telegram"]), ("pending", "—"))
+        self.assertEqual((p["status"], self.payload(p)["report_telegram"]), ("auto_applied", "—"))
 
     def test_new_detail_on_an_open_fault_waits_for_a_person_once(self) -> None:
         for action in ("confirm", "dismiss"):

@@ -15,6 +15,7 @@ if str(ROOT / "tools") not in sys.path:
 
 import daily_report_lines as drl
 import parse_line_report as plr
+import seeded_test_db
 import server as srv
 
 HEAD = "แจ้งสถานะเครื่องกั้นถนน แขวงขอนแก่น\nประจำวันที่ 5 ธ.ค. 69\n"
@@ -262,6 +263,8 @@ class TestOldFormatUnchanged(DailyReportCase):
         text = (ROOT / "data" / "source" / "รายงานประจำวัน-LINE-2569-11-09.txt").read_text(encoding="utf-8")
         new = plr.parse_daily_report(text, self.gates)
         old = plr.parse_line_message(text, self.gates)
+        for it in new["items"] + old["items"]:
+            it.pop("live")  # ตัวหนึ่งอ่านเป็นรายงานประจำวัน อีกตัวเป็นข้อความระหว่างวัน
         self.assertEqual(new["items"], old["items"])
         self.assertEqual(new["out_of_service"], old["out_of_service"])
         self.assertEqual(new["report_date"], old["report_date"])
@@ -313,6 +316,7 @@ class TestIngest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = pathlib.Path(tmp.name)
+        seeded_test_db.copy_to(base / "t.db")
         self.ctx = srv.AppContext(
             root=ROOT, db_path=base / "t.db", images_dir=base / "img", sql_path=base / "t.sql",
             channel_secret="x", internal_secret="y", allow_reset=True,
