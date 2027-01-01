@@ -181,6 +181,17 @@ def parse_date_to_iso(raw: str | None) -> str | None:
     return plr.date_to_iso(raw, slash=True)
 
 
+def parse_time_hhmm(raw: Any) -> str | None:
+    """แปลงเวลาที่คนกรอก เช่น '9.05 น.' หรือ '๑๖:๓๐' เป็น HH:MM (ว่าง = None, อ่านไม่ออก = ValueError)"""
+    s = plr.to_arabic(str(raw or "")).strip()
+    if not s:
+        return None
+    m = re.fullmatch(r"([01]?[0-9]|2[0-3])[:.]([0-5][0-9])(?:\s*น\.?)?", s)
+    if not m:
+        raise ValueError("อ่านเวลาไม่ออก ให้กรอกแบบ 16:30")
+    return f"{int(m.group(1)):02d}:{m.group(2)}"
+
+
 def _unreadable_dates(proposal_kind: str | None, payload: dict[str, Any]) -> dict[str, str]:
     """ช่องวันที่ของข้อเสนอที่ไม่มีในปฏิทิน {ช่องที่คนต้องแก้: ข้อความที่อ่านได้}"""
     if proposal_kind not in ("open_fault", "fault_progress"):
@@ -2383,8 +2394,8 @@ def _undo_auto_applied_proposal(
         if prog_id:
             conn.execute("DELETE FROM fault_progress WHERE id = ?", (prog_id,))
         pf = snap.get("prev_fault") or {}
-        for col in ("report_telegram", "reported_at", "reported_at_from", "symptom"):
-            if col in pf:  # สภาพเดิมที่เก็บก่อน #61 ไม่มีช่องเหล่านี้
+        for col in ("report_telegram", "reported_at", "reported_time", "reported_at_from", "symptom"):
+            if col in pf:  # สภาพเดิมที่เก็บไว้ก่อนมีช่องเหล่านี้จะไม่มีค่า
                 conn.execute(f"UPDATE fault SET {col} = ? WHERE id = ?", (pf[col], fid))
         conn.execute(
             """
@@ -2522,6 +2533,14 @@ def _reported_at_from(payload: dict[str, Any], edits: dict[str, Any], report_tel
 _UNKNOWN_VALUES = ("", "—", "-", "ยังไม่ระบุ", "ไม่มีข้อมูล", "ไม่ทราบสาเหตุ")
 
 
+def _move_reported_day(conn: sqlite3.Connection, fault_id: int, day: str, date_from: str) -> None:
+    """เปลี่ยนวันแจ้ง เวลาที่กรอกไว้เป็นของวันเดิม ถ้าวันเปลี่ยนจึงใช้ต่อไม่ได้"""
+    conn.execute(
+        "UPDATE fault SET reported_time = CASE WHEN reported_at = ? THEN reported_time END, reported_at = ?, reported_at_from = ? WHERE id = ?",
+        (day, day, date_from, fault_id),
+    )
+
+
 def _join_open_fault(
     conn: sqlite3.Connection,
     prop: sqlite3.Row,
@@ -2558,7 +2577,7 @@ def _join_open_fault(
     if fills_tel:
         conn.execute("UPDATE fault SET report_telegram = ? WHERE id = ?", (fills_tel, fid))
     if new_day and (fills_tel and date_from == "telegram" or guessed_day and old_day and new_day < old_day):
-        conn.execute("UPDATE fault SET reported_at = ?, reported_at_from = ? WHERE id = ?", (new_day, date_from, fid))
+        _move_reported_day(conn, fid, new_day, date_from)
     conn.execute(
         "UPDATE fault SET updated_by = ?, updated_at = ?, account_username = ?, auto_applied = 0 WHERE id = ?",
         (actor, ts, account_username, fid),
@@ -2974,6 +2993,7 @@ def _apply_proposal_review(
         prev_fault = {
             "report_telegram": f_row["report_telegram"],
             "reported_at": f_row["reported_at"],
+            "reported_time": f_row["reported_time"],
             "reported_at_from": f_row["reported_at_from"],
             "symptom": f_row["symptom"],
             "repair_status": f_row["repair_status"],
@@ -3082,9 +3102,7 @@ def _apply_proposal_review(
             if rel_tg and not plr.is_telegram_number(f_row["report_telegram"]):
                 conn.execute("UPDATE fault SET report_telegram = ? WHERE id = ?", (rel_tg, fid))
                 if tg_line_date:
-                    conn.execute(
-                        "UPDATE fault SET reported_at = ?, reported_at_from = 'telegram' WHERE id = ?", (tg_line_date, fid)
-                    )
+                    _move_reported_day(conn, fid, tg_line_date, "telegram")
             conn.execute(
                 "UPDATE fault SET repair_status = ?, usability = ?, watchkeeper_status = ?, updated_by = ?, updated_at = ?, account_username = ?, auto_applied = ? WHERE id = ?",
                 (r_stat, u_stat, w_stat, actor, ts, account_username, 1 if auto_apply else 0, fid),
@@ -5499,6 +5517,11 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 return
 
             reported_iso = parse_date_to_iso(data["reported_at"]) or str(data["reported_at"]).strip()
+            try:
+                reported_time = parse_time_hhmm(data.get("reported_time"))
+            except ValueError as e:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(e)})
+                return
             ts = now_iso()
 
             with ctx.lock:
@@ -5530,16 +5553,17 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     cur = conn.execute(
                         """
                         INSERT INTO fault (
-                            gate_id, report_telegram, reported_at, symptom, symptom_detail,
+                            gate_id, report_telegram, reported_at, reported_time, symptom, symptom_detail,
                             cause, usability, watchkeeper_status, repair_status,
                             photo_path, police_report_no, damage_party,
                             source_channel, created_by, created_at, updated_by, updated_at, account_username, reported_at_from
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'web', ?, ?, ?, ?, ?, 'web')
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'web', ?, ?, ?, ?, ?, 'web')
                         """,
                         (
                             gate_id,
                             report_tel,
                             reported_iso,
+                            reported_time,
                             str(data["symptom"]).strip(),
                             data.get("symptom_detail"),
                             str(data["cause"]).strip(),
@@ -5664,9 +5688,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     if report_tel:
                         conn.execute("UPDATE fault SET report_telegram = ? WHERE id = ?", (report_tel, fault_id))
                         if tel_date:
-                            conn.execute(
-                                "UPDATE fault SET reported_at = ?, reported_at_from = 'telegram' WHERE id = ?", (tel_date, fault_id)
-                            )
+                            _move_reported_day(conn, fault_id, tel_date, "telegram")
                     _enqueue_fault_basket(
                         conn,
                         action="progress",
@@ -5694,6 +5716,11 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": f"กรุณากรอกข้อมูลปิดงานให้ครบ: {', '.join(missing)}"})
                 return
             cancelled_iso = parse_date_to_iso(data["cancelled_at"]) or str(data["cancelled_at"]).strip()
+            try:
+                cancelled_time = parse_time_hhmm(data.get("cancelled_time"))
+            except ValueError as e:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(e)})
+                return
             ts = now_iso()
 
             with ctx.lock:
@@ -5720,18 +5747,22 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     if rep_iso and can_iso_chk and can_iso_chk < rep_iso:
                         self.send_json(HTTPStatus.BAD_REQUEST, {"error": "วันที่ยกเลิกขัดข้องต้องไม่ก่อนวันที่แจ้งขัดข้อง"})
                         return
+                    if rep_iso and rep_iso == can_iso_chk and cancelled_time and f["reported_time"] and cancelled_time < f["reported_time"]:
+                        self.send_json(HTTPStatus.BAD_REQUEST, {"error": f"เวลาที่ใช้การได้ปกติต้องไม่ก่อนเวลาที่ชำรุด ({f['reported_time']} น. วันเดียวกัน)"})
+                        return
 
                     spare_parts = str(data.get("spare_parts") or "").strip() or "ไม่มีข้อมูล"
                     conn.execute(
                         """
                         UPDATE fault
-                        SET cancel_telegram = ?, cancelled_at = ?, repair_detail = ?,
+                        SET cancel_telegram = ?, cancelled_at = ?, cancelled_time = ?, repair_detail = ?,
                             spare_parts = ?, repair_status = 'แก้ไขแล้ว', updated_by = ?, updated_at = ?, account_username = ?, auto_applied = 0
                         WHERE id = ?
                         """,
                         (
                             cancel_tel or "ไม่มีข้อมูล",
                             cancelled_iso,
+                            cancelled_time,
                             repair_detail or "ไม่มีข้อมูล",
                             spare_parts,
                             actor,

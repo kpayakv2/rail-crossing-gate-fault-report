@@ -441,7 +441,7 @@ class TestItemsAlreadyInTheQueue(NoTelegramCase):
         self.assertEqual((len(self.faults()), len(self.open_faults()), len(self.events())), (1, 1, 1))
 
 
-class TestMigration(unittest.TestCase):
+class MigrationCase(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -450,7 +450,6 @@ class TestMigration(unittest.TestCase):
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
         self.addCleanup(self.conn.close)
-        self.make_old()
 
     def make_old(self) -> None:
         """ถอยตาราง fault กลับเป็นแบบก่อน #61: บังคับมีโทรเลข"""
@@ -484,6 +483,12 @@ class TestMigration(unittest.TestCase):
 
     def nullable(self) -> bool:
         return not next(r[3] for r in self.conn.execute("PRAGMA table_info(fault)") if r[1] == "report_telegram")
+
+
+class TestMigration(MigrationCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.make_old()
 
     def test_keeps_every_row_and_can_run_again(self) -> None:
         self.assertFalse(self.nullable())
@@ -520,6 +525,103 @@ class TestMigration(unittest.TestCase):
         with self.assertRaises(sqlite3.OperationalError):
             init_db.migrate_db(self.conn)
         self.assertEqual((self.nullable(), self.rows()), (False, before))
+
+
+class TestMigrationWithTime(MigrationCase):
+    """ช่องเวลากับตารางที่ไม่บังคับโทรเลขมาคนละรอบ ฐานจึงค้างอยู่ตรงกลางแบบไหนก็ได้"""
+
+    TIMES = ("reported_time", "cancelled_time")
+
+    def drop_times(self) -> None:
+        for col in self.TIMES:
+            self.conn.execute(f"ALTER TABLE fault DROP COLUMN {col}")
+        self.conn.commit()
+
+    def fill_times(self) -> None:
+        self.conn.execute("UPDATE fault SET reported_time = printf('%02d:05', id % 24)")
+        self.conn.execute("UPDATE fault SET cancelled_time = '23:59' WHERE cancel_telegram IS NOT NULL")
+        self.conn.commit()
+
+    def start_server_twice(self) -> None:
+        """ทุกแถวเดิมต้องเหมือนเดิมทุกช่อง และโครงสร้างต้องครบเหมือนกันไม่ว่ามาจากฐานแบบไหน"""
+        tables = [r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+        count = {t: self.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
+        before, progress = self.rows(), self.rows("fault_progress")
+        self.assertTrue(before)
+        for _ in range(2):
+            srv.AppContext(db_path=self.path, images_dir=self.path.parent / "img", channel_secret="x", internal_secret="y")
+            after = self.rows()
+            self.assertEqual([{k: v for k, v in f.items() if k in before[0]} for f in after], before)
+            added = {"reported_at_from", *self.TIMES} - set(before[0])
+            self.assertEqual({f[k] for f in after for k in added}, {None} if added else set())
+            self.assertEqual(self.rows("fault_progress"), progress)
+            self.assertEqual({t: self.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}, count)
+            self.assertTrue(self.nullable())
+            self.assertLessEqual({"reported_at_from", *self.TIMES}, set(after[0]))
+            self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM gate_event").fetchone()[0], 0)
+            self.assertEqual(self.conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_before_both(self) -> None:
+        self.make_old()
+        self.drop_times()
+        self.assertFalse(self.nullable())
+        self.start_server_twice()
+
+    def test_no_telegram_rule_first_then_time(self) -> None:
+        self.drop_times()
+        self.assertTrue(self.nullable())
+        self.start_server_twice()
+
+    def test_time_first_then_no_telegram_rule(self) -> None:
+        self.make_old()
+        self.fill_times()
+        self.assertFalse(self.nullable())
+        self.start_server_twice()
+        self.assertTrue(all(f["reported_time"] for f in self.rows()))
+
+    def test_time_columns_added_last_survive_the_rebuild(self) -> None:
+        """ฐานจริงได้ช่องเวลาจาก ALTER TABLE จึงอยู่ท้ายตาราง ไม่ใช่กลางตารางแบบฐานสร้างใหม่"""
+        self.make_old()
+        self.drop_times()
+        for col in self.TIMES:
+            self.conn.execute(f"ALTER TABLE fault ADD COLUMN {col} TEXT")
+        self.fill_times()
+        self.start_server_twice()
+
+    def test_already_up_to_date(self) -> None:
+        self.fill_times()
+        self.start_server_twice()
+
+
+class TestTimeFollowsTheReportedDay(NoTelegramCase):
+    """เวลาที่ชำรุดเป็นของวันแจ้ง วันเปลี่ยนเมื่อไรเวลาเดิมใช้ต่อไม่ได้ ไม่ว่าวันเปลี่ยนจากทางไหน"""
+
+    def day_time(self) -> tuple:
+        [f] = self.faults()
+        return f["reported_at"], f["reported_time"]
+
+    def test_telegram_from_line(self) -> None:
+        self.daily(BROKEN)
+        self.conn.execute("UPDATE fault SET reported_time = '09:05'")
+        before = self.faults()[0]
+        [p] = self.next_day(TestTelegramArrivesLater.LATER)
+        self.assertEqual(self.day_time(), ("2026-12-24", None))
+        self.undo(p)
+        self.assertEqual(self.faults()[0], before)
+
+    def test_telegram_of_the_same_day(self) -> None:
+        self.daily(BROKEN)
+        self.conn.execute("UPDATE fault SET reported_at = '2026-12-24', reported_time = '09:05'")
+        self.next_day(TestTelegramArrivesLater.LATER)
+        self.assertEqual(self.faults()[0]["report_telegram"], "กข.04")
+        self.assertEqual(self.day_time(), ("2026-12-24", "09:05"))
+
+    def test_item_from_the_queue(self) -> None:
+        old = TestItemsAlreadyInTheQueue.old_item(self)
+        self.daily(BROKEN)
+        self.conn.execute("UPDATE fault SET reported_time = '09:05'")
+        self.review(old)
+        self.assertEqual(self.day_time(), ("2026-12-20", None))
 
 
 class TestShortPatternMessages(NoTelegramCase):

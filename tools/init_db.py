@@ -201,6 +201,7 @@ CREATE TABLE fault (
     gate_id INTEGER NOT NULL REFERENCES gate(id), -- เครื่องกั้น
     report_telegram TEXT,                -- โทรเลขแจ้งขัดข้อง (เช่น อง.20, พอ.30) NULL = ยังไม่มีเลข ฐานเดิมอาจมี "—"
     reported_at TEXT NOT NULL,           -- วันแจ้งขัดข้อง (ใช้นับเสียซ้ำ 30 วัน)
+    reported_time TEXT,                  -- เวลาที่ชำรุด HH:MM (NULL = ไม่ได้กรอก)
     symptom TEXT NOT NULL,               -- อาการ
     symptom_detail TEXT,                 -- ระบุอาการเพิ่มเติมกรณีเลือก "อื่นๆ"
     cause TEXT NOT NULL,                 -- สาเหตุ
@@ -211,7 +212,8 @@ CREATE TABLE fault (
     police_report_no TEXT,               -- เลขที่แจ้งความ (กรณีสาเหตุโจรกรรม)
     damage_party TEXT,                   -- ผู้ก่อความเสียหาย (กรณีงานก่อสร้างภายนอก)
     cancel_telegram TEXT,                -- โทรเลขยกเลิกขัดข้อง (NULL = เหตุยังเปิดค้างอยู่)
-    cancelled_at TEXT,                   -- วันเวลายกเลิกขัดข้อง
+    cancelled_at TEXT,                   -- วันที่ยกเลิกขัดข้อง
+    cancelled_time TEXT,                 -- เวลาที่ใช้การได้ปกติ HH:MM (NULL = ไม่ได้กรอก)
     repair_detail TEXT,                  -- รายละเอียดการซ่อมเมื่อปิดงาน
     spare_parts TEXT,                    -- อะไหล่ที่ใช้ (ไม่มีข้อมูล แสดง 'ไม่มีข้อมูล')
     fixed_by TEXT,                       -- ผู้แก้ไข (คนที่ซ่อมจนใช้การได้)
@@ -898,6 +900,8 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
     _add_column_if_missing(conn, "fault", "has_damage", "has_damage TEXT")
     _add_column_if_missing(conn, "fault", "damage_amount", "damage_amount TEXT")
     _add_column_if_missing(conn, "fault", "notified_at", "notified_at TEXT")
+    _add_column_if_missing(conn, "fault", "reported_time", "reported_time TEXT")
+    _add_column_if_missing(conn, "fault", "cancelled_time", "cancelled_time TEXT")
     _add_column_if_missing(conn, "fault", "account_username", "account_username TEXT")
     _add_column_if_missing(conn, "fault", "auto_applied", "auto_applied INTEGER NOT NULL DEFAULT 0")
     _let_fault_have_no_telegram(conn)

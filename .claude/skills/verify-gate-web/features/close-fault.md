@@ -10,7 +10,7 @@ In `งานค้าง` a khaeng user picks an open เหตุขัดข�
 - `close-add-telegram` fills the missing report telegram (`#inpAddTel`, `#inpAddTelDate`, `#btnAddTel`), shown only while the fault waits for one.
 - `close-incomplete` closes with fields missing: `#btnCloseJob` lists what is missing in `#closeMissing`, then `#btnCloseIncomplete` closes. The working-again date is still required; missing values are stored as `ไม่มีข้อมูล`.
 - `close-job` closes the fault. The gate status returns to `ปกติ`.
-- `close-validate` refuses a close date before the report date (400), and a second close (409).
+- `close-validate` refuses a close date before the report date (400), a close time before the report time on the same day (400), and a second close (409).
 
 ## How to get to it (user POV)
 
@@ -27,7 +27,7 @@ Preconditions:
 - **Pick.** Click nav `5. งานค้าง`. Click the list button for the open fault created in report-fault.md (class `btn-pick-close`). The heading `#closeTitle` should show the registered marker selected there.
 - **Progress.** Click chip `กำลังดำเนินการ` under `สถานะงานซ่อม`. Fill `หมายเหตุความคืบหน้า` (`#inpCloseNote`), then click `บันทึกความคืบหน้า` (`#btnSaveProgress`). A new line appears under `บันทึกความคืบหน้า:`. Prove it with `verify_gate.py db "SELECT * FROM fault_progress WHERE fault_id=<id>" --save close-progress`.
 - **Close.** Fill `วันที่ใช้การได้ปกติ *` (`#inpCloseDate`, for example `14 ธ.ค. 69`), `เวลา *` (`#inpCloseTime`, `16:30`), `เลขที่โทรเลขยกเลิกขัดข้อง *` (`#inpCloseTel`, `VERIFY-CLOSE-001`), and `รายละเอียดการซ่อม *` (`#inpCloseFix`). Click `ปิดงาน (ยกเลิกขัดข้อง)` (`#btnCloseJob`). The fault leaves the list, and the `5. งานค้าง` badge goes down by one.
-- **Proof.** Copy a screenshot into `evidence\`. Run `verify_gate.py db "SELECT f.cancel_telegram, g.gate_status FROM fault f JOIN gate g ON g.id=f.gate_id WHERE f.report_telegram='VERIFY-001'" --save close-after`: expect `VERIFY-CLOSE-001` and `ปกติ`. Then check that `verify_gate.py api GET api/faults --as hq` no longer lists it as open.
+- **Proof.** Copy a screenshot into `evidence\`. Run `verify_gate.py db "SELECT f.cancel_telegram, f.cancelled_time, g.gate_status FROM fault f JOIN gate g ON g.id=f.gate_id WHERE f.report_telegram='VERIFY-001'" --save close-after`: expect `VERIFY-CLOSE-001`, `16:30` and `ปกติ`. Then check that `verify_gate.py api GET api/faults --as hq` no longer lists it as open.
 
 ## Gotchas
 
