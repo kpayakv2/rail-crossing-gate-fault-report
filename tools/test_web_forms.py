@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -345,6 +346,83 @@ class TestNothingLeftForNextAccount(WebFormCase):
     def test_same_account_coming_back_keeps_typing(self) -> None:
         out = self.drive("await p.go('khaeng'); p.type('lineTextarea', 'ร่าง'); await p.comeBack(); return [p.value('lineTextarea'), p.value('inpRecorderName')];")
         self.assertEqual(out, ["ร่าง", "คนแรก"])
+
+
+class TestTimeIsSavedAndShown(WebFormCase):
+    def fault(self, tel: str) -> dict:
+        return self.sql("SELECT reported_at, reported_time, cancelled_at, cancelled_time FROM fault WHERE report_telegram = ?", (tel,))[0]
+
+    def test_typed_times_reach_the_database_and_the_pages(self) -> None:
+        gate = self.free_gates[0]
+        out = self.drive(
+            """
+            const r = {};
+            await p.go('report'); await fillReport(p, args.gate, 'ทด.61'); p.type('inpRepTime', '9.05 น.'); await p.click('#btnSaveNewIncident');
+            await p.go('khaeng'); r.khaeng = p.html();
+            const id = (await (await fetch(args.base + '/api/faults', { headers: { Cookie: p.cookie } })).json()).faults.find(f => f.report_telegram === 'ทด.61').id;
+            await p.click('.btn-go-close', { id }); r.close = p.html();
+            fillClose(p, 'ทด.62', 'ซ่อมแล้ว'); p.type('inpCloseTime', '08:00'); await p.click('#btnCloseJob');
+            r.early = [p.posts.at(-1).status, p.html(), p.value('inpCloseTime')];
+            p.type('inpCloseTime', '๑๖:๓๐'); await p.click('#btnCloseJob'); r.closed = p.posts.at(-1).status;
+            await p.go('gate'); p.type('selGateKm', String(args.gate)); await p.settle(); r.gate = p.html();
+            return r;
+            """,
+            gate=gate, base=self.base_url,
+        )
+        self.assertIn("27 ธ.ค. 69 09:05 น.", out["khaeng"])
+        self.assertIn("ทด.61 27 ธ.ค. 69 09:05 น.", out["close"])
+        self.assertEqual((out["early"][0], out["early"][2]), (400, "08:00"))
+        self.assertIn("เวลาที่ใช้การได้ปกติต้องไม่ก่อนเวลาที่ชำรุด (09:05 น. วันเดียวกัน)", out["early"][1])
+        self.assertEqual(out["closed"], 200)
+        self.assertEqual(self.fault("ทด.61"), {"reported_at": "2026-12-27", "reported_time": "09:05", "cancelled_at": "2026-12-27", "cancelled_time": "16:30"})
+        self.assertIn("27 ธ.ค. 2569 09:05 น.", out["gate"])
+        self.assertIn("ทด.62 (27 ธ.ค. 69 16:30 น.)", out["gate"])
+
+    def test_blank_report_time_stays_unknown(self) -> None:
+        out = self.drive("await p.go('report'); await fillReport(p, args.gate, 'ทด.63'); await p.click('#btnSaveNewIncident'); await p.go('khaeng'); return p.html();", gate=self.free_gates[0])
+        self.assertIsNone(self.fault("ทด.63")["reported_time"])
+        self.assertIn('27 ธ.ค. 69</div>', out)
+
+    def test_server_refuses_time_it_cannot_read(self) -> None:
+        out = self.drive(
+            """
+            const send = (url, body) => fetch(args.base + url, { method: 'POST', headers: { Cookie: p.cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ recorder_name: 'ก', ...body }) }).then(r => r.status);
+            return [await send('/api/faults', { gate_id: args.gate, report_telegram: 'ทด.64', reported_at: '27 ธ.ค. 69', reported_time: '25:00', symptom: 'คานไม่ลง', cause: 'ระบบไฟฟ้า', usability: 'ใช้ไม่ได้', watchkeeper_status: 'จัดแล้ว', repair_status: 'รออะไหล่' }),
+              await send('/api/faults/' + args.open + '/close', { cancel_telegram: 'ทด.65', cancelled_at: '27 ธ.ค. 69', cancelled_time: 'เช้า', repair_detail: 'ซ่อม' })];
+            """,
+            gate=self.free_gates[0], open=self.open_ids[0], base=self.base_url,
+        )
+        self.assertEqual(out, [400, 400])
+        self.assertEqual(self.sql("SELECT COUNT(*) n FROM fault WHERE report_telegram = 'ทด.64' OR cancel_telegram = 'ทด.65'")[0]["n"], 0)
+
+    def test_old_database_gains_time_columns_without_touching_rows(self) -> None:
+        before = self.sql("SELECT id, reported_at, cancelled_at, updated_at FROM fault ORDER BY id")
+        for col in ("reported_time", "cancelled_time"):
+            self.sql(f"ALTER TABLE fault DROP COLUMN {col}")
+        self._context(self.tmp / "w.db", self.tmp)  # เปิดเซิร์ฟเวอร์รุ่นใหม่บนฐานเดิม
+        self.assertEqual(self.sql("SELECT id, reported_at, cancelled_at, updated_at FROM fault ORDER BY id"), before)
+        self.assertEqual(self.sql("SELECT COUNT(*) n FROM fault WHERE reported_time IS NOT NULL OR cancelled_time IS NOT NULL")[0]["n"], 0)
+
+
+class TestCauseTableCountsEveryOpenFault(WebFormCase):
+    def test_every_cause_and_condition_adds_up(self) -> None:
+        a, b, c, d = self.open_ids[:4]
+        self.sql("UPDATE fault SET cause = 'ระบบไฟฟ้า', usability = 'ใช้ไม่ได้' WHERE cancel_telegram IS NULL")
+        for fid, cause, use in ((a, "ไม่ทราบสาเหตุ", "ใช้ไม่ได้"), (b, "ยังไม่ระบุ", "ใช้ได้บางส่วน"), (c, "อุบัติเหตุ", "ใช้งานได้ปกติ"), (d, "อุทกภัย", "")):
+            self.sql("UPDATE fault SET cause = ?, usability = ? WHERE id = ?", (cause, use, fid))
+        out = self.drive("return p.html();", user="superuser")
+        table = out[out.index('aria-label="สาเหตุคู่กับสภาพการใช้งาน"'):]
+        table = table[:table.index("</table>")]
+        rows = {m[0]: [int(n) for n in re.findall(r'<td class="num"[^>]*>(\d+)</td>', m[1])] for m in re.findall(r'<th scope="row"><strong>(.*?)</strong></th>(.*?)</tr>', table)}
+        n = self.sql("SELECT COUNT(*) n FROM fault WHERE cancel_telegram IS NULL")[0]["n"]
+        self.assertEqual(rows["ไม่ทราบสาเหตุ"], [1, 0, 0, 0, 1])
+        self.assertEqual(rows["ยังไม่ระบุ / นอกรายการ"], [0, 1, 0, 0, 1])
+        self.assertEqual(rows["กลไกคาน / อุบัติเหตุ"], [0, 0, 1, 0, 1])
+        self.assertEqual(rows["อุทกภัย"], [0, 0, 0, 1, 1])
+        self.assertEqual(rows["ระบบไฟฟ้า"], [n - 4, 0, 0, 0, n - 4])
+        total = rows.pop("รวมเหตุค้าง")
+        self.assertEqual(total, [n - 3, 1, 1, 1, n])
+        self.assertEqual(total, [sum(col) for col in zip(*rows.values())])
 
 
 if __name__ == "__main__":

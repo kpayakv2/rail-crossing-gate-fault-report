@@ -560,6 +560,11 @@
     return `${day} ${mon} ${fullYear ? yBe : String(yBe).slice(-2)}`;
   }
 
+  // เวลาเป็นช่องแยก ว่างได้ จึงต่อท้ายวันที่เฉพาะเมื่อมี
+  function withTime(dateText, time) {
+    return time ? `${dateText} ${time} น.` : dateText;
+  }
+
   function getRefDateMs() {
     if ((state.apiReady || state.apiMode) && /^\d{4}-\d{2}-\d{2}$/.test(state.serverToday || '')) {
       return Date.parse(`${state.serverToday}T00:00:00+07:00`);
@@ -873,6 +878,7 @@
           work: f.repair_status,
           tel: f.report_telegram,
           date: formatThaiShortDate(f.reported_at, false),
+          time: f.reported_time || '',
           reportedAtIso: f.reported_at,
           days: daysSinceDemoRef(f.reported_at),
           lastDays: daysSinceDemoRef(lastRecAt),
@@ -902,9 +908,9 @@
           durTxt = diffDays === 0 ? 'ภายในวัน' : `${diffDays} วัน`;
         }
         const entry = {
-          date: formatThaiShortDate(f.reported_at, true),
+          date: withTime(formatThaiShortDate(f.reported_at, true), f.reported_time),
           open: f.report_telegram,
-          close: `${f.cancel_telegram} (${formatThaiShortDate(f.cancelled_at, false)})`,
+          close: `${f.cancel_telegram} (${withTime(formatThaiShortDate(f.cancelled_at, false), f.cancelled_time)})`,
           dur: durTxt,
           sym: f.symptom,
           cause: f.cause,
@@ -1729,14 +1735,27 @@
     });
 
     // สาเหตุ × สภาพการใช้งาน (ข้อมูลสดจากแขวงที่มีทะเบียน + หมายเหตุแขวงอื่นตาม 151.pdf)
+    const USE_COLS = ['ใช้ไม่ได้', 'ใช้ได้บางส่วน', 'ใช้งานได้ปกติ'];
+    const causeRow = (cause, list, note) => {
+      const counts = USE_COLS.map(u => list.filter(x => x.use === u).length);
+      return { cause, counts: [...counts, list.length - counts.reduce((a, b) => a + b, 0), list.length], note };
+    };
     const causeMatrix = [
-      { cause: 'โจรกรรม/ทำลายทรัพย์สิน', down: matchingIncidents.filter(x => x.cause === 'โจรกรรม/ทำลายทรัพย์สิน' && x.use === 'ใช้ไม่ได้').length, part: matchingIncidents.filter(x => x.cause === 'โจรกรรม/ทำลายทรัพย์สิน' && x.use === 'ใช้ได้บางส่วน').length, note: lampangRegistered ? 'แขวงอื่นตาม 151.pdf: ทุ่งสง 2 (ลำปาง 4 แห่งอยู่ในคิวยืนยันแขวง)' : 'แขวงอื่นตาม 151.pdf: ลำปาง 4, ทุ่งสง 2 (ยังไม่แยกสภาพการใช้งาน)' },
-      { cause: 'อุทกภัย', down: matchingIncidents.filter(x => x.cause === 'อุทกภัย' && x.use === 'ใช้ไม่ได้').length, part: matchingIncidents.filter(x => x.cause === 'อุทกภัย' && x.use === 'ใช้ได้บางส่วน').length, note: state.dataMode === 'verified151' ? 'แขวงอื่นตาม 151.pdf น.10: ฉะเชิงเทรา ก.1 กม.160+772 น้ำท่วมมอเตอร์ (1 แห่ง)' : 'เปิดโหมด 151.pdf เพื่อดูเคสฉะเชิงเทรา' },
-      { cause: 'ระบบไฟฟ้า', down: matchingIncidents.filter(x => x.cause === 'ระบบไฟฟ้า' && x.use === 'ใช้ไม่ได้').length, part: matchingIncidents.filter(x => x.cause === 'ระบบไฟฟ้า' && x.use === 'ใช้ได้บางส่วน').length, note: 'ตัวต้านทาน/แหล่งจ่ายไฟ' },
-      { cause: 'ระบบควบคุม', down: matchingIncidents.filter(x => x.cause === 'ระบบควบคุม' && x.use === 'ใช้ไม่ได้').length, part: matchingIncidents.filter(x => x.cause === 'ระบบควบคุม' && x.use === 'ใช้ได้บางส่วน').length, note: 'หัวนับเพลาล้อ/วงจรไฟตอน' },
-      { cause: 'กลไกคาน / อุบัติเหตุ', down: matchingIncidents.filter(x => (x.cause === 'กลไกคาน' || x.cause === 'อุบัติเหตุ') && x.use === 'ใช้ไม่ได้').length, part: matchingIncidents.filter(x => (x.cause === 'กลไกคาน' || x.cause === 'อุบัติเหตุ') && x.use === 'ใช้ได้บางส่วน').length, note: 'รองรับอาการ "รถชนคานแต่ยังใช้งานได้"' },
-      { cause: 'งานก่อสร้างภายนอก', down: matchingIncidents.filter(x => x.cause === 'งานก่อสร้างภายนอก' && x.use === 'ใช้ไม่ได้').length, part: matchingIncidents.filter(x => x.cause === 'งานก่อสร้างภายนอก' && x.use === 'ใช้ได้บางส่วน').length, note: 'รองรับช่องผู้ก่อความเสียหาย (หน่วยงาน/เลขสัญญา)' }
-    ];
+      [['โจรกรรม/ทำลายทรัพย์สิน'], lampangRegistered ? 'แขวงอื่นตาม 151.pdf: ทุ่งสง 2 (ลำปาง 4 แห่งอยู่ในคิวยืนยันแขวง)' : 'แขวงอื่นตาม 151.pdf: ลำปาง 4, ทุ่งสง 2 (ยังไม่แยกสภาพการใช้งาน)'],
+      [['อุทกภัย'], state.dataMode === 'verified151' ? 'แขวงอื่นตาม 151.pdf น.10: ฉะเชิงเทรา ก.1 กม.160+772 น้ำท่วมมอเตอร์ (1 แห่ง)' : 'เปิดโหมด 151.pdf เพื่อดูเคสฉะเชิงเทรา'],
+      [['ระบบไฟฟ้า'], 'ตัวต้านทาน/แหล่งจ่ายไฟ'],
+      [['ระบบควบคุม'], 'หัวนับเพลาล้อ/วงจรไฟตอน'],
+      [['กลไกคาน', 'อุบัติเหตุ'], 'รองรับอาการ "รถชนคานแต่ยังใช้งานได้"'],
+      [['งานก่อสร้างภายนอก'], 'รองรับช่องผู้ก่อความเสียหาย (หน่วยงาน/เลขสัญญา)'],
+      [['ไม่ทราบสาเหตุ'], 'แขวงยังหาสาเหตุไม่ได้']
+    ].map(([causes, note]) => causeRow(causes.join(' / '), matchingIncidents.filter(x => causes.includes(x.cause)), note));
+    // สาเหตุที่ว่างหรือไม่ตรงรายการ ต้องเห็นในตาราง ไม่อย่างนั้นยอดรวมจะไม่เท่ากับเหตุค้าง
+    const otherCause = matchingIncidents.filter(x => !CAUSE_OPTIONS.includes(x.cause));
+    if (otherCause.length) {
+      const words = [...new Set(otherCause.map(x => x.cause || 'ว่าง'))].join(', ');
+      causeMatrix.push(causeRow('ยังไม่ระบุ / นอกรายการ', otherCause, `ในข้อมูลเขียนว่า: ${escapeHtml(words)}`));
+    }
+    const causeTotal = causeRow('รวมเหตุค้าง', matchingIncidents, '');
 
     // Map coordinates & pins
     const mapDots = matchingIncidents.filter(g => g.khaeng === 'ขอนแก่น' && g.lat && g.lng);
@@ -1885,8 +1904,8 @@
       <section class="card">
         <h2 style="margin:0 0 10px;font-size:17px">แยกสาเหตุคู่กับสภาพการใช้งาน (ข้อมูลสดแขวงที่มีทะเบียน · แขวงอื่นดูหมายเหตุ 151.pdf)</h2>
         ${scrollOpen('สาเหตุคู่กับสภาพการใช้งาน')}
-            <thead><tr><th scope="col">สาเหตุ</th><th scope="col" class="num">ใช้ไม่ได้</th><th scope="col" class="num">ใช้ได้บางส่วน</th><th scope="col">หมายเหตุ / แขวงอื่น (151.pdf)</th></tr></thead>
-            <tbody>${causeMatrix.map(r => `<tr><th scope="row"><strong>${r.cause}</strong></th><td class="num" style="color:var(--red);font-weight:700">${r.down}</td><td class="num" style="color:var(--amber);font-weight:700">${r.part}</td><td style="font-size:13px;color:var(--muted)">${r.note}</td></tr>`).join('')}</tbody>
+            <thead><tr><th scope="col">สาเหตุ</th><th scope="col" class="num">ใช้ไม่ได้</th><th scope="col" class="num">ใช้ได้บางส่วน</th><th scope="col" class="num">ใช้งานได้ปกติ</th><th scope="col" class="num">ไม่รู้สภาพ</th><th scope="col" class="num">รวม</th><th scope="col">หมายเหตุ / แขวงอื่น (151.pdf)</th></tr></thead>
+            <tbody>${[...causeMatrix, causeTotal].map(r => `<tr><th scope="row"><strong>${r.cause}</strong></th>${r.counts.map((n, k) => `<td class="num" style="color:${['var(--red)', 'var(--amber)', 'var(--green)', 'var(--muted)', 'var(--text)'][k]};font-weight:700">${n}</td>`).join('')}<td style="font-size:13px;color:var(--muted)">${r.note}</td></tr>`).join('')}</tbody>
           </table>
         </div>
       </section>
@@ -2357,7 +2376,7 @@
                     <td>${usePill(r.use)} ${isUrg ? '<span class="pill pill-red">เหตุเร่งด่วน</span>' : ''}${r.autoApplied ? ' <span class="pill pill-blue">นำเข้าอัตโนมัติจาก LINE</span>' : ''}</td>
                     <td>${escapeHtml(r.guard)}</td>
                     <td>${escapeHtml(r.work)}</td>
-                    <td style="white-space:nowrap">${escapeHtml(r.tel)}<div style="font-size:12px;color:var(--muted)">${escapeHtml(r.date)}</div></td>
+                    <td style="white-space:nowrap">${escapeHtml(r.tel)}<div style="font-size:12px;color:var(--muted)">${escapeHtml(withTime(r.date, r.time))}</div></td>
                     <td class="num"><strong>${r.days} วัน</strong></td>
                     <td>${canEdit ? `<button type="button" class="btn btn-outline btn-sm btn-go-close" data-id="${r.id}">อัปเดต / ปิดงาน<span class="sr-only"> กม.${escapeHtml(r.km)}</span></button>` : '<span class="muted-empty">ดูอย่างเดียว</span>'}</td>
                   </tr>`;
@@ -3158,7 +3177,7 @@
           <div style="flex:2 1 min(100%,540px);min-width:0;max-width:100%;display:flex;flex-direction:column;gap:16px">
             <section class="card">
               <h2 id="closeTitle" style="margin:0 0 4px;font-size:19px">${escapeHtml(cur.type)} กม.${escapeHtml(cur.km)}</h2>
-              <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${escapeHtml(cur.between)} · ตอน${escapeHtml(cur.ton)} · แจ้ง ${escapeHtml(cur.tel)} ${escapeHtml(cur.date)} · ${escapeHtml(cur.cause)}</div>
+              <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${escapeHtml(cur.between)} · ตอน${escapeHtml(cur.ton)} · แจ้ง ${escapeHtml(cur.tel)} ${escapeHtml(withTime(cur.date, cur.time))} · ${escapeHtml(cur.cause)}</div>
               <h3 style="font-size:13px;margin:0">บันทึกความคืบหน้า:</h3>
               <ul style="margin:6px 0 0;padding-left:18px;font-size:13px">${cur.log.map(l => `<li><strong>${escapeHtml(l.when)}:</strong> ${escapeHtml(l.text)}</li>`).join('')}</ul>
               ${(() => {
@@ -4267,6 +4286,7 @@
               gate_id: g.id,
               report_telegram: state.repTel,
               reported_at: state.repDate,
+              reported_time: state.repTime.trim() || null,
               symptom: state.repSym,
               symptom_detail: state.repSym === 'อื่นๆ' ? state.repSymOther.trim() : null,
               cause: state.repCause,
@@ -4297,7 +4317,7 @@
           sym: symFinal,
           cause: state.repCause, causeDetail: state.repDetail || '—',
           use: state.repUse, guard: state.repGuard, work: state.repWork,
-          tel: state.repTel || '—', date: state.repDate || 'วันนี้', days: 1, lastDays: 0,
+          tel: state.repTel || '—', date: state.repDate || 'วันนี้', time: state.repTime.trim(), days: 1, lastDays: 0,
           lat: g.lat || null, lng: g.lng || null,
           log: [{ when: state.repDate || 'วันนี้', text: `แจ้งขัดข้อง ${state.repTel} · ${symFinal} · ${state.repWork}` }]
         });
@@ -4404,6 +4424,7 @@
             await apiRequest('POST', `/api/faults/${cur.id}/close`, {
               cancel_telegram: state.closeTel.trim(),
               cancelled_at: state.closeDate.trim(),
+              cancelled_time: state.closeTime.trim(),
               repair_detail: state.closeFix.trim(),
               spare_parts: sparePartsText,
               actor: recorderName,
@@ -4423,7 +4444,7 @@
 
         state.closedHistory[cur.km] = state.closedHistory[cur.km] || [];
         state.closedHistory[cur.km].unshift({
-          date: cur.date, open: cur.tel, close: `${state.closeTel} (${state.closeDate})`, dur: `${cur.days} วัน`,
+          date: withTime(cur.date, cur.time), open: cur.tel, close: `${state.closeTel} (${withTime(state.closeDate, state.closeTime.trim())})`, dur: `${cur.days} วัน`,
           sym: cur.sym || 'ยังไม่ระบุ', cause: cur.cause, fix: state.closeFix,
           parts: sparePartsText
         });

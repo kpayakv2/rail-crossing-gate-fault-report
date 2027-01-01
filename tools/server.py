@@ -181,6 +181,17 @@ def parse_date_to_iso(raw: str | None) -> str | None:
     return plr.date_to_iso(raw, slash=True)
 
 
+def parse_time_hhmm(raw: Any) -> str | None:
+    """แปลงเวลาที่คนกรอก เช่น '9.05 น.' หรือ '๑๖:๓๐' เป็น HH:MM (ว่าง = None, อ่านไม่ออก = ValueError)"""
+    s = plr.to_arabic(str(raw or "")).strip()
+    if not s:
+        return None
+    m = re.fullmatch(r"([01]?[0-9]|2[0-3])[:.]([0-5][0-9])(?:\s*น\.?)?", s)
+    if not m:
+        raise ValueError("อ่านเวลาไม่ออก ให้กรอกแบบ 16:30")
+    return f"{int(m.group(1)):02d}:{m.group(2)}"
+
+
 def _unreadable_dates(proposal_kind: str | None, payload: dict[str, Any]) -> dict[str, str]:
     """ช่องวันที่ของข้อเสนอที่ไม่มีในปฏิทิน {ช่องที่คนต้องแก้: ข้อความที่อ่านได้}"""
     if proposal_kind not in ("open_fault", "fault_progress"):
@@ -2830,8 +2841,9 @@ def _apply_proposal_review(
             if rel_tg and f_row["report_telegram"] in ("—", "-", "", None):
                 rep_dt = tg_line_date or f_row["reported_at"]
                 conn.execute(
-                    "UPDATE fault SET report_telegram = ?, reported_at = ? WHERE id = ?",
-                    (rel_tg, rep_dt, fid),
+                    # เวลาที่กรอกไว้เป็นของวันเดิม ถ้าโทรเลขเปลี่ยนวัน เวลานั้นใช้ต่อไม่ได้
+                    "UPDATE fault SET report_telegram = ?, reported_time = CASE WHEN reported_at = ? THEN reported_time END, reported_at = ? WHERE id = ?",
+                    (rel_tg, rep_dt, rep_dt, fid),
                 )
             conn.execute(
                 "UPDATE fault SET repair_status = ?, usability = ?, watchkeeper_status = ?, updated_by = ?, updated_at = ?, account_username = ?, auto_applied = ? WHERE id = ?",
@@ -5226,6 +5238,11 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 return
 
             reported_iso = parse_date_to_iso(data["reported_at"]) or str(data["reported_at"]).strip()
+            try:
+                reported_time = parse_time_hhmm(data.get("reported_time"))
+            except ValueError as e:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(e)})
+                return
             ts = now_iso()
 
             with ctx.lock:
@@ -5257,16 +5274,17 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     cur = conn.execute(
                         """
                         INSERT INTO fault (
-                            gate_id, report_telegram, reported_at, symptom, symptom_detail,
+                            gate_id, report_telegram, reported_at, reported_time, symptom, symptom_detail,
                             cause, usability, watchkeeper_status, repair_status,
                             photo_path, police_report_no, damage_party,
                             source_channel, created_by, created_at, updated_by, updated_at, account_username
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'web', ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'web', ?, ?, ?, ?, ?)
                         """,
                         (
                             gate_id,
                             str(data["report_telegram"]).strip(),
                             reported_iso,
+                            reported_time,
                             str(data["symptom"]).strip(),
                             data.get("symptom_detail"),
                             str(data["cause"]).strip(),
@@ -5397,6 +5415,11 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": f"กรุณากรอกข้อมูลปิดงานให้ครบ: {', '.join(missing)}"})
                 return
             cancelled_iso = parse_date_to_iso(data["cancelled_at"]) or str(data["cancelled_at"]).strip()
+            try:
+                cancelled_time = parse_time_hhmm(data.get("cancelled_time"))
+            except ValueError as e:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(e)})
+                return
             ts = now_iso()
 
             with ctx.lock:
@@ -5423,18 +5446,22 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     if rep_iso and can_iso_chk and can_iso_chk < rep_iso:
                         self.send_json(HTTPStatus.BAD_REQUEST, {"error": "วันที่ยกเลิกขัดข้องต้องไม่ก่อนวันที่แจ้งขัดข้อง"})
                         return
+                    if rep_iso and rep_iso == can_iso_chk and cancelled_time and f["reported_time"] and cancelled_time < f["reported_time"]:
+                        self.send_json(HTTPStatus.BAD_REQUEST, {"error": f"เวลาที่ใช้การได้ปกติต้องไม่ก่อนเวลาที่ชำรุด ({f['reported_time']} น. วันเดียวกัน)"})
+                        return
 
                     spare_parts = str(data.get("spare_parts") or "").strip() or "ไม่มีข้อมูล"
                     conn.execute(
                         """
                         UPDATE fault
-                        SET cancel_telegram = ?, cancelled_at = ?, repair_detail = ?,
+                        SET cancel_telegram = ?, cancelled_at = ?, cancelled_time = ?, repair_detail = ?,
                             spare_parts = ?, repair_status = 'แก้ไขแล้ว', updated_by = ?, updated_at = ?, account_username = ?, auto_applied = 0
                         WHERE id = ?
                         """,
                         (
                             str(data["cancel_telegram"]).strip(),
                             cancelled_iso,
+                            cancelled_time,
                             str(data["repair_detail"]).strip(),
                             spare_parts,
                             actor,
