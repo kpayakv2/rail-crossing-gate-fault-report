@@ -22,7 +22,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -753,6 +753,8 @@ def _dedup_and_insert_proposals(
     for row in existing_pending:
         p_kind = row["proposal_kind"]
         payload_obj = _safe_json_loads(row["proposed_payload_json"]) or {}
+        if p_kind == "repair_item":
+            continue
         if p_kind == "registry_change":
             seen_keys.add((
                 p_kind,
@@ -810,6 +812,8 @@ def _dedup_and_insert_proposals(
                 p_payload.get("gate_type"),
                 khaeng_name,
             )
+        elif p_kind == "repair_item":
+            key = ()  # แต่ละข้อความรอแยกกัน ยกเลิกข้อความหนึ่งแล้วอีกข้อความยังอยู่ ยืนยันซ้ำก็ไม่ได้ข้อใหม่
         elif p_payload.get("unread_line"):
             line_key = plr.unread_line_key(p_payload)
             if line_key in settled_unread:
@@ -1786,6 +1790,37 @@ def run_image_retention_cleanup(
     return {"deleted_other_24h": deleted_other_24h, "deleted_expired_90d": deleted_expired_90d}
 
 
+def _stations(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    return rows_to_dicts(conn.execute("SELECT id, khaeng, name, ton FROM station ORDER BY khaeng, name").fetchall())
+
+
+def _all_open_repair_items(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """ข้อรอซ่อมที่ค้างทั้งของเครื่องกั้นและของสถานี ให้คนตรวจเลือกว่าข้อความพูดถึงข้อไหน"""
+    return rows_to_dicts(
+        conn.execute(
+            """SELECT 'barrier' AS point_kind, g.khaeng, i.gate_id, NULL AS station_ref, i.item_no, NULL AS equipment, i.item_text
+               FROM repair_item i JOIN gate g ON g.id = i.gate_id WHERE i.status = 'open'
+               UNION ALL
+               SELECT 'station', s.khaeng, NULL, i.station_ref, i.item_no, i.equipment, i.item_text
+               FROM station_item i JOIN station s ON s.id = i.station_ref WHERE i.status = 'open'
+               ORDER BY 1, 3, 4, 5"""
+        ).fetchall()
+    )
+
+
+def _set_auto_apply(conn: sqlite3.Connection, khaeng: str, enabled: Any, *, actor: str, account_username: str | None) -> None:
+    """เปิดหรือปิดบันทึกอัตโนมัติของแขวง ข้อเสนอที่รออยู่ไม่ถูกบันทึกตาม ต้องมีคนตรวจ"""
+    if not isinstance(enabled, bool):
+        raise _ApiError(HTTPStatus.BAD_REQUEST, "enabled ต้องเป็น true หรือ false")
+    cur = conn.execute(
+        """UPDATE khaeng_setting SET auto_apply_enabled = ?, auto_apply_changed_by = ?, auto_apply_changed_at = ?,
+               auto_apply_changed_account = ? WHERE khaeng = ?""",
+        (int(enabled), actor, now_iso(), account_username, khaeng),
+    )
+    if not cur.rowcount:
+        raise _ApiError(HTTPStatus.CONFLICT, "แขวงนี้ยังไม่ได้ตั้งค่าเริ่มใช้เว็บ ให้ยืนยันเหตุค้างชุดแรกก่อน")
+
+
 def build_bootstrap_payload(conn: sqlite3.Connection, account: dict[str, Any] | None = None) -> dict[str, Any]:
     units = rows_to_dicts(conn.execute("SELECT * FROM unit_ton ORDER BY id").fetchall())
     gates = rows_to_dicts(conn.execute("SELECT * FROM gate WHERE is_active = 1 ORDER BY seq, id").fetchall())
@@ -1845,6 +1880,9 @@ def build_bootstrap_payload(conn: sqlite3.Connection, account: dict[str, Any] | 
             "initial_confirmed_at": r["initial_confirmed_at"],
             "initial_confirmed_by": r["initial_confirmed_by"],
             "initial_confirmed_account": r["initial_confirmed_account"],
+            "auto_apply_enabled": bool(r["auto_apply_enabled"]),
+            "auto_apply_changed_by": r["auto_apply_changed_by"],
+            "auto_apply_changed_at": r["auto_apply_changed_at"],
         }
         for r in conn.execute("SELECT * FROM khaeng_setting").fetchall()
     ]
@@ -1872,6 +1910,8 @@ def build_bootstrap_payload(conn: sqlite3.Connection, account: dict[str, Any] | 
         "gate_aliases": active_gate_aliases(conn),
         "daily_confirmations": daily_confirmations,
         "khaeng_settings": khaeng_settings,
+        "stations": _stations(conn),
+        "open_repair_items": _all_open_repair_items(conn),
         "line_messages": line_messages,
         "daily_report_reads": latest_daily_report_reads(conn),
         "line_images": line_images,
@@ -2671,7 +2711,13 @@ def _apply_proposal_review(
     undo_snapshot: dict[str, Any] | None = None
     chosen_gate_id: int | None = None
 
-    if pkind == "registry_change":
+    if pkind == "repair_item":
+        matter = _edited_repair_matter(conn, payload, edits, session_khaeng, _require_same_khaeng_gate)
+        _apply_repair_matter(
+            conn, session_khaeng, matter, line_message_id=prop["line_message_id"], proposal_id=proposal_id
+        )
+        conn.execute("UPDATE proposal SET gate_id = ? WHERE id = ?", (matter.get("gate_id"), proposal_id))
+    elif pkind == "registry_change":
         rkind = prop["registry_change_kind"]
         target_gate_id = edits.get("gate_id") or prop["gate_id"]
         if rkind == "status_change" and target_gate_id:
@@ -3406,31 +3452,36 @@ def _station_km_order(row: Any) -> float:
     return int(m.group(1)) * 1000 + float(m.group(2)) if m else float("inf")
 
 
-def _match_stations(rows: list[Any], asset: dict[str, Any]) -> tuple[list[Any], list[Any]]:
-    """คืน (สถานีที่ตรงกับที่พิมพ์, สถานีในตอนที่พิมพ์) จากทะเบียนสถานี"""
+def _match_stations(rows: list[Any], asset: dict[str, Any]) -> tuple[list[Any], list[Any], list[Any]]:
+    """คืน (สถานีที่ชื่อหรือตัวย่อตรงทั้งคำ, สถานีที่ชื่อมีคำที่พิมพ์อยู่, สถานีในตอนที่พิมพ์) จากทะเบียนสถานี
+
+    ชื่อที่ตรงแค่บางส่วนใช้เป็นตัวเลือกให้คนกดเท่านั้น ระบบไม่เลือกเอง
+    """
     raw = re.sub(r"\s+", "", str(asset.get("station_text") or ""))
     st = _station_key(raw)
     hits: list[Any] = []
+    near: list[Any] = []
     if st:
         hits = [r for r in rows if _station_key(r["name"]) == st or (r["abbr"] and _station_key(r["abbr"]) == st)]
         # ตัวย่อ (ลงท้ายด้วยจุด เช่น บพ.) ต้องตรงช่อง abbr เท่านั้น ห้ามเดาจากส่วนหนึ่งของชื่อ
         if not hits and not raw.endswith("."):
-            hits = [r for r in rows if st in _station_key(r["name"])]
+            near = [r for r in rows if st in _station_key(r["name"])]
     ton = _station_key(asset.get("ton_text"))
     in_ton = [r for r in rows if ton and _station_key(r["ton"]) == ton] if ton else []
-    if hits and in_ton:
+    if in_ton:
         hits = [r for r in hits if r in in_ton] or hits
-    return hits, in_ton
+        near = [r for r in near if r in in_ton] or near
+    return hits, near, in_ton
 
 
 def _station_ask_context(conn: sqlite3.Connection, report: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
     """เติมบริบทสถานีของอุปกรณ์อื่น: แขวง (เดาจากสถานี/ตอนถ้ายังไม่รู้) สถานี ตัวเลือก และข้อที่ค้าง"""
     asset = report.get("asset") or {}
-    out.update({"station": None, "station_candidates": [], "ton_candidates": [], "open_station_items": []})
+    out.update({"station": None, "station_candidates": [], "station_near": [], "ton_candidates": [], "open_station_items": []})
     all_rows = conn.execute("SELECT * FROM station").fetchall()
     khaeng = out.get("khaeng")
     if not khaeng:
-        hits, in_ton = _match_stations(all_rows, asset)
+        hits, _near, in_ton = _match_stations(all_rows, asset)
         found = {r["khaeng"] for r in (hits or in_ton)}
         if len(found) == 1:
             khaeng = out["khaeng"] = found.pop()
@@ -3438,13 +3489,16 @@ def _station_ask_context(conn: sqlite3.Connection, report: dict[str, Any], out: 
         else:
             return out
     rows = [r for r in all_rows if r["khaeng"] == khaeng]
+    out["has_stations"] = bool(rows)
     station = None
     if report.get("station_ref"):
         station = next((r for r in rows if r["id"] == int(report["station_ref"])), None)
-    hits, in_ton = _match_stations(rows, asset)
+    hits, near, in_ton = _match_stations(rows, asset)
     if station is None and len(hits) == 1:
         station = hits[0]
-    pool = hits if len(hits) > 1 else (in_ton or rows)
+    likely = hits if len(hits) > 1 else near
+    pool = likely or in_ton or rows
+    out["station_near"] = [{"id": r["id"], "name": r["name"]} for r in likely]
     out["station_candidates"] = [{"id": r["id"], "name": r["name"]} for r in sorted(pool, key=_station_km_order)]
     out["ton_candidates"] = sorted({r["ton"] for r in rows if r["ton"]})
     if station is None:
@@ -3516,8 +3570,8 @@ def _ask_context(
             {"gate_id": c["gate_id"], "km": c["km"], "type": c.get("type", "")}
             for c in match["candidates"] if not c.get("retired") and (c.get("diff_m") or 0) <= gm.MAX_NEAR_M
         ]
-    elif match["reason_code"] in (gm.CONFLICT, gm.RETIRED_GATE) and report.get("kind") != "open_repair":
-        # ถามคนส่งซ้ำไม่ช่วย ให้คนแขวงตรวจ (ข้อรอซ่อมไม่มีคิวตรวจ จึงถาม กม. ใหม่)
+    elif match["reason_code"] in (gm.CONFLICT, gm.RETIRED_GATE):
+        # ถามคนส่งซ้ำไม่ช่วย ให้คนแขวงตรวจ
         out["gate_needs_review"] = True
     if match["reason_code"] in (gm.BAD_FORMAT, gm.POST_NOT_FOUND, gm.CONFLICT, gm.RETIRED_GATE):
         out["gate_reason"] = match["reason"]
@@ -3542,6 +3596,21 @@ def _ask_context(
     return out
 
 
+def _not_really_fixed(report: dict[str, Any]) -> list[str]:
+    """เหตุผลที่ยังปิดเรื่องไม่ได้ เพราะเนื้อความของข้อความแจ้งใช้ได้ขัดกับหัวข้อความ"""
+    body = "\n".join(str(report.get("raw_text") or "").splitlines()[1:])
+    reasons = []
+    if (
+        plr.extract_usability(body)
+        or report.get("fields", {}).get("usability") in ("ใช้ไม่ได้", "ใช้ได้บางส่วน")
+        or plr.tgr.on_trial(body)
+    ):
+        reasons.append("แจ้งใช้ได้ แต่เนื้อความบอกว่ายังใช้ไม่ได้ ใช้ได้บางส่วน หรือยังทดลองใช้")
+    if plr.tgr.says_waiting(body):
+        reasons.append(plr.BOTH_WAITING_AND_FIXED)
+    return reasons
+
+
 def _pattern_report_to_proposal(
     conn: sqlite3.Connection,
     report: dict[str, Any],
@@ -3555,7 +3624,7 @@ def _pattern_report_to_proposal(
     today = plr.iso_to_thai_short(sent)
     tel_raw = (fields.get("telegram") or "").strip()
     typed_tel = plr.read_telegrams(f"โทรเลข {tel_raw}" if tel_raw else "", sent)
-    reasons = [*(report.get("doubts") or []), *typed_tel.doubts]
+    reasons = [*(report.get("unsure") or []), *(report.get("doubts") or []), *typed_tel.doubts]
     if tel_raw and not (typed_tel.report or typed_tel.cancel) and re.search(r"\d", plr.to_arabic(tel_raw)):
         reasons.append(f"ช่องโทรเลขยังไม่มีเลข ({tel_raw})")
     if kind == "close":
@@ -3578,11 +3647,7 @@ def _pattern_report_to_proposal(
     is_close = kind == "close"
     if is_close:
         # หัวข้อความบอกว่าใช้ได้ แต่เนื้อความบอกว่ายังใช้ไม่ได้ ต้องไม่ปิดเหตุ
-        body = "\n".join(str(report.get("raw_text") or "").splitlines()[1:])
-        if plr.extract_usability(body) or fields.get("usability") in ("ใช้ไม่ได้", "ใช้ได้บางส่วน") or plr.tgr.on_trial(body):
-            reasons.append("แจ้งใช้ได้ แต่เนื้อความบอกว่ายังใช้ไม่ได้ ใช้ได้บางส่วน หรือยังทดลองใช้")
-        if plr.tgr.says_waiting(body):
-            reasons.append(plr.BOTH_WAITING_AND_FIXED)
+        reasons += _not_really_fixed(report)
     extra: dict[str, Any] = {"source": "line_pattern", "line_prefix": report.get("prefix")}
     for key, out_key in (
         ("note", "note_text"), ("repair_detail", "repair_detail"), ("spare_parts", "spare_parts"),
@@ -3636,75 +3701,300 @@ def _telegram_parts(raw: str | None, received_at: str | None = None) -> tuple[st
     return tel, parse_date_to_iso(tel_date), reason
 
 
-def _finalize_station_report(
+_REPAIR_FIELDS = (
+    "cause", "usability", "repair_status", "telegram", "note", "repair_detail", "spare_parts", "fixed_by",
+    "police_report_no", "counterparty", "damage",
+)
+
+
+def _is_repair_matter(report: dict[str, Any], ctx: dict[str, Any]) -> bool:
+    """ข้อความนี้เป็นเรื่องของข้อรอซ่อมหรืออุปกรณ์สถานี (ไม่ใช่เหตุขัดข้องของเครื่องกั้น)"""
+    kind = report.get("kind")
+    if report.get("asset") or kind == "open_repair" or report.get("item_ref") is not None:
+        return True
+    return kind == "close" and bool(ctx.get("gate_id")) and lp.close_target(report, ctx) != "fault"
+
+
+def _repair_matter(
+    report: dict[str, Any], ctx: dict[str, Any], line_message_id: int, received_at: str | None
+) -> dict[str, Any]:
+    """สิ่งที่อ่านได้จากข้อความของข้อรอซ่อม เก็บเป็นเนื้อข้อเสนอได้ทั้งก้อน"""
+    fields, asset, kind = report.get("fields", {}), report.get("asset"), report.get("kind")
+    station = ctx.get("station") or {}
+    return {
+        "source": "line_pattern",
+        "action": {"close": "close", "progress": "progress"}.get(kind or "", "open"),
+        "point_kind": "station" if asset else "barrier",
+        "level": "top" if kind == "open_fault" else "n",
+        "gate_id": None if asset else ctx.get("gate_id"),
+        "gate_label": None if asset else ctx.get("gate_label"),
+        "station_ref": station.get("id"),
+        "station_name": station.get("name"),
+        "station_text": (asset or {}).get("station_text"),
+        "station_candidates": ctx.get("station_near") or [],
+        "equipment": lp.equipment_label(asset) if asset else None,
+        "item_text": (fields.get("symptom") or fields.get("item_text") or "") if asset else fields.get("item_text") or "",
+        "item_no": lp.find_item(report, ctx)[0] if kind in ("close", "progress") else None,
+        "fields": {k: fields[k] for k in _REPAIR_FIELDS if fields.get(k)},
+        "doubts": report.get("doubts") or [],
+        "reported_at": received_at or now_iso(),
+        "raw_text": report.get("raw_text") or "",
+        "note": f"ข้อความ LINE #{line_message_id}: {report.get('raw_text') or ''}",
+    }
+
+
+def _repair_hold_reasons(
+    conn: sqlite3.Connection, report: dict[str, Any], ctx: dict[str, Any], matter: dict[str, Any]
+) -> list[str]:
+    """เหตุผลที่ระบบบันทึกข้อรอซ่อมเองไม่ได้ ต้องให้คนแขวงตรวจ (ว่าง = บันทึกได้)"""
+    why: list[str] = list(report.get("unsure") or [])
+    if not _is_auto_apply_enabled(conn, ctx["khaeng"]):
+        why.append("แขวงปิดบันทึกอัตโนมัติไว้")
+    station = matter["point_kind"] == "station"
+    place = matter["station_ref"] if station else matter["gate_id"]
+    if station and not place:
+        typed = matter["station_text"]
+        if ctx.get("has_stations") is False:
+            why.append("แขวงนี้ยังไม่มีทะเบียนสถานีในระบบ")
+        elif typed:
+            why.append(f'ไม่มีสถานีชื่อ "{typed}" ตรงทั้งชื่อเพียงแห่งเดียวในทะเบียน')
+        else:
+            why.append("ไม่ได้บอกสถานี")
+    elif not place:
+        why.append(ctx.get("gate_reason") or "ยังไม่รู้ว่าเครื่องกั้นไหน")
+    if matter["action"] == "open":
+        text = matter["item_text"]
+        if not text:
+            why.append("ขาดอาการ" if station else "ขาดรายการที่ต้องซ่อม")
+        elif plr.tgr.says_fixed(text):
+            why.append("แจ้งซ่อม แต่เนื้อความบอกว่าซ่อมเสร็จแล้ว")
+        if place and text:
+            why += _maybe_known_matter(conn, ctx["khaeng"], matter)
+        return why
+    if matter["action"] == "close":
+        why += _not_really_fixed(report)
+    if place and matter["item_no"] is None:
+        why.append(lp.find_item(report, ctx)[2])
+    if matter["action"] == "progress" and not any(report.get("fields", {}).get(k) for k in lp.PROGRESS_ANY):
+        why.append("ไม่ได้บอกว่ามีอะไรเปลี่ยน")
+    return why
+
+
+def _repair_place(matter: dict[str, Any]) -> tuple[str, str, int | None]:
+    """ตาราง คอลัมน์ที่ชี้จุด และจุดของข้อรอซ่อม"""
+    if matter["point_kind"] == "station":
+        return "station_item", "station_ref", matter.get("station_ref")
+    return "repair_item", "gate_id", matter.get("gate_id")
+
+
+def _open_items_here(conn: sqlite3.Connection, matter: dict[str, Any]) -> list[dict[str, Any]]:
+    table, col, place = _repair_place(matter)
+    return rows_to_dicts(
+        conn.execute(f"SELECT * FROM {table} WHERE {col} = ? AND status = 'open' ORDER BY item_no", (place,)).fetchall()
+    )
+
+
+def _is_same_matter(item: dict[str, Any], matter: dict[str, Any]) -> bool:
+    return lp.text_key(item["item_text"]) == lp.text_key(matter["item_text"]) and lp.split_label(
+        item.get("equipment")
+    ) == lp.split_label(matter.get("equipment"))
+
+
+def _maybe_known_matter(conn: sqlite3.Connection, khaeng: str, matter: dict[str, Any]) -> list[str]:
+    """เรื่องที่จะเปิดอาจซ้ำกับข้อที่ค้าง หรือเป็นเรื่องที่คนแขวงปัดตกไปแล้ว"""
+    items = _open_items_here(conn, matter)
+    if any(_is_same_matter(it, matter) for it in items):
+        return []  # เรื่องเดียวกันแน่ ตอนบันทึกจะต่อเข้าข้อเดิม
+    why = []
+    kind, ref = lp.split_label(matter.get("equipment"))
+    for it in items:
+        if matter["point_kind"] == "station":
+            its_kind, its_ref = lp.split_label(it["equipment"])
+            alike = kind == its_kind and (ref == its_ref or not ref or not its_ref)
+        else:
+            alike = lp.maybe_same_text(it["item_text"], matter["item_text"])
+        if alike:
+            about = f"{it.get('equipment') or ''} {it['item_text']}".strip()
+            why.append(f"อาจเป็นเรื่องเดิมที่ค้างอยู่ #{it['item_no']} ({about})")
+    table, col, place = _repair_place(matter)
+    for row in conn.execute(
+        "SELECT reviewed_at, proposed_payload_json FROM proposal"
+        " WHERE proposal_kind = 'repair_item' AND status = 'dismissed' AND khaeng_name = ?",
+        (khaeng,),
+    ).fetchall():
+        old = _safe_json_loads(row["proposed_payload_json"]) or {}
+        if old.get("action") != "open" or _repair_place(old)[2] != place or old["point_kind"] != matter["point_kind"]:
+            continue
+        if not _is_same_matter(old, matter):
+            continue
+        later = conn.execute(f"SELECT * FROM {table} WHERE {col} = ? AND opened_at > ?", (place, row["reviewed_at"])).fetchall()
+        if not any(_is_same_matter(dict(r), matter) for r in later):
+            why.append("คนแขวงปัดตกเรื่องนี้ไปแล้ว")
+            break
+    return why
+
+
+def _edited_repair_matter(
+    conn: sqlite3.Connection,
+    payload: dict[str, Any],
+    edits: dict[str, Any],
+    khaeng: str,
+    require_gate: Callable[[int], sqlite3.Row],
+) -> dict[str, Any]:
+    """เนื้อข้อเสนอข้อรอซ่อมหลังคนตรวจเลือกเครื่อง สถานี ข้อ หรือแก้ข้อความ"""
+    matter = {**payload}
+
+    def picked(key: str) -> int | None:
+        value = edits.get(key)
+        if value in (None, ""):
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            raise _ApiError(HTTPStatus.BAD_REQUEST, f"{key} ต้องเป็นตัวเลข") from None
+
+    _table, col, before = _repair_place(matter)
+    place = picked(col) or before
+    if not place:
+        what = "สถานี" if matter["point_kind"] == "station" else "เครื่องกั้น"
+        raise _ApiError(HTTPStatus.BAD_REQUEST, f"เลือก{what}ก่อนยืนยัน")
+    if matter["point_kind"] == "station":
+        row = conn.execute("SELECT * FROM station WHERE id = ?", (place,)).fetchone()
+        if not row or row["khaeng"] != khaeng:
+            raise _ApiError(HTTPStatus.FORBIDDEN, "ไม่พบสถานีนี้ในแขวงของคุณ")
+        matter["station_name"] = row["name"]
+    elif require_gate(place)["is_active"] == 0:
+        raise _ApiError(HTTPStatus.BAD_REQUEST, "เครื่องกั้นนี้มีสถานะ 'ยกเลิกแล้ว'")
+    if place != before:
+        matter["item_no"] = None  # เลขข้อที่อ่านไว้เป็นของจุดเดิม
+    matter[col] = place
+    matter["item_no"] = picked("item_no") or matter.get("item_no")
+    if str(edits.get("item_text") or "").strip():
+        matter["item_text"] = str(edits["item_text"]).strip()
+    return matter
+
+
+def _apply_repair_matter(
+    conn: sqlite3.Connection,
+    khaeng: str,
+    matter: dict[str, Any],
+    *,
+    line_message_id: int | None,
+    proposal_id: int | None = None,
+) -> str:
+    """เปิด ปิด หรือบันทึกความคืบหน้าของข้อรอซ่อม แล้วลงตะกร้า คืนข้อความผล (ใช้ทั้งตอนบันทึกเองและตอนคนยืนยัน)"""
+    table, col, place = _repair_place(matter)
+    station = matter["point_kind"] == "station"
+    fields, action = matter.get("fields") or {}, matter["action"]
+    ts = matter.get("reported_at") or now_iso()
+    tel, tel_date, date_reason = _telegram_parts(fields.get("telegram"), ts)
+    where = f" สถานี{matter['station_name']}" if station else ""
+    tail = f" · {date_reason} ให้คนแขวงตรวจ" if date_reason else ""
+    items = _open_items_here(conn, matter)
+    told = {
+        "cause": fields.get("cause"), "usability": fields.get("usability"), "repair_status": fields.get("repair_status"),
+        "spare_parts": fields.get("spare_parts"),
+        "note": " · ".join(x for x in (date_reason, fields.get("note"), *(matter.get("doubts") or [])) if x) or None,
+    }
+
+    def to_basket(act: str, item: dict[str, Any], **extra: Any) -> None:
+        bsk.enqueue_basket(
+            conn, khaeng=khaeng, action=act, level=item.get("level") or "n",
+            gate_id=None if station else place,
+            **{"station_item_id" if station else "repair_item_id": int(item["id"])},
+            source_line_message_id=line_message_id, source_proposal_id=proposal_id, item_ref=f"#{item['item_no']}",
+            text_body=f"{item.get('equipment') or ''} {item['item_text']}".strip(),
+            notified_at=ts, created_at=ts, **{**told, **extra},
+        )
+
+    if action == "open":
+        if not matter.get("item_text"):
+            raise _ApiError(HTTPStatus.BAD_REQUEST, "กรอกอาการหรือรายการที่ต้องซ่อมก่อนยืนยัน")
+        same = next((it for it in items if _is_same_matter(it, matter)), None)
+        if same is None:
+            n = conn.execute(f"SELECT COALESCE(MAX(item_no), 0) + 1 FROM {table} WHERE {col} = ?", (place,)).fetchone()[0]
+            values = {
+                col: place, "item_no": n, "item_text": matter["item_text"], "status": "open",
+                "opened_at": ts, "opened_line_message_id": line_message_id,
+            }
+            if station:
+                values |= {"equipment": matter.get("equipment") or "", "level": matter["level"]}
+            cur = conn.execute(
+                f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})", tuple(values.values())
+            )
+            to_basket("open", {**values, "id": cur.lastrowid}, tg1_raw=tel, tg1_date=tel_date)
+            return f"บันทึกแล้ว: ข้อรอซ่อม #{n}{where}{tail}"
+        item_col = "station_item_id" if station else "repair_item_id"
+        if line_message_id is not None and same["opened_line_message_id"] != line_message_id:
+            conn.execute(
+                f"INSERT OR IGNORE INTO repair_repeat (line_message_id, {item_col}) VALUES (?, ?)", (line_message_id, same["id"])
+            )
+        known = conn.execute(
+            f"SELECT * FROM app_basket WHERE {item_col} = ? AND action IN ('open', 'progress')", (same["id"],)
+        ).fetchall()
+        news = {k: v for k, v in told.items() if v and all(b[k] != v for b in known)}
+        new_tel = bool(tel) and all((b["tg1_from"] or "", b["tg1_no"]) != bsk.split_telegram(tel) for b in known)
+        if news or new_tel:
+            to_basket("progress", same, tg1_raw=tel, tg1_date=tel_date)
+        return (
+            f"บันทึกแล้ว: เรื่องเดิม ข้อรอซ่อม #{same['item_no']}{where} ยังค้างอยู่ ไม่เปิดข้อใหม่"
+            f"{' · เพิ่มข้อมูลใหม่ให้แล้ว' if news or new_tel else ''}{tail}"
+        )
+    item = next((it for it in items if it["item_no"] == matter.get("item_no")), None)
+    if item is None:
+        if matter.get("item_no"):
+            raise _ApiError(HTTPStatus.BAD_REQUEST, f"ข้อรอซ่อม #{matter['item_no']} ของจุดนี้ไม่ได้ค้างอยู่ เลือกข้ออื่นหรือปัดตก")
+        raise _ApiError(
+            HTTPStatus.BAD_REQUEST,
+            "เลือกข้อรอซ่อมก่อนยืนยัน" if items else "จุดนี้ไม่มีข้อรอซ่อมค้าง ยืนยันไม่ได้ ให้ปัดตกข้อเสนอนี้",
+        )
+    if action == "close":
+        conn.execute(
+            f"""UPDATE {table} SET status = 'closed', closed_at = ?, repair_detail = ?, fixed_by = ?, closed_line_message_id = ?
+                WHERE id = ?""",
+            (ts, fields.get("repair_detail"), fields.get("fixed_by"), line_message_id, item["id"]),
+        )
+        hd, da = bsk.parse_damage(fields.get("damage"))
+        to_basket(
+            "close", item, tg2_raw=tel, tg2_date=tel_date, repair_detail=fields.get("repair_detail"),
+            police_report_no=fields.get("police_report_no"), counterparty=fields.get("counterparty"),
+            has_damage=hd or None, damage_amount=da or None,
+        )
+        return f"บันทึกแล้ว: ปิดข้อรอซ่อม #{item['item_no']}{where}{tail}"
+    to_basket("progress", item, tg1_raw=tel, tg1_date=tel_date)
+    return f"บันทึกแล้ว: ความคืบหน้าข้อ #{item['item_no']}{where}{tail}"
+
+
+def _finalize_repair_report(
     conn: sqlite3.Connection,
     line_message_id: int,
     report: dict[str, Any],
     ctx: dict[str, Any],
     received_at: str | None,
+    *,
+    auto_apply: bool,
 ) -> dict[str, Any]:
-    """อุปกรณ์อื่นที่สถานี: เปิด ปิด หรือความคืบหน้าของข้อรอซ่อมสถานี แล้วลงตะกร้าเป็นแถว PointKind=station"""
-    station = ctx.get("station")
-    if not ctx.get("khaeng") or not station:
-        return {"created": [], "result": "รอคนแขวงตรวจ"}
-    if is_before_live_since(conn, ctx["khaeng"], received_at):
-        return {"created": [], "result": "รับไว้ก่อนวันเริ่มใช้เว็บของแขวง"}
-    fields = report.get("fields", {})
-    ts = received_at or now_iso()
-    equip = lp.equipment_label(report["asset"])
-    tel, tel_date, date_reason = _telegram_parts(fields.get("telegram"), ts)
-    # ข้อรอซ่อมสถานีไม่มีคิวข้อเสนอ เหตุผลจึงไปกับหมายเหตุในตะกร้าและข้อความตอบกลับ
-    note = " · ".join(x for x in (date_reason, fields.get("note"), *(report.get("doubts") or [])) if x) or None
-    tail = f" · {date_reason} ให้คนแขวงตรวจ" if date_reason else ""
-    kind = report.get("kind")
-    if kind in ("open_fault", "open_repair"):
-        text = fields.get("symptom") or fields.get("item_text") or ""
-        level = "top" if kind == "open_fault" else "n"
-        n = conn.execute(
-            "SELECT COALESCE(MAX(item_no), 0) + 1 AS n FROM station_item WHERE station_ref = ?", (station["id"],)
-        ).fetchone()["n"]
-        cur = conn.execute(
-            """INSERT INTO station_item (station_ref, item_no, equipment, item_text, level, status, opened_at, opened_line_message_id)
-               VALUES (?, ?, ?, ?, ?, 'open', ?, ?)""",
-            (station["id"], n, equip, text, level, ts, line_message_id),
-        )
-        bsk.enqueue_basket(
-            conn, khaeng=ctx["khaeng"], action="open", level=level, station_item_id=int(cur.lastrowid),
-            source_line_message_id=line_message_id, item_ref=f"#{n}", text_body=f"{equip} {text}".strip(),
-            cause=fields.get("cause"), usability=fields.get("usability"), repair_status=fields.get("repair_status"),
-            note=note, notified_at=ts, tg1_raw=tel, tg1_date=tel_date, created_at=ts,
-        )
-        return {"created": [], "result": f"บันทึกแล้ว: ข้อรอซ่อม #{n} สถานี{station['name']}{tail}"}
-    target = lp.station_close_target(report, ctx)
-    item = conn.execute(
-        "SELECT * FROM station_item WHERE station_ref = ? AND item_no = ? AND status = 'open'", (station["id"], target)
-    ).fetchone() if target is not None else None
-    if item is None:
-        return {"created": [], "result": f"ไม่พบข้อรอซ่อมของ {equip} ที่ค้างอยู่ที่สถานี{station['name']}"}
-    common = dict(
-        khaeng=ctx["khaeng"], level=item["level"], station_item_id=int(item["id"]),
-        source_line_message_id=line_message_id, item_ref=f"#{item['item_no']}",
-        text_body=f"{item['equipment']} {item['item_text']}".strip(), notified_at=ts, created_at=ts,
+    """ข้อรอซ่อมและอุปกรณ์สถานี: มั่นใจแล้วบันทึกเลย นอกนั้นเข้าคิวให้คนแขวงตรวจพร้อมเหตุผล"""
+    matter = _repair_matter(report, ctx, line_message_id, received_at)
+    reasons = _repair_hold_reasons(conn, report, ctx, matter)
+    if not auto_apply and not reasons:
+        reasons = ["ระบบไม่ได้บันทึกเอง ให้คนแขวงยืนยัน"]
+    if not reasons:
+        return {"created": [], "result": _apply_repair_matter(conn, ctx["khaeng"], matter, line_message_id=line_message_id)}
+    reason = " · ".join(dict.fromkeys(reasons))
+    created = _dedup_and_insert_proposals(
+        conn,
+        line_message_id,
+        [{
+            "proposal_kind": "repair_item",
+            "gate_id": matter["gate_id"],
+            "raw_km": report.get("raw_km"),
+            "proposed_payload": {**matter, "review_reason": reason},
+        }],
+        khaeng_name=ctx["khaeng"],
+        source_kind="line",
     )
-    if kind == "close":
-        conn.execute(
-            """UPDATE station_item SET status = 'closed', closed_at = ?, repair_detail = ?, fixed_by = ?, closed_line_message_id = ?
-               WHERE id = ?""",
-            (ts, fields.get("repair_detail"), fields.get("fixed_by"), line_message_id, item["id"]),
-        )
-        hd, da = bsk.parse_damage(fields.get("damage"))
-        bsk.enqueue_basket(
-            conn, action="close", tg2_raw=tel, tg2_date=tel_date, repair_detail=fields.get("repair_detail"),
-            spare_parts=fields.get("spare_parts"), police_report_no=fields.get("police_report_no"),
-            counterparty=fields.get("counterparty"), has_damage=hd or None, damage_amount=da or None,
-            cause=fields.get("cause"), note=note, **common,
-        )
-        return {"created": [], "result": f"บันทึกแล้ว: ปิดข้อรอซ่อม #{item['item_no']} สถานี{station['name']}{tail}"}
-    bsk.enqueue_basket(
-        conn, action="progress", repair_status=fields.get("repair_status"), usability=fields.get("usability"),
-        note=note, cause=fields.get("cause"), tg1_raw=tel, tg1_date=tel_date, **common,
-    )
-    return {"created": [], "result": f"บันทึกแล้ว: ความคืบหน้าข้อ #{item['item_no']} สถานี{station['name']}{tail}"}
+    return {"created": created, "result": f"รอคนแขวงตรวจ: {reason}"}
 
 
 def _finalize_pattern_report(
@@ -3717,77 +4007,12 @@ def _finalize_pattern_report(
     auto_apply: bool = True,
 ) -> dict[str, Any]:
     """บันทึกข้อความที่ครบแล้ว คืน {"created": ข้อเสนอ, "result": ข้อความผลสำหรับการ์ด}"""
-    if report.get("asset"):
-        return _finalize_station_report(conn, line_message_id, report, ctx, received_at)
-    if not ctx.get("khaeng") or (not ctx.get("gate_id") and report.get("kind") == "open_repair"):
+    if not ctx.get("khaeng"):
         return {"created": [], "result": "รอคนแขวงตรวจ"}
     if is_before_live_since(conn, ctx["khaeng"], received_at):
         return {"created": [], "result": "รับไว้ก่อนวันเริ่มใช้เว็บของแขวง"}
-    fields = report.get("fields", {})
-    ts = received_at or now_iso()
-    if report.get("kind") == "open_repair":
-        if not fields.get("item_text"):
-            return {"created": [], "result": "รอคนแขวงตรวจ"}
-        tel, tel_date, tel_note = _telegram_parts(fields.get("telegram"), ts)
-        row = conn.execute("SELECT COALESCE(MAX(item_no), 0) + 1 AS n FROM repair_item WHERE gate_id = ?", (ctx["gate_id"],)).fetchone()
-        cur_ri = conn.execute(
-            "INSERT INTO repair_item (gate_id, item_no, item_text, status, opened_at, opened_line_message_id) VALUES (?, ?, ?, 'open', ?, ?)",
-            (ctx["gate_id"], row["n"], fields["item_text"], ts, line_message_id),
-        )
-        bsk.enqueue_basket(
-            conn,
-            khaeng=ctx["khaeng"],
-            action="open",
-            level="n",
-            gate_id=ctx["gate_id"],
-            repair_item_id=int(cur_ri.lastrowid),
-            source_line_message_id=line_message_id,
-            item_ref=f"#{row['n']}",
-            text_body=fields["item_text"],
-            cause=fields.get("cause"),
-            repair_status=fields.get("repair_status"),
-            spare_parts=fields.get("spare_parts"),
-            note=" · ".join(x for x in (fields.get("note"), tel_note, *(report.get("doubts") or [])) if x) or None,
-            tg1_raw=tel,
-            tg1_date=tel_date,
-            notified_at=ts,
-            created_at=ts,
-        )
-        return {"created": [], "result": f"บันทึกแล้ว: ข้อรอซ่อม #{row['n']}"}
-    target = lp.close_target(report, ctx) if report.get("kind") == "close" and ctx.get("gate_id") else None
-    if isinstance(target, int):
-        ri_row = conn.execute(
-            "SELECT id, item_text FROM repair_item WHERE gate_id = ? AND item_no = ? AND status = 'open'",
-            (ctx["gate_id"], target),
-        ).fetchone()
-        cur = conn.execute(
-            """UPDATE repair_item SET status = 'closed', closed_at = ?, repair_detail = ?, fixed_by = ?, closed_line_message_id = ?
-               WHERE gate_id = ? AND item_no = ? AND status = 'open'""",
-            (ts, fields.get("repair_detail"), fields.get("fixed_by"), line_message_id, ctx["gate_id"], target),
-        )
-        if cur.rowcount and ri_row:
-            hd, da = bsk.parse_damage(fields.get("damage"))
-            bsk.enqueue_basket(
-                conn,
-                khaeng=ctx["khaeng"],
-                action="close",
-                level="n",
-                gate_id=ctx["gate_id"],
-                repair_item_id=int(ri_row["id"]),
-                source_line_message_id=line_message_id,
-                item_ref=f"#{target}",
-                text_body=ri_row["item_text"],
-                repair_detail=fields.get("repair_detail"),
-                spare_parts=fields.get("spare_parts"),
-                police_report_no=fields.get("police_report_no"),
-                counterparty=fields.get("counterparty"),
-                has_damage=hd or None,
-                damage_amount=da or None,
-                notified_at=ts,
-                created_at=ts,
-            )
-            return {"created": [], "result": f"บันทึกแล้ว: ปิดข้อรอซ่อม #{target}"}
-        return {"created": [], "result": f"ไม่พบข้อรอซ่อม #{target} ที่ค้างอยู่"}
+    if _is_repair_matter(report, ctx):
+        return _finalize_repair_report(conn, line_message_id, report, ctx, received_at, auto_apply=auto_apply)
     prop = _pattern_report_to_proposal(conn, report, ctx, received_at)
     [prop], _repeated = rpt.sort_out(conn, ctx["khaeng"], [prop], received_at=received_at, may_drop=False)
     created = _dedup_and_insert_proposals(conn, line_message_id, [prop], khaeng_name=ctx["khaeng"], source_kind="line", auto_apply=auto_apply)
@@ -3802,31 +4027,10 @@ def _finalize_incomplete_report(
     conn: sqlite3.Connection, line_message_id: int, report: dict[str, Any], ctx: dict[str, Any], received_at: str | None,
     *, auto_apply: bool = True,
 ) -> list[dict[str, Any]]:
-    """ข้อความที่ข้อมูลไม่ครบและถามกลับไม่ได้: รู้เครื่องและชัดแล้วบันทึกเลย นอกนั้นบันทึกเท่าที่ได้ให้คนตรวจ
-
-    ถ้าสร้างข้อเสนอไม่ได้เลย ส่งข้อความเดิมเข้าคิวแทน
-    """
-    fin = _finalize_pattern_report(
+    """ข้อความที่ข้อมูลไม่ครบและถามกลับไม่ได้: รู้เครื่องและชัดแล้วบันทึกเลย นอกนั้นบันทึกเท่าที่ได้ให้คนตรวจ"""
+    return _finalize_pattern_report(
         conn, line_message_id, report, ctx, received_at, auto_apply=auto_apply and lp.clear_without_asking(report, ctx)
-    )
-    if fin["created"] or not ctx.get("khaeng") or not fin["result"].startswith("รอคนแขวงตรวจ"):
-        return fin["created"]
-    if report.get("kind") != "open_repair" and not report.get("asset"):
-        return fin["created"]  # มีข้อเสนอเดียวกันรอตรวจอยู่แล้ว
-    return _dedup_and_insert_proposals(
-        conn,
-        line_message_id,
-        [{
-            "proposal_kind": "open_fault",
-            "proposed_payload": {
-                "review_reason": "ข้อมูลไม่ครบ ระบบบันทึกเองไม่ได้ ให้คนแขวงอ่านข้อความแล้วบันทึกในเว็บ จากนั้นปัดตกข้อเสนอนี้",
-                "note": f"ข้อความ LINE #{line_message_id}: {report.get('raw_text') or ''}",
-                "raw_text": report.get("raw_text") or "",
-            },
-        }],
-        khaeng_name=ctx["khaeng"],
-        source_kind="line",
-    )
+    )["created"]
 
 
 def _read_pattern_parts(text: str, known_khaengs: list[str]) -> list[dict[str, Any]]:
@@ -3924,72 +4128,56 @@ def _advance_ask(
 
 
 def withdraw_line_repair_items(conn: sqlite3.Connection, message_key: str) -> None:
-    """ยกเลิกข้อความ LINE: ข้อรอซ่อมที่ข้อความนั้นเปิดถูกถอน ที่ข้อความนั้นปิดกลับมาค้าง (เลขข้อไม่ถูกใช้ซ้ำ)"""
-    sub = "(SELECT id FROM line_message WHERE line_message_id = ?)"
-    to_withdraw = conn.execute(
-        f"""SELECT ri.id, ri.gate_id, ri.item_no, ri.item_text, g.khaeng
-            FROM repair_item ri JOIN gate g ON g.id = ri.gate_id
-            WHERE ri.status = 'open' AND ri.opened_line_message_id IN {sub}""",
-        (message_key,),
-    ).fetchall()
-    conn.execute(f"UPDATE repair_item SET status = 'withdrawn' WHERE status = 'open' AND opened_line_message_id IN {sub}", (message_key,))
-    for r in to_withdraw:
-        bsk.enqueue_basket(
-            conn,
-            khaeng=r["khaeng"],
-            action="withdraw",
-            level="n",
-            gate_id=r["gate_id"],
-            repair_item_id=r["id"],
-            item_ref=f"#{r['item_no']}",
-            text_body=r["item_text"],
-            note="ยกเลิกข้อความ LINE",
-        )
-    reopened = conn.execute(
-        f"""SELECT ri.id, ri.gate_id, ri.item_no, ri.item_text, g.khaeng
-            FROM repair_item ri JOIN gate g ON g.id = ri.gate_id
-            WHERE ri.status = 'closed' AND ri.closed_line_message_id IN {sub}""",
-        (message_key,),
-    ).fetchall()
-    conn.execute(
-        f"""UPDATE repair_item SET status = 'open', closed_at = NULL, repair_detail = NULL, fixed_by = NULL, closed_line_message_id = NULL
-            WHERE status = 'closed' AND closed_line_message_id IN {sub}""",
-        (message_key,),
-    )
-    for r in reopened:
-        bsk.enqueue_basket(
-            conn,
-            khaeng=r["khaeng"],
-            action="withdraw",
-            level="n",
-            gate_id=r["gate_id"],
-            repair_item_id=r["id"],
-            item_ref=f"#{r['item_no']}",
-            text_body=r["item_text"],
-            note="ยกเลิกข้อความแจ้งใช้ได้ LINE (เปิดข้อรอซ่อมคืน)",
-        )
-    for col, new_status, note in (
-        ("opened_line_message_id", "withdrawn", "ยกเลิกข้อความ LINE"),
-        ("closed_line_message_id", "open", "ยกเลิกข้อความแจ้งใช้ได้ LINE (เปิดข้อรอซ่อมคืน)"),
-    ):
-        old_status = "open" if new_status == "withdrawn" else "closed"
-        rows = conn.execute(
-            f"""SELECT si.*, s.khaeng FROM station_item si JOIN station s ON s.id = si.station_ref
-                WHERE si.status = ? AND si.{col} IN {sub}""",
-            (old_status, message_key),
-        ).fetchall()
-        for r in rows:
-            if new_status == "open":
-                conn.execute(
-                    "UPDATE station_item SET status = 'open', closed_at = NULL, repair_detail = NULL, fixed_by = NULL, closed_line_message_id = NULL WHERE id = ?",
-                    (r["id"],),
+    """ยกเลิกข้อความ LINE: ถอนเฉพาะสิ่งที่ข้อความนั้นทำให้เกิด และระบบบันทึกเอง (คนยืนยันแล้วคงไว้)
+
+    ข้อที่เปิดถูกถอน (เลขข้อไม่ใช้ซ้ำ) เว้นแต่มีข้อความอื่นแจ้งเรื่องเดียวกันอยู่ ข้อที่ปิดกลับมาค้าง
+    ความคืบหน้าถูกถอนเฉพาะแถวนั้น สถานะของข้อไม่เปลี่ยน
+    """
+    mids = [r["id"] for r in conn.execute("SELECT id FROM line_message WHERE line_message_id = ?", (message_key,)).fetchall()]
+    for mid in mids:
+        conn.execute("DELETE FROM repair_repeat WHERE line_message_id = ?", (mid,))
+        for table, item_col, place in (
+            ("repair_item", "repair_item_id", "JOIN gate p ON p.id = i.gate_id"),
+            ("station_item", "station_item_id", "JOIN station p ON p.id = i.station_ref"),
+        ):
+            def rows(where: str, *params: Any, source: str = "", cols: str = "i.*, p.khaeng") -> list[dict[str, Any]]:
+                return rows_to_dicts(
+                    conn.execute(f"SELECT {cols} FROM {table} i {place} {source} WHERE {where}", params).fetchall()
                 )
-            else:
-                conn.execute("UPDATE station_item SET status = 'withdrawn' WHERE id = ?", (r["id"],))
-            bsk.enqueue_basket(
-                conn, khaeng=r["khaeng"], action="withdraw", level=r["level"], station_item_id=r["id"],
-                item_ref=f"#{r['item_no']}", text_body=f"{r['equipment']} {r['item_text']}".strip(), note=note,
-            )
+
+            def withdraw(item: dict[str, Any], note: str) -> None:
+                bsk.enqueue_basket(
+                    conn, khaeng=item["khaeng"], action="withdraw", level=item.get("level") or "n",
+                    gate_id=item.get("gate_id"), **{item_col: item["id"]}, item_ref=f"#{item['item_no']}",
+                    text_body=f"{item.get('equipment') or ''} {item['item_text']}".strip(), note=note,
+                )
+
+            by_system = f"""NOT EXISTS (SELECT 1 FROM app_basket b WHERE b.{item_col} = i.id AND b.action = '{{}}'
+                            AND b.source_line_message_id = ? AND b.source_proposal_id IS NOT NULL)"""
+            for it in rows(f"i.status = 'open' AND i.opened_line_message_id = ? AND {by_system.format('open')}", mid, mid):
+                other = conn.execute(
+                    f"SELECT id, line_message_id FROM repair_repeat WHERE {item_col} = ? ORDER BY id LIMIT 1", (it["id"],)
+                ).fetchone()
+                if other:  # ยังมีข้อความอื่นแจ้งเรื่องนี้อยู่ ให้ข้อความนั้นเป็นต้นเรื่องแทน
+                    conn.execute(f"UPDATE {table} SET opened_line_message_id = ? WHERE id = ?", (other["line_message_id"], it["id"]))
+                    conn.execute("DELETE FROM repair_repeat WHERE id = ?", (other["id"],))
+                    continue
+                conn.execute(f"UPDATE {table} SET status = 'withdrawn' WHERE id = ?", (it["id"],))
+                withdraw(it, "ยกเลิกข้อความ LINE")
+            for it in rows(f"i.status = 'closed' AND i.closed_line_message_id = ? AND {by_system.format('close')}", mid, mid):
+                conn.execute(
+                    f"""UPDATE {table} SET status = 'open', closed_at = NULL, repair_detail = NULL, fixed_by = NULL,
+                        closed_line_message_id = NULL WHERE id = ?""",
+                    (it["id"],),
+                )
+                withdraw(it, "ยกเลิกข้อความแจ้งใช้ได้ LINE (เปิดข้อรอซ่อมคืน)")
+            for it in rows(
+                f"""b.action = 'progress' AND b.source_line_message_id = ? AND b.source_proposal_id IS NULL AND i.status != 'withdrawn'
+                    AND NOT EXISTS (SELECT 1 FROM app_basket w WHERE w.{item_col} = i.id AND w.action = 'withdraw'
+                                    AND instr(w.note, b.basket_id || ' ') > 0)""",
+                mid, source=f"JOIN app_basket b ON b.{item_col} = i.id", cols="i.*, p.khaeng, b.basket_id",
+            ):
+                withdraw(it, f"ยกเลิกข้อความความคืบหน้า LINE ถอนเฉพาะรายการ {it['basket_id']} สถานะของข้อรอซ่อมไม่เปลี่ยน")
 
 
 def _active_ask(
@@ -4161,10 +4349,16 @@ def _build_proto_state(proto_ctx: AppContext) -> dict[str, Any]:
                     p["payload"] = json.loads(p.pop("proposed_payload_json") or "{}")
                 except ValueError:
                     p["payload"] = {}
+            stations = _stations(conn)
+            open_repair_items = _all_open_repair_items(conn)
+            auto_apply_enabled = _is_auto_apply_enabled(conn, "อยุธยา")
         finally:
             conn.close()
     return {
         "proposals": proposals,
+        "stations": stations,
+        "open_repair_items": open_repair_items,
+        "auto_apply_enabled": auto_apply_enabled,
         "gates": gates,
         "faults": faults,
         "repair_items": repair_items,
@@ -4192,7 +4386,7 @@ _VIEW_PROPOSAL = {
     "dismissed": "คนแขวงไม่รับ",
     "withdrawn": "ถอนออก (ผู้ส่งยกเลิกข้อความ)",
 }
-_VIEW_PROPOSAL_KIND = {"open_fault": "เปิดเหตุขัดข้อง", "fault_progress": "อัปเดตเหตุขัดข้อง", "registry_change": "แก้ทะเบียนเครื่องกั้น"}
+_VIEW_PROPOSAL_KIND = {"open_fault": "เปิดเหตุขัดข้อง", "fault_progress": "อัปเดตเหตุขัดข้อง", "registry_change": "แก้ทะเบียนเครื่องกั้น", "repair_item": "ข้อรอซ่อม"}
 _VIEW_REPAIR = {"open": "ค้างซ่อม", "closed": "ซ่อมแล้ว", "withdrawn": "ถอนออก"}
 _VIEW_SHEET = {"pending": "รอส่ง Google Sheet", "synced": "ส่ง Google Sheet แล้ว", "failed": "ส่ง Google Sheet ไม่สำเร็จ"}
 _VIEW_ACTION = {"open": "เปิด", "progress": "ความคืบหน้า", "close": "ปิด", "withdraw": "ถอน"}
@@ -4871,6 +5065,23 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 self._handle_proto_review(int(m_proto_rev.group(1)), data)
                 return
 
+            if path == "/api/proto/auto-apply":
+                if not self._require_local_or_auth():
+                    return
+                p_ctx = ctx.get_proto_ctx(allow_without_secret=True)
+                with p_ctx.lock:
+                    conn = p_ctx.connect()
+                    try:
+                        _set_auto_apply(conn, "อยุธยา", data.get("enabled"), actor="ผู้ทดสอบโปรโตไทป์", account_username="proto-viewer")
+                        p_ctx.commit_and_export(conn)
+                    except _ApiError as exc:
+                        self.send_json(exc.status, {"error": exc.message})
+                        return
+                    finally:
+                        conn.close()
+                self.send_json(HTTPStatus.OK, {"ok": True, "state": _build_proto_state(p_ctx)})
+                return
+
             if path == "/api/proto/basket/sync":
                 if not self._require_local_or_auth():
                     return
@@ -4944,6 +5155,10 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
             m_undo = re.fullmatch(r"/api/proposals/(\d+)/undo", path)
             if m_undo:
                 self._handle_undo_proposal(int(m_undo.group(1)), data)
+                return
+
+            if path == "/api/khaeng-settings/auto-apply":
+                self._handle_set_auto_apply(data)
                 return
 
             if path == "/api/initial-confirmations":
@@ -6251,6 +6466,25 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                     "created_proposals": ingest_res["created_proposals"],
                 },
             )
+
+        def _handle_set_auto_apply(self, data: dict[str, Any]) -> None:
+            with ctx.lock:
+                conn = ctx.connect()
+                try:
+                    auth = self._require_khaeng_writer(conn, data, target_khaeng=str(data.get("khaeng") or "").strip() or None)
+                    if not auth:
+                        return
+                    sess, actor = auth
+                    try:
+                        _set_auto_apply(conn, sess["khaeng"], data.get("enabled"), actor=actor, account_username=sess["username"])
+                    except _ApiError as exc:
+                        conn.rollback()
+                        self.send_json(exc.status, {"error": exc.message, **exc.extra})
+                        return
+                    ctx.commit_and_export(conn)
+                finally:
+                    conn.close()
+            self.send_json(HTTPStatus.OK, {"ok": True, "khaeng": sess["khaeng"], "auto_apply_enabled": data["enabled"]})
 
         def _handle_initial_confirmation(self, data: dict[str, Any]) -> None:
             ts = now_iso()

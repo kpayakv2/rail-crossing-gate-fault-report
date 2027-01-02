@@ -126,8 +126,26 @@ EQUIPMENT_ALIASES: tuple[tuple[str, str], ...] = (
     ("แทรค", "แทร็ค"),
     ("วงจรทาง", "แทร็ค"),
 )
-# เลขอุปกรณ์ (ตัวเลขหรืออักษรอังกฤษ) ตามด้วยตัวย่อสถานีได้ เช่น 101อย. -> ("101", "อย.")
-EQUIPMENT_REF_RE = re.compile(r"^\s*([0-9][0-9A-Za-z/]*)\s*([ก-ฮ]{1,3}\.)?")
+_EQUIPMENT_WORDS = "|".join(alias for alias, _ in EQUIPMENT_ALIASES)
+# เลขอุปกรณ์ เช่น 21, 21ก, S5 ตามด้วยตัวย่อสถานีได้ เช่น 101อย. -> ("101", "อย.") จำนวนนับ เช่น "2 ดวง" ไม่ใช่เลขอุปกรณ์
+EQUIPMENT_REF_RE = re.compile(
+    r"^\s*(?:หมายเลข|เลขที่|เบอร์|ที่)?\s*(?![0-9]+\s*(?:ดวง|จุด|แห่ง|ชุด|ต้น|อัน|ครั้ง|วัน|ฝั่ง|ด้าน|เส้น|ตัว(?!ล็อ)))"
+    r"([A-Za-z]{0,3}[0-9][0-9A-Za-z/]*(?:[ก-ฮ](?![ก-๙.]))?)\s*([ก-ฮ]{1,3}\.)?"
+)
+_MORE_EQUIPMENT_RE = re.compile(
+    rf"^(?:และ|กับ|ถึง|[,/+-])\s*(?:หมายเลข|เลขที่|เบอร์|ที่)?\s*(?:[A-Za-z]{{0,3}}[0-9]|{_EQUIPMENT_WORDS})"
+)
+# สัญญาณของเครื่องกั้นเอง (ไฟวาบ เสียงเตือน ระฆัง) ไม่ใช่เสาสัญญาณของสถานี ซึ่งบอกสีเขียว เหลือง แดง
+_GATE_SIGNAL_RE = re.compile(
+    r"^(?:เสา|ไฟ)?สัญญาณ\s*(?:ไฟ(?!เขียว|เหลือง|แดง)|แสง|เสียง|เตือน|วาบ|กระพริบ|กะพริบ|ระฆัง|กระดิ่ง|เครื่องกั้น|กั้นถนน|จราจร|คาน)"
+)
+# จุดแบ่งท่อนของข้อความบรรทัดเดียว "ระหว่างสถานี ก - ข" ไม่ใช่การบอกสถานีของอุปกรณ์
+_HEAD_PIECE_RE = re.compile(
+    rf"(?<!\S)(?<!ระหว่าง )(?={_EQUIPMENT_WORDS}|สถานี|ตอน|อาการ|รายการ|สาเหตุ|โทรเลข|สถานะ|หมายเหตุ|การซ่อม|อะไหล่)"
+)
+_ITEM_REF_RE = re.compile(r"#\s*(\d+)|(?<!\S)ข้อ(?:รอซ่อม)?(?:ที่)?\s*#?\s*(\d+)(?!\S)")
+UNSURE_SIGNAL = "ไม่แน่ใจว่าเป็นสัญญาณของเครื่องกั้นหรือของสถานี"
+UNSURE_MANY = "ข้อความเดียวพูดถึงหลายอุปกรณ์"
 
 QUICK_REPLY_MAX = 13
 LABEL_MAX = 20
@@ -283,6 +301,17 @@ def _parse_field_line(line: str) -> tuple[str, str] | None:
     return _labelled_field(line) or next(iter(_guessed_fields(line).items()), None)
 
 
+_MANY_KM = "ข้อความเดียวมีหลาย กม. ระบบใช้ กม. แรก"
+
+
+def _head_pieces(rest_head: str) -> list[str]:
+    """แบ่งบรรทัดแรกเป็นท่อนตามอุปกรณ์และชื่อหัวข้อ หลังตัดแขวงกับ กม. ออก"""
+    s = re.sub(r"(?:แขวง|สสญ\.?)\s*\S+", " ", plr.to_arabic(rest_head))
+    s = re.sub(r"กม\.?\s*[0-9][0-9+.]*", " ", s)
+    s = re.sub(r"ระหว่าง\s+", "ระหว่าง", s)
+    return [pc.strip() for pc in _HEAD_PIECE_RE.split(s) if pc.strip()]
+
+
 def parse_report(text: str, known_khaengs: list[str] | None = None) -> dict[str, Any]:
     """อ่านข้อความแพทเทิร์นใหม่ คืน dict ของคำขึ้นต้น แขวง กม. #เลขข้อ และหัวข้อ"""
     lines = _lines(text)
@@ -290,37 +319,95 @@ def parse_report(text: str, known_khaengs: list[str] | None = None) -> dict[str,
     prefix, cut = (_prefix_at(lines[at]) or (None, 0)) if at is not None else (None, 0)
     before, lines = " ".join(lines[:at or 0]), lines[at or 0:]
     rest_head = lines[0][cut:] if lines else ""
-    m_ref = re.search(r"#\s*(\d+)", rest_head)
+    kind = PREFIX_KIND.get(prefix or "")
+    unsure: list[str] = []  # เรื่องที่ระบบตัดสินเองไม่ได้ ต้องให้คนดู
+    item_ref: int | None = None
+    if kind in ("close", "progress"):
+        refs: list[str] = []
+        body: list[str] = []
+        for i, ln in enumerate([rest_head, *lines[1:]]):
+            # "ข้อ 2" กลางประโยคอาจหมายถึงอย่างอื่น นับเฉพาะบรรทัดแรกหรือทั้งบรรทัด ส่วน #2 นับทุกที่
+            found = [m for m in _ITEM_REF_RE.finditer(ln) if m.group(1) or i == 0 or m.group(0).strip() == ln.strip()]
+            refs += [m.group(1) or m.group(2) for m in found]
+            for m in reversed(found):
+                ln = f"{ln[:m.start()]} {ln[m.end():]}"
+            if ln.strip() or i == 0:
+                body.append(ln if i == 0 else ln.strip())
+        rest_head, lines = body[0], [lines[0], *body[1:]] if lines else lines
+        if refs:
+            item_ref = int(refs[0])
+        if len(set(map(int, refs))) > 1:
+            unsure.append("พิมพ์เลขข้อรอซ่อมมาหลายข้อ")
     khaeng_text, _found = plr.detect_khaeng_in_text(rest_head, known_khaengs)
     if not khaeng_text and before:
         khaeng_text, _found = plr.detect_khaeng_in_text(before, known_khaengs)
     raw_km = _read_km(rest_head)
-    kind = PREFIX_KIND.get(prefix or "")
     fields: dict[str, str] = {}
     guessed: dict[str, str] = {}
     unparsed: list[str] = []
     doubts: list[str] = []
     if len(drl.split_by_gate(rest_head)) > 1 or len(drl.read_kms(rest_head)) > 1:
-        doubts.append("ข้อความเดียวมีหลาย กม. ระบบใช้ กม. แรก")
+        doubts.append(_MANY_KM)
     asset: dict[str, Any] = {}
+
+    pieces = _head_pieces(rest_head)
+    said = [*pieces, *lines[1:]]
+    has_km = bool(raw_km) or any((_labelled_field(ln) or ("",))[0] == "km" for ln in lines[1:])
+    has_station = any((_labelled_field(ln) or ("",))[0] == "station" for ln in said)
+    named_in_head = any(re.match(_EQUIPMENT_WORDS, pc) for pc in pieces)
+
+    def is_gate_signal(text: str) -> bool:
+        """บรรทัดที่พูดถึงสัญญาณ เป็นของเครื่องกั้นหรือไม่ ถ้าหลักฐานก้ำกึ่งจดไว้ให้คนดู"""
+        got = read_equipment(text)
+        if got is None or got[0]["equipment"] != "สัญญาณ":
+            return False
+        if _GATE_SIGNAL_RE.match(plr.to_arabic(text).strip()):
+            if has_station:
+                unsure.append(UNSURE_SIGNAL)
+            return True
+        if not has_km:
+            return False
+        signs = sum((named_in_head, bool(got[0]["ref"]), has_station or bool(got[0]["station_text"]),
+                     bool(re.match(r"(?:ไฟ)?\s*(?:เขียว|เหลือง)", got[1]))))
+        if signs == 1:
+            unsure.append(UNSURE_SIGNAL)
+        return signs < 2
+
+    def add_symptom(text: str) -> None:
+        if text and not fields.get("symptom"):
+            fields["symptom"] = text
 
     def take_equipment(text: str) -> bool:
         got_eq = read_equipment(text)
-        if got_eq is None or asset.get("equipment"):
+        if got_eq is None or is_gate_signal(text):
             return False
         eq, remain = got_eq
+        if _MORE_EQUIPMENT_RE.match(remain):
+            unsure.append(UNSURE_MANY)
+        if asset.get("equipment"):
+            if eq["equipment"] != asset["equipment"] or eq["ref"] and asset.get("ref") and eq["ref"] != asset["ref"]:
+                unsure.append(UNSURE_MANY)
+                return False
         asset.update({k: v for k, v in eq.items() if v or k not in asset})
-        if remain and not fields.get("symptom"):
-            fields["symptom"] = remain
+        add_symptom(remain)
         return True
 
-    head_rest = rest_head.strip()
-    m_ton = re.search(r"ตอน\s*([ก-๙.]+)", head_rest)
+    m_ton = re.search(r"ตอน\s*([ก-๙.]+)", rest_head)
     if m_ton:
         asset["ton_text"] = m_ton.group(1)
-    take_equipment(head_rest)
+    gate_lines = [pc for pc in pieces if not take_equipment(pc) and is_gate_signal(pc)]
+    if asset.get("equipment") or item_ref is not None and not has_km:
+        for pc in pieces:
+            key, val = _labelled_field(pc) or ("", "")
+            if key == "station":
+                asset["station_text"] = val
+            elif key in FIELD_LABEL:
+                fields[key] = f"{fields[key]} · {val}" if fields.get(key) else val
     for ln in lines[1:]:
         if take_equipment(ln):
+            continue
+        if is_gate_signal(ln):
+            gate_lines.append(ln)
             continue
         got = _labelled_field(ln)
         if got is None:
@@ -351,7 +438,7 @@ def parse_report(text: str, known_khaengs: list[str] | None = None) -> dict[str,
             if raw_km is None:
                 raw_km, rest_head = val, f"{rest_head} {ln}"
             elif val != raw_km:
-                doubts.append("ข้อความเดียวมีหลาย กม. ระบบใช้ กม. แรก")
+                doubts.append(_MANY_KM)
             continue
         if key in fields and fields[key] != val:
             if key in CHOICES:
@@ -360,6 +447,12 @@ def parse_report(text: str, known_khaengs: list[str] | None = None) -> dict[str,
                 fields[key] += f" · {val}"
             continue
         fields[key] = val
+    if gate_lines:
+        about = {"open_fault": "symptom", "progress": "note"}.get(kind or "", "item_text")
+        if fields.get(about):
+            unparsed += gate_lines
+        else:
+            fields[about] = " · ".join(gate_lines)
     for key, val in guessed.items():
         fields.setdefault(key, val)  # ค่าที่มีหัวข้อกำกับมาก่อนค่าที่เดาจากบรรทัดอื่นเสมอ
     named = "telegram_cancel" if kind == "close" else "telegram_report"
@@ -367,20 +460,27 @@ def parse_report(text: str, known_khaengs: list[str] | None = None) -> dict[str,
         fields["telegram"] = fields.pop(named)
     if unparsed:
         doubts.append(f"มีบรรทัดที่ระบบอ่านไม่ออก: {' / '.join(unparsed)}")
+    if kind == "open_repair" and _MANY_KM in doubts:
+        unsure.append("ข้อความเดียวมีหลาย กม.")
+    if kind == "open_repair" and re.match(r"\s*(?:ยัง)?ไม่\s*(?:แล้ว)?\s*เสร็จ", rest_head):
+        unsure.append("พิมพ์มาว่ายังซ่อมไม่เสร็จ ไม่แน่ใจว่าเป็นเรื่องใหม่หรือความคืบหน้าของเรื่องเดิม")
+    by_number = item_ref is not None and not raw_km and asset.get("station_text")  # แจ้งใช้ได้ #2 สถานี บ้านม้า
     return {
         "prefix": prefix,
         "kind": kind,
         "khaeng_text": khaeng_text,
         "raw_km": raw_km,
         "gate_text": rest_head.strip(),
-        "item_ref": int(m_ref.group(1)) if m_ref else None,
+        "item_ref": item_ref,
         "fields": fields,
         "unparsed": unparsed,
         "doubts": list(dict.fromkeys(doubts)),
+        "unsure": list(dict.fromkeys(unsure)),
+        "says_repaired": bool(lines and cut and "ซ" in lines[0][:cut] and kind == "close"),
         "asset": (
-            {"equipment": asset["equipment"], "ref": asset.get("ref"),
+            {"equipment": asset.get("equipment"), "ref": asset.get("ref"),
              "station_text": asset.get("station_text"), "ton_text": asset.get("ton_text")}
-            if asset.get("equipment") else None
+            if asset.get("equipment") or by_number else None
         ),
     }
 
@@ -462,23 +562,90 @@ def clear_without_asking(report: dict[str, Any], ctx: dict[str, Any]) -> bool:
     return report.get("kind") == "close" and close_target(report, ctx) == "fault" and missing in ([], ["telegram"])
 
 
+def text_key(text: str | None) -> str:
+    """ข้อความสำหรับเทียบว่าเป็นเรื่องเดียวกัน ไม่นับช่องว่าง เครื่องหมาย และคำลงท้าย"""
+    s = re.sub(r"[^0-9A-Za-zก-๙]", "", plr.to_arabic(text or "")).lower()
+    return re.sub(r"(?:นะ)?(?:ครับผม|ครับ|ค่ะ|คะ)$", "", s)
+
+
+def maybe_same_text(a: str | None, b: str | None) -> bool:
+    """สองข้อความอาจเป็นเรื่องเดียวกัน: ข้อความสั้นเป็นส่วนหนึ่งของข้อความยาว หรือต่างกันแค่คำที่ตกไป"""
+    short, long = sorted((text_key(a), text_key(b)), key=len)
+    if not short or short in long:
+        return True
+    rest = iter(long)
+    return len(short) * 2 >= len(long) and all(ch in rest for ch in short)
+
+
+def split_label(label: str | None) -> tuple[str, str]:
+    """ "ประแจ 21" -> ("ประแจ", "21") อุปกรณ์นอกรายชื่อคืนทั้งคำโดยไม่มีเลข"""
+    text = " ".join(str(label or "").split())
+    for canon in {c for _, c in EQUIPMENT_ALIASES}:
+        if text == canon or text.startswith(canon + " "):
+            return canon, text[len(canon):].strip().lower()
+    return text, ""
+
+
+def _items_text(items: list[dict[str, Any]]) -> str:
+    return ", ".join(f"#{it['ref']} {it.get('equipment') or it.get('text') or ''}".strip() for it in items)
+
+
+def find_item(report: dict[str, Any], ctx: dict[str, Any]) -> tuple[int | None, list[dict[str, Any]], str]:
+    """ข้อรอซ่อมที่ข้อความพูดถึง คืน (เลขข้อ, ข้อที่ให้คนส่งเลือกได้, เหตุผลที่ตัดสินเองไม่ได้)"""
+    asset = report.get("asset")
+    items = (ctx.get("open_station_items") if asset else ctx.get("open_repair_items")) or []
+    chosen = report.get("close_target") if isinstance(report.get("close_target"), int) else report.get("item_ref")
+    label = equipment_label(asset or {})
+    kind, ref = split_label(label)
+    if chosen is not None:
+        item = next((it for it in items if int(it["ref"]) == int(chosen)), None)
+        if item is None:
+            return None, [], f"ไม่พบข้อรอซ่อม #{chosen} ที่ค้างอยู่ของจุดนี้"
+        its_kind, its_ref = split_label(item.get("equipment"))
+        if label and (kind != its_kind or ref and its_ref and ref != its_ref):
+            return None, [], f"#{chosen} เป็น {item.get('equipment')} แต่พิมพ์มาเป็น {label}"
+        return int(chosen), [], ""
+    if not items:
+        return None, [], f"ไม่มีข้อรอซ่อมค้าง{'ของ ' + label if label else ''}ที่จุดนี้"
+    if asset:
+        same_kind = [it for it in items if split_label(it.get("equipment"))[0] == kind]
+        exact = [it for it in same_kind if split_label(it.get("equipment"))[1] == ref]
+        if len(exact) == 1 and (ref or len(same_kind) == 1):
+            return int(exact[0]["ref"]), [], ""
+        maybe = exact if ref and exact else [
+            it for it in same_kind if not ref or not split_label(it.get("equipment"))[1]
+        ]
+        if maybe:
+            return None, maybe, f"{label} อาจเป็นข้อใดข้อหนึ่ง: {_items_text(maybe)}"
+        return None, [], f"ไม่พบข้อรอซ่อมของ {label} ที่ค้างอยู่ (ที่ค้างคือ {_items_text(items)})"
+    fields = report.get("fields", {})
+    about = fields.get("item_text") or (None if ctx.get("has_open_fault") else fields.get("symptom"))
+    if about:
+        exact = [it for it in items if text_key(it.get("text")) == text_key(about)]
+        if len(exact) == 1:
+            return int(exact[0]["ref"]), [], ""
+        maybe = exact or [it for it in items if maybe_same_text(it.get("text"), about)]
+        if maybe:
+            return None, maybe, f'"{about}" อาจเป็นข้อใดข้อหนึ่ง: {_items_text(maybe)}'
+        return None, [], f'ไม่พบข้อรอซ่อม "{about}" ที่ค้างอยู่ (ที่ค้างคือ {_items_text(items)})'
+    if len(items) == 1 and not ctx.get("has_open_fault"):
+        return int(items[0]["ref"]), [], ""
+    return None, items, f"เครื่องนี้มีหลายเรื่องค้างอยู่ ไม่รู้ว่าเรื่องไหน: {_items_text(items)}"
+
+
 def close_target(report: dict[str, Any], ctx: dict[str, Any]) -> str | int | None:
-    """แจ้งใช้ได้ปิดอะไร: 'fault' (เหตุขัดข้อง), เลขข้อรอซ่อม หรือ None ถ้ายังต้องถาม"""
-    if report.get("close_target") is not None:
-        return report["close_target"]
-    if report.get("item_ref") is not None:
-        return int(report["item_ref"])
-    items = ctx.get("open_repair_items") or []
-    has_fault = bool(ctx.get("has_open_fault"))
-    if report.get("fields", {}).get("telegram") and has_fault:
+    """แจ้งใช้ได้ของเครื่องกั้นปิดอะไร: 'fault' (เหตุขัดข้อง), เลขข้อรอซ่อม หรือ None ถ้ายังต้องถามหรือให้คนตรวจ"""
+    if report.get("close_target") == "fault":
         return "fault"
-    if has_fault and not items:
-        return "fault"
-    if not has_fault and len(items) == 1:
-        return int(items[0]["ref"])
-    if not has_fault and not items:
-        return "fault"
-    return None
+    typed = report.get("item_ref") is not None or report.get("close_target") is not None
+    if not typed and not report.get("fields", {}).get("item_text"):
+        has_fault = bool(ctx.get("has_open_fault"))
+        if has_fault and (report.get("fields", {}).get("telegram") or not ctx.get("open_repair_items")):
+            return "fault"
+        if not has_fault and not ctx.get("open_repair_items"):
+            # ไม่มีอะไรค้าง: แจ้งใช้ได้เก็บเป็นประวัติเครื่อง (issue #61) ส่วนแจ้งซ่อมเสร็จต้องมีข้อรอซ่อมให้ปิด
+            return None if report.get("says_repaired") and ctx.get("has_open_fault") is False else "fault"
+    return find_item(report, ctx)[0]
 
 
 def _opt(label: str, value: Any) -> dict[str, Any]:
@@ -489,25 +656,15 @@ def equipment_label(asset: dict[str, Any]) -> str:
     return " ".join(x for x in (asset.get("equipment"), asset.get("ref")) if x)
 
 
-def station_close_target(report: dict[str, Any], ctx: dict[str, Any]) -> int | None:
-    """แจ้งใช้ได้ของอุปกรณ์ที่สถานีปิดข้อไหน: ข้อที่ตรงกับอุปกรณ์ที่พิมพ์ หรือข้อเดียวที่ค้าง None = ต้องถาม/ไม่มีข้อค้าง"""
-    if report.get("close_target") is not None:
-        return int(report["close_target"])
-    items = ctx.get("open_station_items") or []
-    label = equipment_label(report.get("asset") or {})
-    same = [it for it in items if it.get("equipment") == label]
-    if len(same) == 1:
-        return int(same[0]["ref"])
-    if len(items) == 1:
-        return int(items[0]["ref"])
-    return None
-
-
 def _next_station_question(report: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any] | None:
     """ลำดับของอุปกรณ์ที่สถานี: แขวง → ตอน (เมื่อสถานีเกินปุ่ม) → สถานี → ปิดข้อไหน → หัวข้อที่ขาด"""
     if not ctx.get("khaeng"):
         return {"key": "khaeng", "prompt": "ยังไม่รู้ว่าเป็นแขวงไหน พิมพ์ตอบ เช่น แขวงอยุธยา", "options": [], "free_text": True}
+    if report.get("unsure"):
+        return None  # ถามต่อไม่ช่วย ให้คนแขวงดูข้อความ
     if not ctx.get("station"):
+        if ctx.get("has_stations") is False:
+            return None
         asked = (report.get("asset") or {}).get("station_text")
         head = f"ไม่พบสถานี {asked} " if asked else ""
         cands = ctx.get("station_candidates") or []
@@ -528,9 +685,13 @@ def _next_station_question(report: dict[str, Any], ctx: dict[str, Any]) -> dict[
             }
         return {"key": "station", "prompt": "อุปกรณ์นี้อยู่สถานีไหน พิมพ์ตอบ เช่น สถานี อยุธยา", "options": [], "free_text": True}
     kind = report.get("kind")
-    if kind in ("close", "progress") and station_close_target(report, ctx) is None and len(ctx.get("open_station_items") or []) > 1:
-        opts = [_opt(f"#{it['ref']} {it.get('equipment', '')}", int(it["ref"])) for it in ctx["open_station_items"]]
-        return {"key": "close_target", "prompt": "เรื่องไหนของสถานีนี้", "options": opts[:QUICK_REPLY_MAX], "free_text": False}
+    if kind in ("close", "progress"):
+        target, maybe, _why = find_item(report, ctx)
+        if maybe:
+            opts = [_opt(f"#{it['ref']} {it.get('equipment', '')}", int(it["ref"])) for it in maybe]
+            return {"key": "close_target", "prompt": "เรื่องไหนของสถานีนี้", "options": opts[:QUICK_REPLY_MAX], "free_text": False}
+        if target is None:
+            return None
     for key in missing_fields(report, ctx):
         if key == "progress_any":
             return {"key": key, "prompt": "มีอะไรเปลี่ยน พิมพ์ตอบอย่างน้อยหนึ่งบรรทัด เช่น สถานะ รออะไหล่", "options": [], "free_text": True}
@@ -563,6 +724,8 @@ def next_question(report: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]
             "options": [],
             "free_text": True,
         }
+    if report.get("unsure"):
+        return None  # ถามต่อไม่ช่วย ให้คนแขวงดูข้อความ
     known_gate = report.get("gate_id") or ctx.get("gate_id") or ctx.get("gate_needs_review")
     if not report.get("raw_km") and not known_gate:
         return {"key": "km", "prompt": "เครื่องกั้นที่ กม. เท่าไร พิมพ์ตอบ เช่น กม.537+279.35", "options": [], "free_text": True}
@@ -578,10 +741,13 @@ def next_question(report: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]
         why = ctx.get("gate_reason") or "ไม่พบเครื่องกั้นในระยะ 50 ม."
         return {"key": "km", "prompt": f"กม.{report.get('raw_km')}: {why} พิมพ์ กม. ใหม่", "options": [], "free_text": True}
     if report.get("kind") == "close" and close_target(report, ctx) is None:
+        maybe = find_item(report, ctx)[1]
+        if not maybe:
+            return None  # ไม่มีข้อที่ตรงให้เลือก ให้คนแขวงตรวจ
         opts = []
         if ctx.get("has_open_fault"):
             opts.append(_opt("เหตุขัดข้อง", "fault"))
-        for it in ctx.get("open_repair_items") or []:
+        for it in maybe:
             opts.append(_opt(f"#{it['ref']} {it.get('text', '')}", int(it["ref"])))
         return {"key": "close_target", "prompt": "แจ้งใช้ได้สำหรับเรื่องไหน", "options": opts[:QUICK_REPLY_MAX], "free_text": False}
     missing = missing_fields(report, ctx)
@@ -674,14 +840,18 @@ def _summary_rows(
         rows.append(("อุปกรณ์", equipment_label(asset)))
         if ctx.get("station"):
             rows.append(("สถานี", f"{ctx['station']['name']} ({ctx['station']['station_id']})"))
+        elif asset.get("station_text"):
+            rows.append(("สถานี", f"{asset['station_text']} (ยังจับคู่ไม่ได้)"))
     elif ctx.get("gate_label"):
         rows.append(("เครื่องกั้น", ctx["gate_label"]))
-    if asset:
-        target = station_close_target(report, ctx) if report.get("kind") in ("close", "progress") else None
-    else:
-        target = close_target(report, ctx) if report.get("kind") == "close" else None
+    kind, target = report.get("kind"), None
+    if kind == "progress" and (asset or report.get("item_ref") is not None):
+        target = find_item(report, ctx)[0]
+    elif kind == "close":
+        target = find_item(report, ctx)[0] if asset else close_target(report, ctx)
     if isinstance(target, int):
-        rows.append(("ปิดข้อรอซ่อม", f"#{target}"))
+        closed = kind == "close" and result_text.startswith("บันทึกแล้ว")
+        rows.append(("ปิดข้อรอซ่อม" if closed else "ข้อรอซ่อม", f"#{target}"))
     for key, val in report.get("fields", {}).items():
         rows.append((FIELD_LABEL.get(key, key), val))
     rows.append(("แก้ไข", "ยกเลิกข้อความแล้วส่งใหม่ภายใน 24 ชม."))

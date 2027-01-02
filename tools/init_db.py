@@ -320,7 +320,7 @@ CREATE TABLE proposal (
     khaeng_name TEXT,                                     -- แขวงเจ้าของรายงาน
     source_kind TEXT NOT NULL DEFAULT 'line',             -- 'line' | 'report_151' | 'answer_import' | 'web_request'
     source_label TEXT,                                    -- ชื่อแหล่งที่มา (เช่น 151.pdf, ชื่อไฟล์คำตอบ)
-    proposal_kind TEXT NOT NULL,         -- ชนิดข้อเสนอ: 'open_fault' / 'fault_progress' / 'registry_change'
+    proposal_kind TEXT NOT NULL,         -- ชนิดข้อเสนอ: 'open_fault' / 'fault_progress' / 'registry_change' / 'repair_item'
     registry_change_kind TEXT,           -- กรณีปรับทะเบียน: 'status_change' / 'update_field' / 'add_gate' / 'retire_gate' / 'reactivate_gate' / 'type_count_mismatch'
     gate_id INTEGER REFERENCES gate(id), -- เครื่องกั้นที่จับคู่ได้ (NULL ถ้า กม. ไม่ตรงทะเบียน หรือเพิ่มเครื่องใหม่)
     fault_id INTEGER REFERENCES fault(id), -- เหตุขัดข้องเดิม (กรณีความคืบหน้า)
@@ -397,7 +397,10 @@ CREATE TABLE IF NOT EXISTS khaeng_setting (
     initial_confirmed_at TEXT,
     initial_confirmed_by TEXT,
     initial_confirmed_account TEXT,
-    auto_apply_enabled INTEGER NOT NULL DEFAULT 1
+    auto_apply_enabled INTEGER NOT NULL DEFAULT 1, -- 0 = ข้อความเข้าคิวให้คนตรวจทั้งหมด
+    auto_apply_changed_by TEXT,
+    auto_apply_changed_at TEXT,
+    auto_apply_changed_account TEXT
 );
 
 -- 12. ป้าย "รอแขวงยืนยัน" รายช่องของเครื่องกั้น
@@ -559,6 +562,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_gate_alias_active ON gate_alias(khaeng, te
 """
 SCHEMA_SQL += GATE_ALIAS_SQL
 
+# ข้อความที่แจ้งซ่อมเรื่องเดิมซ้ำ (issue #64) ถ้าข้อความแรกถูกยกเลิก ข้อรอซ่อมยังค้างเพราะข้อความนี้ยังแจ้งอยู่
+REPAIR_REPEAT_SQL = """
+CREATE TABLE IF NOT EXISTS repair_repeat (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    line_message_id INTEGER NOT NULL REFERENCES line_message(id),
+    repair_item_id INTEGER REFERENCES repair_item(id),
+    station_item_id INTEGER REFERENCES station_item(id),
+    UNIQUE (line_message_id, repair_item_id),
+    UNIQUE (line_message_id, station_item_id)
+);
+"""
+SCHEMA_SQL += REPAIR_REPEAT_SQL
+
 # แจ้งว่าแก้ไขแล้วทั้งที่ไม่มีเหตุเปิดค้าง เก็บเป็นประวัติของเครื่อง ไม่ใช่เหตุขัดข้องและไม่นับเสียซ้ำ (issue #61)
 GATE_EVENT_SQL = """
 CREATE TABLE IF NOT EXISTS gate_event (
@@ -597,6 +613,7 @@ TABLE_EXPORT_ORDER = [
     "repair_item",
     "station",
     "station_item",
+    "repair_repeat",
     "gate_alias",
     "gate_event",
 ]
@@ -688,6 +705,7 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
     ts = now_str or dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).isoformat(timespec="seconds")
     conn.executescript(GATE_ALIAS_SQL)
     conn.executescript(GATE_EVENT_SQL)
+    conn.executescript(REPAIR_REPEAT_SQL)
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS line_image (
@@ -908,6 +926,8 @@ def migrate_db(conn: sqlite3.Connection, now_str: str | None = None) -> None:
     _add_column_if_missing(conn, "fault", "reported_at_from", "reported_at_from TEXT")
     _add_column_if_missing(conn, "fault_progress", "account_username", "account_username TEXT")
     _add_column_if_missing(conn, "khaeng_setting", "auto_apply_enabled", "auto_apply_enabled INTEGER NOT NULL DEFAULT 1")
+    for col in ("auto_apply_changed_by", "auto_apply_changed_at", "auto_apply_changed_account"):
+        _add_column_if_missing(conn, "khaeng_setting", col, f"{col} TEXT")
     _add_column_if_missing(conn, "line_message", "khaeng_name", "khaeng_name TEXT")
     _add_column_if_missing(conn, "line_message", "khaeng_status", "khaeng_status TEXT NOT NULL DEFAULT 'unknown'")
     _add_column_if_missing(conn, "line_message", "khaeng_note", "khaeng_note TEXT")

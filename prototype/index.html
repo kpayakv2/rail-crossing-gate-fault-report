@@ -309,6 +309,8 @@
     latestConfirmation: null,
     dailyConfirmations: [],
     khaengSettings: {},
+    stations: [],
+    openRepairItems: [],
     selectedCandidates: {},
     propEdits: {},
     propGate: {},
@@ -702,6 +704,84 @@
     return edits;
   }
 
+  // ข้อเสนอของข้อรอซ่อม: จุดที่เลือกไว้ และข้อที่ค้างของจุดนั้น
+  function repairPick(p, payload) {
+    const ed = state.propEdits[p.id] || {};
+    const isStation = payload.point_kind === 'station';
+    const placeKey = isStation ? 'station_ref' : 'gate_id';
+    const placeId = Number(ed[placeKey] ?? payload[placeKey]) || null;
+    const items = state.openRepairItems.filter(i => i.point_kind === payload.point_kind && i[placeKey] === placeId);
+    const readNo = placeId === (payload[placeKey] || null) ? payload.item_no : null;
+    const itemNo = Number(ed.item_no ?? readNo) || null;
+    return { isStation, placeKey, placeId, items, itemNo: items.some(i => i.item_no === itemNo) ? itemNo : null };
+  }
+
+  const REPAIR_ACTION = { open: 'เปิดข้อรอซ่อม', close: 'ปิดข้อรอซ่อม', progress: 'ความคืบหน้าข้อรอซ่อม' };
+  const REPAIR_FIELD = { cause: 'สาเหตุ', usability: 'สภาพ', repair_status: 'สถานะ', telegram: 'โทรเลข', note: 'หมายเหตุ', repair_detail: 'การซ่อม', spare_parts: 'อะไหล่', fixed_by: 'แก้ไขโดย', police_report_no: 'แจ้งความ', counterparty: 'คู่กรณี', damage: 'ความเสียหาย' };
+
+  function repairItemText(i) {
+    return `#${i.item_no} ${i.equipment ? i.equipment + ' ' : ''}${i.item_text}`;
+  }
+
+  function repairDetailHtml(payload) {
+    const head = [payload.equipment, payload.item_text].filter(Boolean).join(' ');
+    const rows = Object.entries(payload.fields || {}).map(([k, v]) => `${REPAIR_FIELD[k] || k} ${v}`);
+    return `${[head, ...rows].filter(Boolean).map(escapeHtml).join(' · ') || 'อ่านรายละเอียดไม่ได้'}
+      <div style="margin-top:4px;color:var(--muted);white-space:pre-line">ข้อความที่ส่ง: ${escapeHtml(payload.raw_text || '—')}</div>`;
+  }
+
+  function repairSelectHtml(p, payload, khaengName) {
+    const pick = repairPick(p, payload);
+    const ed = state.propEdits[p.id] || {};
+    const option = (id, text, cur) => `<option value="${id}" ${cur === id ? 'selected' : ''}>${escapeHtml(text)}</option>`;
+    const near = pick.isStation ? (payload.station_candidates || []) : [];
+    const nearIds = new Set(near.map(c => c.id));
+    const places = pick.isStation
+      ? state.stations.filter(st => st.khaeng === khaengName && !nearIds.has(st.id)).map(st => [st.id, st.name])
+      : gatesForKhaeng(khaengName).map(g => [g.id, `${g.km} (${g.between})`]);
+    const placeName = pick.isStation ? 'สถานี' : 'เครื่องกั้น';
+    if (pick.isStation && !places.length && !near.length) {
+      return '<div class="muted-empty" style="margin-top:6px">แขวงนี้ยังไม่มีทะเบียนสถานีในระบบ จึงยืนยันเข้าเว็บไม่ได้ ให้ลงในแอปแขวงแล้วปัดตกข้อเสนอนี้</div>';
+    }
+    let html = `<div style="margin-top:6px">${field('propPlace' + p.id, `${placeName}ของข้อเสนอ #${p.id} *`, a => `<select ${a} class="sel-repair-place mini" data-id="${p.id}" data-field="${pick.placeKey}">
+          <option value="">-- เลือก${placeName} --</option>
+          ${near.length ? `<optgroup label="ชื่อใกล้เคียง">${near.map(c => option(c.id, c.name, pick.placeId)).join('')}</optgroup>` : ''}
+          <optgroup label="ทั้งแขวง">${places.map(([id, text]) => option(id, text, pick.placeId)).join('')}</optgroup>
+        </select>`, { err: state.propErr[p.id] })}</div>`;
+    if (payload.action === 'open') {
+      html += `<div style="margin-top:6px">${field('propItemText' + p.id, `${pick.isStation ? 'อาการ' : 'รายการที่ต้องซ่อม'} ข้อเสนอ #${p.id} *`, a =>
+        `<input type="text" ${a} class="inp inp-prop-edit mini" data-id="${p.id}" data-field="item_text" value="${escapeHtml(ed.item_text ?? payload.item_text ?? '')}">`)}</div>`;
+    } else if (pick.placeId && pick.items.length) {
+      html += `<div style="margin-top:6px">${field('propItem' + p.id, `ข้อรอซ่อมที่${payload.action === 'close' ? 'จะปิด' : 'มีความคืบหน้า'} ข้อเสนอ #${p.id} *`, a => `<select ${a} class="inp-prop-edit mini" data-id="${p.id}" data-field="item_no">
+          <option value="">-- เลือกข้อรอซ่อม --</option>
+          ${pick.items.map(i => option(i.item_no, repairItemText(i), pick.itemNo)).join('')}
+        </select>`)}</div>`;
+    } else if (pick.placeId) {
+      html += '<div style="margin-top:6px;font-size:12px;color:var(--red)">จุดนี้ไม่มีข้อรอซ่อมค้าง ถ้าเป็นจุดอื่นให้เลือกใหม่ ถ้าไม่ใช่ให้ปัดตก</div>';
+    }
+    return html;
+  }
+
+  // ยืนยันไม่ได้แน่ ๆ จึงไม่แสดงปุ่มยืนยัน
+  function repairCannotConfirm(p, payload, khaengName) {
+    const pick = repairPick(p, payload);
+    if (pick.isStation && !state.stations.some(st => st.khaeng === khaengName)) return true;
+    return payload.action !== 'open' && Boolean(pick.placeId) && !pick.items.length;
+  }
+
+  function autoApplyCardHtml(khaengName, canEdit) {
+    const setting = state.khaengSettings[khaengName];
+    if (!state.apiMode || !setting || setting.auto_apply_enabled === undefined) return '';
+    const on = setting.auto_apply_enabled;
+    const who = setting.auto_apply_changed_by ? ` · ตั้งโดย ${escapeHtml(setting.auto_apply_changed_by)} เมื่อ ${escapeHtml(formatThaiShortDate(setting.auto_apply_changed_at, true))}` : '';
+    return `<div class="banner banner-${on ? 'blue' : 'amber'}" id="autoApplyCard" tabindex="-1">
+      <span><strong>บันทึกอัตโนมัติจาก LINE: ${on ? 'เปิด' : 'ปิด'}</strong> · ${on
+        ? 'ข้อความที่ระบบมั่นใจบันทึกเลย ที่ไม่มั่นใจเข้าคิวตรวจ'
+        : 'ทุกข้อความเข้าคิวตรวจ รวมข้อรอซ่อมและอุปกรณ์สถานี'}${who}</span>
+      ${canEdit ? `<button type="button" class="btn btn-outline btn-sm" id="btnAutoApply" data-enabled="${on ? '' : '1'}">${on ? 'ปิดบันทึกอัตโนมัติ' : 'เปิดบันทึกอัตโนมัติ'}</button>` : ''}
+    </div>`;
+  }
+
   function currentRecorderName(errSetter) {
     if (!state.apiMode) return 'ผู้ทดลองใช้งาน (Offline)';
     const val = String(state.recorderName || '').trim();
@@ -964,6 +1044,8 @@
       });
     }
     state.khaengSettings = kSettings;
+    state.stations = boot.stations || [];
+    state.openRepairItems = boot.open_repair_items || [];
 
     const myKhaeng = (state.account && state.account.khaeng) || state.activeKhaeng || 'ขอนแก่น';
     const confs = state.dailyConfirmations.filter(c => c.khaeng === myKhaeng && c.confirm_date === state.serverToday);
@@ -2336,6 +2418,7 @@
       </div>
 
       ${confirmBanner}
+      ${isReg ? autoApplyCardHtml(u.name, canEdit) : ''}
       ${areaMismatchBanner}
       ${(state.apiMode && !isReg) ? flashBox('lineFlash', state.lineFlash, 'green') + flashBox('lineErr', state.lineErr, 'red') : ''}
 
@@ -2502,6 +2585,7 @@
                         const matchedGateObj = p.gate_id ? findGateAnyById(p.gate_id) : null;
                         const isRetiredProposal = !(p.status === 'pending' && !p.gate_id && proposedGateId(p, payload)) && (p.km_match_status === 'ยกเลิกแล้ว' || Boolean(payload.retired_gate) || Boolean(payload.is_retired_gate) || Boolean(matchedGateObj && matchedGateObj.is_active === 0));
                         const pickGate = canPickGate(p, payload);
+                        const isRepair = p.proposal_kind === 'repair_item';
 
                         const isUnreadLine = Boolean(payload.unread_line);
                         const cannotPickGate = Boolean(payload.update_without_gate) || (isUnreadLine && !pickGate);
@@ -2509,6 +2593,7 @@
                         let kindBadge = '<span class="pill pill-gray">ข้อเสนอ</span>';
                         if (isRetiredProposal) kindBadge = '<span class="pill pill-red">กม. ยกเลิกแล้วในทะเบียน</span>';
                         else if (isUnreadLine) kindBadge = '<span class="pill pill-amber">บรรทัดที่ต้องให้คนตรวจ</span>';
+                        else if (isRepair) kindBadge = `<span class="pill pill-amber">${REPAIR_ACTION[payload.action] || 'ข้อรอซ่อม'}</span>`;
                         else if (p.proposal_kind === 'open_fault' && !p.gate_id) kindBadge = '<span class="pill pill-amber">กม. ไม่ตรงทะเบียน</span>';
                         else if (p.proposal_kind === 'open_fault' && payload.is_closed_today) kindBadge = '<span class="pill pill-green">แก้ไขแล้ววันนี้ (บันทึกประวัติ)</span>';
                         else if (p.proposal_kind === 'open_fault') kindBadge = '<span class="pill pill-red">เสนอเปิดเหตุใหม่</span>';
@@ -2521,8 +2606,12 @@
                         else if (p.source_kind) srcBadge = `<span class="pill pill-gray">LINE</span>`;
 
                         const kmLabel = payload.km || p.raw_km || (payload.gate_type ? 'ชนิด ' + payload.gate_type : '—');
+                        const placeLabel = isRepair && payload.point_kind === 'station'
+                          ? 'สถานี ' + (payload.station_name || payload.station_text || 'ยังไม่ระบุ') : 'กม.' + kmLabel;
                         let detailHtml = '—';
-                        if (isUnreadLine) {
+                        if (isRepair) {
+                          detailHtml = repairDetailHtml(payload);
+                        } else if (isUnreadLine) {
                           detailHtml = `<div>"${escapeHtml(payload.raw_text || '')}"</div><div style="color:var(--muted)">เหตุผล: ${escapeHtml(payload.reason || '—')}</div>`;
                         } else if (p.proposal_kind === 'open_fault') {
                           const symV = ed.symptom ?? payload.symptom ?? 'ยังไม่ระบุ';
@@ -2543,7 +2632,7 @@
                         }
 
                         const matchHtml = p.status === 'pending' ? matchInfoHtml(p, payload) : '';
-                        let gateSelectHtml = '';
+                        let gateSelectHtml = isRepair && canEdit && p.status === 'pending' ? repairSelectHtml(p, payload, u.name) : '';
                         if (pickGate && canEdit) {
                           const cands = (payload.candidates || []).filter(c => c.gate_id && !c.retired);
                           const candIds = new Set(cands.map(c => c.gate_id));
@@ -2607,12 +2696,12 @@
                         else if (p.status === 'dismissed') statusBadge = '<span class="pill pill-gray">ปัดตก</span>';
                         else if (p.status === 'withdrawn') statusBadge = '<span class="pill pill-gray">ถอนแล้ว</span>';
 
-                        const srName = `<span class="sr-only"> ข้อเสนอ #${p.id} กม.${escapeHtml(kmLabel)}</span>`;
+                        const srName = `<span class="sr-only"> ข้อเสนอ #${p.id} ${escapeHtml(placeLabel)}</span>`;
                         let actionHtml = `<span style="font-size:11px;color:var(--muted)">ดำเนินการโดย ${escapeHtml(p.reviewed_by || '—')}</span>`;
                         if (p.status === 'pending') {
                           actionHtml = canEdit
                             ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
-                                ${payload.update_without_gate ? '' : cannotPickGate
+                                ${payload.update_without_gate || (isRepair && repairCannotConfirm(p, payload, u.name)) ? '' : cannotPickGate
                                   ? `<span style="font-size:12px;color:var(--muted);flex-basis:100%">ถ้าเป็นเครื่องกั้นชำรุด ให้แจ้งที่หน้า "แจ้งเหตุขัดข้อง" แล้วปัดตกบรรทัดนี้</span>`
                                   : `${isRetiredProposal && p.proposal_kind === 'open_fault' ? '<span style="font-size:12px;color:var(--red);flex-basis:100%">เครื่องนี้ยกเลิกแล้ว ต้องเสนอเปิดกลับในหน้าเครื่องกั้นก่อน หรือเลือกเครื่องอื่น หรือปัดตก</span>' : ''}<button type="button" class="btn btn-green btn-sm btn-prop-confirm" data-id="${p.id}">ยืนยัน${srName}</button>`}
                                 ${isEditableKind && !cannotPickGate ? `<button type="button" class="btn btn-outline btn-sm btn-prop-edit" data-id="${p.id}" aria-expanded="${Boolean(state.propEditOpen[p.id])}" ${state.propEditOpen[p.id] ? `aria-controls="propEdit${p.id}"` : ''}>${state.propEditOpen[p.id] ? 'ซ่อนแก้ไข' : 'แก้ไข'}${srName}</button>` : ''}
@@ -2626,11 +2715,11 @@
                           : '';
                         const imgPreviewHtml = renderProposalImagePreview(p);
                         return `
-                          <article id="propCard${p.id}" tabindex="-1" aria-label="ข้อเสนอ #${p.id} กม.${escapeHtml(kmLabel)}" style="border:1px solid var(--border);border-radius:10px;padding:12px;background:${p.status === 'pending' ? '#FFF' : '#F9FAFB'};display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start">
+                          <article id="propCard${p.id}" tabindex="-1" aria-label="ข้อเสนอ #${p.id} ${escapeHtml(placeLabel)}" style="border:1px solid var(--border);border-radius:10px;padding:12px;background:${p.status === 'pending' ? '#FFF' : '#F9FAFB'};display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start">
                             ${imgPreviewHtml}
                             <div style="flex:1 1 min(100%,220px);min-width:0">
                               <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
-                                <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${batchChk}${kindBadge}${srcBadge}<strong>กม.${escapeHtml(kmLabel)}</strong><span style="font-size:11px;color:var(--muted)">#${p.id}</span></div>
+                                <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${batchChk}${kindBadge}${srcBadge}<strong>${escapeHtml(placeLabel)}</strong><span style="font-size:11px;color:var(--muted)">#${p.id}</span></div>
                                 ${statusBadge}
                               </div>
                               <div style="font-size:13px">${detailHtml}</div>
@@ -3597,6 +3686,29 @@
         };
       }
 
+      const btnAuto = document.getElementById('btnAutoApply');
+      if (btnAuto) {
+        btnAuto.onclick = async () => {
+          const recorderName = currentRecorderName(msg => { state.lineErr = msg; state.lineFlash = ''; });
+          if (!recorderName) { render(); return; }
+          const enabled = Boolean(btnAuto.dataset.enabled);
+          if (!confirm(enabled
+            ? 'เปิดบันทึกอัตโนมัติใช่ไหม ข้อความใหม่ที่ระบบมั่นใจจะบันทึกเลย ส่วนที่รอตรวจอยู่ยังต้องมีคนตรวจ'
+            : 'ปิดบันทึกอัตโนมัติใช่ไหม ทุกข้อความจาก LINE จะรอให้คนแขวงตรวจก่อน')) return;
+          state.lineErr = state.lineFlash = '';
+          try {
+            await apiRequest('POST', '/api/khaeng-settings/auto-apply', { enabled, khaeng: state.activeKhaeng, recorder_name: recorderName });
+            await loadFromApi();
+            state.lineFlash = `${enabled ? 'เปิด' : 'ปิด'}บันทึกอัตโนมัติของแขวง${state.activeKhaeng}แล้ว`;
+          } catch (err) {
+            state.lineErr = err.message || 'ตั้งค่าบันทึกอัตโนมัติไม่สำเร็จ';
+          }
+          sayLine();
+          focusNext('#autoApplyCard');
+          render();
+        };
+      }
+
       const btnNoNew = document.getElementById('btnConfirmNoNew');
       if (btnNoNew) {
         btnNoNew.onclick = async () => {
@@ -3688,6 +3800,14 @@
         };
       }
       document.querySelectorAll('.sel-cand').forEach(s => s.onchange = () => { state.selectedCandidates[s.dataset.key] = s.value; });
+      document.querySelectorAll('.sel-repair-place').forEach(s => s.onchange = () => {
+        const ed = state.propEdits[s.dataset.id] = state.propEdits[s.dataset.id] || {};
+        ed[s.dataset.field] = s.value;
+        delete ed.item_no;
+        delete state.propErr[s.dataset.id];
+        focusNext('#' + s.id);
+        render();
+      });
       document.querySelectorAll('.sel-prop-gate').forEach(s => s.onchange = () => { state.propGate[s.dataset.id] = s.value; delete state.propErr[s.dataset.id]; });
       document.querySelectorAll('.inp-prop-remember').forEach(el => el.oninput = () => { state.propRemember[el.dataset.id] = el.value; });
       bindGateAliasButtons();
@@ -3736,6 +3856,15 @@
             state.lineErr = state.lineFlash = '';
             say(`ข้อเสนอ #${p.id} ` + state.propErr[p.id], true);
             focusNext('#propGate' + p.id);
+            render();
+            return;
+          }
+          const needPlace = ['propPlace', 'propItem', 'propItemText'].map(x => document.getElementById(x + p.id)).find(el => el && !el.value.trim());
+          if (needPlace) {
+            state.lineErr = `ข้อเสนอ #${p.id}: เลือกหรือกรอกช่องที่มีเครื่องหมาย * ก่อนกดยืนยัน`;
+            state.lineFlash = '';
+            sayLine();
+            focusNext('#' + needPlace.id);
             render();
             return;
           }
@@ -3821,7 +3950,7 @@
         btnConfirmBatch.onclick = () => {
           const ids = Object.keys(state.propBatchSel).filter(k => state.propBatchSel[k]).map(Number).filter(pid => {
             const p = state.proposals.find(x => x.id === pid);
-            if (!p || p.status !== 'pending' || !p.gate_id || missingDates(p).length) return false;
+            if (!p || p.status !== 'pending' || p.proposal_kind === 'repair_item' || !p.gate_id || missingDates(p).length) return false;
             const g = findGateAnyById(p.gate_id);
             if (p.proposal_kind === 'open_fault' && (p.km_match_status === 'ยกเลิกแล้ว' || (g && g.is_active === 0))) return false;
             return true;
