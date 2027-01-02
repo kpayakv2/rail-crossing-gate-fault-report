@@ -571,7 +571,7 @@ class TestPrototypeEndToEnd(unittest.TestCase):
         with urllib.request.urlopen(f"{self.base}/proto", timeout=10) as resp:
             html = resp.read().decode("utf-8")
             self.assertEqual(resp.status, 200)
-            self.assertIn("โปรโตไทป์ สสญ.อย.", html)
+            self.assertIn("หน้าทดสอบแขวงอยุธยา", html)
 
         with urllib.request.urlopen(f"{self.base}/api/proto/state", timeout=10) as resp:
             st = json.loads(resp.read().decode("utf-8"))

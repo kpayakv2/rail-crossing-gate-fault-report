@@ -647,5 +647,91 @@ class TestApiWithoutTelegram(WebFormCase):
         self.assertEqual((r["status"], r["fault"]["cancel_telegram"], r["fault"]["repair_detail"]), (200, "ไม่มีข้อมูล", "เปลี่ยนฟิวส์"))
 
 
+class TestAccessibleFlow(WebFormCase):
+    """กติกาใน docs/requirements.md หัวข้อการเข้าถึงและการไปมาระหว่างหน้า"""
+
+    def test_missing_recorder_name_is_told_at_the_field(self) -> None:
+        out = self.drive(
+            """
+            p.type('inpRecorderName', ''); await p.go('khaeng');
+            const r = { required: p.attr('inpRecorderName', 'aria-required'), before: p.has('#inpRecorderNameErr') };
+            await p.click('#btnAutoApply');
+            r.err = p.has('#inpRecorderNameErr'); r.invalid = p.attr('inpRecorderName', 'aria-invalid'); r.tied = p.attr('inpRecorderName', 'aria-describedby');
+            r.focus = p.focused(); r.farError = p.has('#lineErr'); r.posts = p.posts.filter(x => /auto-apply/.test(x.url)).length;
+            return r;
+            """)
+        self.assertEqual(out, {"required": "true", "before": False, "err": True, "invalid": "true", "tied": "inpRecorderNameErr",
+                               "focus": "inpRecorderName", "farError": False, "posts": 0})
+
+    def test_empty_answer_and_edit_reason_are_told_at_the_field(self) -> None:
+        out = self.drive(
+            """
+            const r = {};
+            await p.go('khaeng'); await p.click('#btnImportAnswers');
+            r.answer = [p.attr('txtAnswerImport', 'aria-invalid'), p.attr('txtAnswerImport', 'aria-describedby'), p.focused()];
+            await p.go('gate'); await p.click('#btnToggleGateEdit'); await p.click('#btnSaveGateEdit');
+            r.reason = [p.attr('inpGateEditReason', 'aria-invalid'), p.attr('inpGateEditReason', 'aria-describedby'), p.focused()];
+            return r;
+            """)
+        self.assertEqual(out, {"answer": ["true", "txtAnswerImportErr", "txtAnswerImport"],
+                               "reason": ["true", "inpGateEditReasonErr", "inpGateEditReason"]})
+
+    def test_second_press_while_saving_is_stopped(self) -> None:
+        out = self.drive(
+            """
+            await p.go('close'); await p.click('.btn-pick-close', { id: args.id });
+            const r = { before: p.clickBlocked() };
+            const saving = p.click('#btnSaveProgress'); r.during = p.clickBlocked(); await saving; r.after = p.clickBlocked();
+            return r;
+            """, id=self.open_ids[0])
+        self.assertEqual(out, {"before": False, "during": True, "after": False})
+
+    def test_open_fault_goes_from_gate_page_to_that_fault_and_back(self) -> None:
+        fid = self.open_ids[-1]
+        gate = self.sql("SELECT gate_id FROM fault WHERE id = ?", (fid,))[0]["gate_id"]
+        out = self.drive(
+            """
+            const r = {};
+            await p.go('khaeng'); await p.click('.btn-open-gate', { id: args.gate });
+            r.report = p.has('#btnGateToReport');
+            await p.click('#btnGateBack'); r.back = p.document.activeElement.dataset.id;
+            await p.click('.btn-open-gate', { id: args.gate }); await p.click('#btnGateToClose');
+            r.current = p.document.querySelectorAll('.btn-pick-close').find(e => e.attrs['aria-current']).dataset.id; r.focus = p.focused();
+            return r;
+            """, gate=gate)
+        self.assertEqual(out, {"report": False, "back": str(gate), "current": str(fid), "focus": "closeTitle"})
+
+    def test_new_fault_has_a_way_to_open_it(self) -> None:
+        out = self.drive(
+            """
+            await p.go('report'); await fillReport(p, args.gate, 'ทด.91'); await p.click('#btnSaveNewIncident'); await p.click('#btnRepToClose');
+            return Number(p.document.querySelectorAll('.btn-pick-close').find(e => e.attrs['aria-current']).dataset.id);
+            """, gate=self.free_gates[0])
+        self.assertEqual(out, self.sql("SELECT id FROM fault WHERE report_telegram = 'ทด.91'")[0]["id"])
+
+    def test_browser_back_stays_inside_and_respects_the_account(self) -> None:
+        out = self.drive(
+            """
+            const r = {}; const page = () => p.document.querySelectorAll('.nav-btn').find(e => e.attrs['aria-current']).dataset.page;
+            await p.go('khaeng'); await p.go('close'); await p.back(); r.back = page();
+            await p.go('close'); await p.click('#btnLogout'); await login('hq'); r.hq = page();
+            await p.back(); r.hqBack = page(); await p.back(); r.hqBack2 = page();
+            return r;
+            """)
+        self.assertEqual(out, {"back": "khaeng", "hq": "main", "hqBack": "khaeng", "hqBack2": "main"})
+
+    def test_words_follow_context_md(self) -> None:
+        out = self.drive(
+            """
+            const r = []; for (const g of ['main', 'khaeng', 'gate', 'close', 'report']) { await p.go(g); r.push(p.html()); }
+            p.type('selRepCause', 'งานก่อสร้างภายนอก'); await p.settle(); r.push(p.html());
+            return r;
+            """)
+        text = "".join(out)
+        self.assertIn("คู่กรณี", out[-1])
+        for bad in ("ผู้ก่อความเสียหาย", "นำเข้าอัตโนมัติ", "ลงฐานข้อมูลแล้ว", "Undo", "gate_status:", "กม.ชนิด"):
+            self.assertNotIn(bad, text)
+
+
 if __name__ == "__main__":
     unittest.main()

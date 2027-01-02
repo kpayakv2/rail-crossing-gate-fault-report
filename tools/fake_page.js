@@ -38,7 +38,7 @@ class El {
   matches() { return true; }
   closest() { return null; }
   focus() { this.page.document.activeElement = this; }
-  setAttribute() {} removeAttribute() {} addEventListener() {} close() {} showModal() {}
+  setAttribute() {} removeAttribute() {} scrollIntoView() {} addEventListener() {} close() {} showModal() {}
   querySelector(sel) { return this.children.find(e => matches(e, sel)) || null; }
   querySelectorAll(sel) { return this.children.filter(e => matches(e, sel)); }
 }
@@ -46,9 +46,10 @@ class El {
 function matches(el, selector) {
   return selector.split(',').some(one => {
     const last = one.trim().split(/\s+/).pop();
-    const parts = last.match(/^([a-z0-9]+)?((?:[#.][\w-]+)*)$/i);
+    const parts = last.match(/^([a-z0-9]+)?((?:[#.][\w-]+)*)((?:\[[\w-]+="[^"]*"\])*)$/i);
     if (!parts) return false;
     if (parts[1] && el.tag !== parts[1]) return false;
+    if ([...parts[3].matchAll(/\[([\w-]+)="([^"]*)"\]/g)].some(a => el.attrs[a[1]] !== a[2])) return false;
     return (parts[2].match(/[#.][\w-]+/g) || []).every(p => (p[0] === '#' ? el.id === p.slice(1) : el.classes.includes(p.slice(1))));
   });
 }
@@ -67,7 +68,14 @@ async function openPage(baseUrl, file) {
   };
   page.document.activeElement = page.document.body;
   const listeners = {};
-  const win = { location: { protocol: baseUrl ? 'http:' : 'file:' }, APP_DATA: undefined, scrollTo() {}, addEventListener: (n, f) => { listeners[n] = f; } };
+  // ประวัติของเบราว์เซอร์: แต่ละช่องคือค่าที่หน้าเว็บฝากไว้
+  const past = { at: 0, list: [null] };
+  const history = {
+    get state() { return past.list[past.at]; },
+    pushState(v) { past.list = past.list.slice(0, ++past.at).concat([v]); },
+    replaceState(v) { past.list[past.at] = v; }
+  };
+  const win = { history, location: { protocol: baseUrl ? 'http:' : 'file:' }, APP_DATA: undefined, scrollTo() {}, addEventListener: (n, f) => { listeners[n] = f; } };
   // ที่เก็บในเบราว์เซอร์: เมธอดต้องไม่ติดไปกับรายชื่อคีย์
   const local = Object.create({
     getItem: k => (k in page.storage ? page.storage[k] : null),
@@ -126,6 +134,15 @@ async function openPage(baseUrl, file) {
     await need('#loginForm').onsubmit({ preventDefault() {} });
     await page.settle();
   };
+  page.back = async () => { past.at--; listeners.popstate({ state: history.state }); await page.settle(); };
+  // กดปุ่มอื่นซ้อนระหว่างที่หน้าเว็บยังทำงานค้าง คืนว่าถูกกันไว้หรือไม่
+  page.clickBlocked = () => {
+    let blocked = false;
+    listeners.click({ target: { closest: () => true }, preventDefault() { blocked = true; }, stopPropagation() {} });
+    return blocked;
+  };
+  page.attr = (id, name) => need('#' + id).attrs[name];
+  page.focused = () => page.document.activeElement.id;
   page.comeBack = async () => { await listeners.visibilitychange(); await page.settle(); };
   return page;
 }
