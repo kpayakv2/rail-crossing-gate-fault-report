@@ -874,6 +874,9 @@
     announce('กำลังส่งข้อมูล รอสักครู่');
   }, true);
 
+  // คำตอบไม่กลับมา: เซิร์ฟเวอร์อาจบันทึกไปแล้ว จึงห้ามบอกว่าไม่สำเร็จหรือชวนให้กดซ้ำทันที
+  const UNSURE_SAVED = 'ยังไม่รู้ว่าบันทึกแล้วหรือไม่ เพราะไม่ได้รับคำตอบจากเซิร์ฟเวอร์ สิ่งที่กรอกยังอยู่ในหน้านี้ ให้เปิดเว็บนี้อีกแท็บหนึ่งเพื่อดูรายการก่อน ถ้ายังไม่มีค่อยกดอีกครั้ง อย่ารีเฟรชหน้านี้ เพราะสิ่งที่กรอกจะหาย';
+
   async function apiRequest(method, url, body) {
     const opts = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' };
     if (isAdminAccount() && method !== 'GET' && body && typeof body === 'object' && !Array.isArray(body) && !('acting_khaeng' in body)) {
@@ -881,17 +884,16 @@
     }
     if (body !== undefined) opts.body = JSON.stringify(body);
     if (method !== 'GET') setWriting(true);
+    const saving = method !== 'GET' && !url.startsWith('/api/auth/');
     let resp;
     try {
       resp = await fetch(url, opts);
     } catch (_) {
-      throw new Error(method === 'GET'
-        ? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'
-        : 'ส่งข้อมูลไม่สำเร็จ เพราะติดต่อเซิร์ฟเวอร์ไม่ได้ สิ่งที่กรอกยังอยู่ ตรวจอินเทอร์เน็ตแล้วกดอีกครั้ง');
+      throw new Error(saving ? UNSURE_SAVED : 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่');
     }
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      const err = new Error(data.error || `เซิร์ฟเวอร์ทำงานผิดพลาด (รหัส ${resp.status}) ลองใหม่อีกครั้ง ถ้ายังไม่ได้ให้แจ้งผู้ดูแลระบบ`);
+      const err = new Error(saving && resp.status >= 500 ? UNSURE_SAVED : data.error || `เซิร์ฟเวอร์ทำงานผิดพลาด (รหัส ${resp.status}) ลองใหม่อีกครั้ง ถ้ายังไม่ได้ให้แจ้งผู้ดูแลระบบ`);
       err.status = resp.status;
       if (resp.status === 401 && state.authenticated) endSession(SESSION_EXPIRED);
       throw err;
@@ -3364,10 +3366,14 @@
   }
 
   // ===== PAGE 5: CLOSE =====
-  function renderClose() {
+  // งานค้างที่บัญชีนี้จัดการได้
+  function closeRows() {
     const myKhaeng = (state.apiMode && state.account && state.account.khaeng) ? state.account.khaeng : null;
-    const rows = state.incidents
-      .filter(r => !myKhaeng || r.khaeng === myKhaeng)
+    return state.incidents.filter(r => !myKhaeng || r.khaeng === myKhaeng);
+  }
+
+  function renderClose() {
+    const rows = closeRows()
       .sort((a, b) => b.lastDays - a.lastDays);
     const cur = rows.find(r => r.id === state.closeSelId) || rows[0] || null;
     if (cur) selectFault(cur.id);
@@ -4669,7 +4675,7 @@
         const title = document.getElementById('closeTitle');
         if (window.innerWidth < 940 && focusEl(title)) title.scrollIntoView({ block: 'start' });
       });
-      const cur = state.incidents.find(r => r.id === state.closeSelId);
+      const cur = closeRows().find(r => r.id === state.closeSelId);
       if (!cur) return;
       document.querySelectorAll('.cl-work').forEach(b => b.onclick = () => { state.closeWork = b.dataset.val; if (state.closeWork === 'แก้ไขแล้ว') say(() => textOf('#clWorkNote')); render(); });
       document.querySelectorAll('.cl-use').forEach(b => b.onclick = () => { state.closeUse = b.dataset.val; render(); });
@@ -4930,8 +4936,11 @@
     if (!h || !document.querySelector(`#mainNav [data-page="${h.page}"]`)) return false;
     state.page = h.page;
     if (h.khaeng) state.activeKhaeng = h.khaeng;
-    if (h.gateKm) { state.selectedGateId = h.gateId; state.selectedGateKm = h.gateKm; }
-    if (h.fault) selectFault(h.fault);
+    // เครื่องและเหตุที่เลือก ใช้เฉพาะเมื่อกลับไปหน้าของมัน ไม่อย่างนั้นฟอร์มที่กรอกค้างจะหายหรือไปโผล่ผิดเครื่อง
+    if (h.page === 'gate' && h.gateKm && (h.gateId !== state.selectedGateId || h.gateKm !== state.selectedGateKm)) {
+      Object.assign(state, { selectedGateId: h.gateId, selectedGateKm: h.gateKm, gateEditOpen: false, gateEditForm: {}, gateEditReason: '', gateReasonErr: {}, gateEditFlash: '', gateEditErr: '' });
+    }
+    if (h.page === 'close' && closeRows().some(r => r.id === h.fault)) selectFault(h.fault);
     return true;
   }
   function syncHistory(inside, pageChanged) {

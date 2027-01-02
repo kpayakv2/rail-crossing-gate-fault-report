@@ -720,6 +720,52 @@ class TestAccessibleFlow(WebFormCase):
             """)
         self.assertEqual(out, {"back": "khaeng", "hq": "main", "hqBack": "khaeng", "hqBack2": "main"})
 
+    def test_back_after_account_change_does_not_pick_others_fault(self) -> None:
+        out = self.drive(
+            """
+            await p.go('close'); await p.click('.btn-pick-close', { id: args.id }); await p.go('khaeng');
+            await p.click('#btnLogout'); await login('lamchi'); await p.back(); const empty = p.has('#closeTitle') || p.has('#btnCloseJob');
+            return { page: p.document.querySelectorAll('.nav-btn').find(e => e.attrs['aria-current']).dataset.page, rows: p.document.querySelectorAll('.btn-pick-close').length, form: empty };
+            """, id=self.open_ids[1])
+        self.assertEqual(out, {"page": "close", "rows": 0, "form": False})
+
+    def test_back_to_another_page_keeps_half_filled_close_form(self) -> None:
+        out = self.drive(
+            """
+            await p.go('close'); await p.click('.btn-pick-close', { id: args.a }); await p.go('khaeng');
+            await p.go('close'); await p.click('.btn-pick-close', { id: args.b }); p.type('inpCloseFix', 'เปลี่ยนฟิวส์');
+            await p.back(); await p.go('close');
+            return { id: p.document.querySelectorAll('.btn-pick-close').find(e => e.attrs['aria-current']).dataset.id, fix: p.value('inpCloseFix') };
+            """, a=self.open_ids[0], b=self.open_ids[1])
+        self.assertEqual(out, {"id": str(self.open_ids[1]), "fix": "เปลี่ยนฟิวส์"})
+
+    def test_back_does_not_carry_registry_edit_to_another_gate(self) -> None:
+        out = self.drive(
+            """
+            const r = {};
+            await p.go('gate'); p.type('selGateKm', String(args.a)); await p.settle(); await p.go('khaeng');
+            await p.go('gate'); p.type('selGateKm', String(args.b)); await p.settle();
+            await p.click('#btnToggleGateEdit'); p.type('geCaretaker', 'ของเครื่องที่สอง');
+            await p.back(); await p.go('gate'); r.same = [p.value('selGateKm'), p.value('geCaretaker')];
+            await p.back(); await p.back(); r.other = [p.value('selGateKm'), p.has('#geCaretaker')];
+            return r;
+            """, a=self.free_gates[0], b=self.free_gates[1])
+        self.assertEqual(out, {"same": [str(self.free_gates[1]), "ของเครื่องที่สอง"], "other": [str(self.free_gates[0]), False]})
+
+    def test_lost_reply_says_unsure_and_keeps_the_form(self) -> None:
+        out = self.drive(
+            """
+            const r = [];
+            for (const how of ['cut', 502]) {
+              await p.go('close'); p.type('inpCloseNote', 'รออะไหล่');
+              p.lostReply = how; await p.click('#btnSaveProgress'); p.lostReply = null;
+              r.push([p.html().includes('ยังไม่รู้ว่าบันทึกแล้วหรือไม่'), p.value('inpCloseNote')]);
+            }
+            return r;
+            """)
+        self.assertEqual(out, [[True, "รออะไหล่"]] * 2)
+        self.assertEqual(self.sql("SELECT COUNT(*) AS n FROM fault_progress WHERE note = 'รออะไหล่'"), [{"n": 2}])
+
     def test_words_follow_context_md(self) -> None:
         out = self.drive(
             """

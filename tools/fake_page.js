@@ -91,6 +91,11 @@ async function openPage(baseUrl, file) {
       const set = resp.headers.get('set-cookie');
       if (set) page.cookie = set.split(';')[0];
       const body = await resp.text();
+      // เซิร์ฟเวอร์ทำงานเสร็จแล้ว แต่คำตอบมาไม่ถึง: 'cut' คือสายหลุด ตัวเลขคือรหัสที่ตัวกลางตอบแทน
+      if (opts.method === 'POST' && page.lostReply) {
+        if (page.lostReply === 'cut') throw new TypeError('Failed to fetch');
+        return { ok: false, status: page.lostReply, json: async () => { throw new SyntaxError('ไม่ใช่ JSON'); } };
+      }
       if (opts.method === 'POST') page.posts.push({ url, status: resp.status, body: JSON.parse(opts.body) });
       return { ok: resp.ok, status: resp.status, json: async () => JSON.parse(body) };
     } finally { pending--; }

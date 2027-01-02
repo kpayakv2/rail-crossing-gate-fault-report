@@ -338,18 +338,20 @@ function tell(msg, isErr) {
 }
 
 /* คืนข้อมูลจากเซิร์ฟเวอร์ หรือ null เมื่อไม่สำเร็จ (บอกเหตุผลบนหน้าแล้ว) */
+const UNSURE_SAVED = "ยังไม่รู้ว่าบันทึกแล้วหรือไม่ เพราะไม่ได้รับคำตอบจากเซิร์ฟเวอร์ กดโหลดข้อมูลใหม่เพื่อดูรายการก่อนกดซ้ำ";
+
 async function callApi(url, body) {
   if (body !== undefined) document.getElementById("note").hidden = document.getElementById("noteErr").hidden = true;
   let r;
   try {
     r = await fetch(url, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   } catch (_) {
-    tell("ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่", true);
+    tell(body !== undefined ? UNSURE_SAVED : "ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่", true);
     return null;
   }
   const data = await r.json().catch(() => ({}));
   if (r.ok) return data;
-  tell(data.error || `เซิร์ฟเวอร์ทำงานผิดพลาด (รหัส ${r.status}) ลองใหม่อีกครั้ง`, true);
+  tell(body !== undefined && r.status >= 500 ? UNSURE_SAVED : data.error || `เซิร์ฟเวอร์ทำงานผิดพลาด (รหัส ${r.status}) ลองใหม่อีกครั้ง`, true);
   return null;
 }
 
