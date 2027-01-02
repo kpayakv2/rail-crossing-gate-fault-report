@@ -43,6 +43,11 @@
   .nav-btn.active { background: var(--bg); color: var(--navy); font-weight: 700; }
   .badge-red { background: #D92D20; color: #FFF; border-radius: 999px; padding: 0 7px; font-size: 12px; font-weight: 700; }
   .role-pill { font-size: 13px; background: rgba(255,255,255,0.12); padding: 7px 12px; border-radius: 8px; max-width: 100%; flex-wrap: wrap; }
+  .hdr-inp { font: inherit; font-size: 14px; min-height: 32px; padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.75); background: #122640; color: #FFF; width: 170px; max-width: 100%; }
+  .hdr-inp::placeholder { color: #C9D6E8; opacity: 1; }
+  .header [aria-invalid="true"] { border: 2px solid #FDA29B !important; }
+  .hdr-err { flex-basis: 100%; color: #FECDCA; font-weight: 600; }
+  .busy { position: fixed; right: 16px; bottom: 16px; z-index: 90; background: var(--navy-dark); color: #FFF; border: 1px solid #FFF; border-radius: 8px; padding: 8px 14px; font-size: 14px; font-weight: 600; }
   .role-pill select { max-width: 100%; border-color: rgba(255,255,255,0.75) !important; }
   .main { max-width: 1340px; margin: 0 auto; padding: 20px 24px 56px; display: flex; flex-direction: column; gap: 20px; }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; min-width: 0; }
@@ -123,6 +128,10 @@
   .dl2 dt { color: var(--muted); } .dl2 dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; }
   .demo-note { background: #FFFAEB; border-bottom: 1px solid #F5D9A8; color: #7A2E0E; padding: 8px 16px; font-size: 14px; }
+  /* แถวเมนูต้องไม่บีบปุ่มในหัวเว็บให้ซ้อนกันสูงจนบังเนื้อหา */
+  @media (max-width: 1100px) {
+    .header { gap: 8px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "brand" "ctrl" "nav"; }
+  }
   @media (max-width: 760px) {
     .header { padding: 10px 14px 0; gap: 8px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "brand" "ctrl" "nav"; }
     .brand-title { font-size: 16px; }
@@ -173,6 +182,7 @@
 
 <div class="sr-only" id="srStatus" role="status"></div>
 <div class="sr-only" id="srAlert" role="alert"></div>
+<div class="busy no-print" id="busyNote" hidden>กำลังส่งข้อมูล รอสักครู่</div>
 
 <dialog class="zoom" id="zoomDialog" aria-labelledby="zoomTitle">
   <div class="zoom-head">
@@ -234,8 +244,8 @@
     'ลำปาง': { broken: 4, off: 0, longest: '—', asof: '1 พ.ย. (รายสัปดาห์)', causeHint: 'โจรกรรม 4 (ข.1 กม.621,632,633,634)' },
     'หัวหิน': { broken: 0, off: 0, longest: '—', asof: '1 พ.ย. (รายสัปดาห์)', causeHint: '' },
     'ทุ่งสง': { broken: 4, off: 0, longest: '—', asof: '1 พ.ย. (รายสัปดาห์)', causeHint: 'โจรกรรม 2, อื่นๆ 2 (ก.0 1, ข.1 3)' },
-    'หาดใหญ่': { broken: null, off: null, longest: '—', asof: '—', verifiedBroken: 6, verifiedAsof: '1 พ.ย. (151.pdf น.9 · 92 แห่ง)', causeHint: 'ก.0 1, ข.1 5 (เลขไทยใน 151.pdf)' },
-    'ฉะเชิงเทรา': { broken: 8, off: 0, longest: '—', asof: '1 พ.ย. (รายสัปดาห์)', verifiedBroken: 9, verifiedAsof: '1 พ.ย. (151.pdf น.10 · 117 แห่ง)', causeHint: 'อุทกภัย ก.1 กม.160+772 น้ำท่วมมอเตอร์ + ข.1 8 แห่ง' },
+    'หาดใหญ่': { broken: null, off: null, longest: '—', asof: '—', verifiedBroken: 6, verifiedAsof: '1 พ.ย. (151.pdf น.9 · 92 เครื่อง)', causeHint: 'ก.0 1, ข.1 5 (เลขไทยใน 151.pdf)' },
+    'ฉะเชิงเทรา': { broken: 8, off: 0, longest: '—', asof: '1 พ.ย. (รายสัปดาห์)', verifiedBroken: 9, verifiedAsof: '1 พ.ย. (151.pdf น.10 · 117 เครื่อง)', causeHint: 'อุทกภัย ก.1 กม.160+772 น้ำท่วมมอเตอร์ + ข.1 8 แห่ง' },
     'ศรีราชา': { broken: 1, off: 10, longest: '—', asof: '1 พ.ย. (รายสัปดาห์)', offNote: 'รอยืนยันจากแขวง', causeHint: 'ก.1 กม.201+621 ชำรุด งดใช้งาน' }
   };
 
@@ -296,6 +306,7 @@
     mapLevel: 'th',
     mapSel: -1,
     mapMsg: '',
+    mapUnit: '',
     zoomScale: 1, zoomX: 0, zoomY: 0,
     // Khaeng state
     activeKhaeng: 'ขอนแก่น',
@@ -305,6 +316,8 @@
     lineImported: false,
     lineFlash: '',
     lineErr: '',
+    topErr: '', // ผลของปุ่มบนสุดของหน้าแขวง แสดงข้างปุ่ม ไม่ใช่ในคิวที่อยู่ไกลลงไป
+    recorderErr: '',
     noNewConfirmed: false,
     latestConfirmation: null,
     dailyConfirmations: [],
@@ -338,6 +351,8 @@
     gateEditReason: '',
     gateEditFlash: '',
     gateEditErr: '',
+    gateReasonErr: {}, // ข้อผิดพลาดใต้ช่องเหตุผล แยกตาม id ของช่อง
+    gateBack: false, // เปิดหน้าเครื่องกั้นมาจากหน้าแขวง
     reactivateReason: '',
     reactivateStatus: 'ปกติ',
     registryHistory: [],
@@ -359,6 +374,9 @@
     closeSelId: 1,
     ...blankCloseForm(),
     propErr: {},
+    propFieldErr: {}, // id ของช่องในข้อเสนอ -> ข้อความ
+    answerErr: '',
+    repDoneId: null, // เหตุที่เพิ่งเปิด ใช้ทำปุ่มไปดูเหตุนั้น
     attachErr: {},
     gateEvents: [], // แจ้งว่าใช้ได้แล้วโดยไม่มีเหตุเปิดค้าง
     closedHistory: {}, // gateId/km -> array of closed logs
@@ -445,6 +463,16 @@
     ].filter(Boolean).join(' · ');
   }
 
+  // ชื่อช่องของทะเบียนที่ฐานข้อมูลเก็บเป็นอังกฤษ ใช้คำเดียวกับหน้าเครื่องกั้น
+  const FIELD_NAMES = {
+    ton: 'ตอน', km: 'กม.', between_stations: 'ระหว่างสถานี', gate_type: 'ชนิด', system_type: 'ระบบ', brand: 'ยี่ห้อ',
+    installer: 'ผู้ติดตั้ง', double_track: 'ทางคู่', open_date: 'วันเปิดใช้', caretaker: 'ผู้ดูแล', warranty: 'ประกันอุปกรณ์',
+    gate_status: 'สถานะทะเบียน', posts: 'เสาโทรเลข', lat: 'ละติจูด', lng: 'ลองจิจูด', note: 'หมายเหตุ', road: 'ชื่อถนน', line: 'สาย',
+    gate_code: 'รหัสเครื่องกั้น', point_id: 'รหัสจุดของแอปแขวง', is_active: 'การใช้งานในทะเบียน', confirmed_at: 'การยืนยันเครื่องกั้น'
+  };
+  const fieldName = k => FIELD_NAMES[k] || k;
+  const readableFields = s => String(s).replace(/\b[a-z]+(?:_[a-z]+)+\b/g, k => fieldName(k));
+
   function escapeHtml(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -454,10 +482,16 @@
   const PAGE_NAMES = { main: 'ภาพรวมทั้งประเทศ', khaeng: 'หน้าแขวง', gate: 'เครื่องกั้น', report: 'แจ้งเหตุขัดข้อง', close: 'งานค้าง', arch: 'สถาปัตยกรรม & ปีใหม่ 2570', flow: 'แผนภาพการไหลของข้อมูล' };
   const SITE_NAME = 'ระบบติดตามสถานะเครื่องกั้นถนนชำรุด';
 
+  // ข้อความเก่าต้องไม่ค้างให้โปรแกรมอ่านจออ่านซ้ำ
+  function clearAnnounce() {
+    document.getElementById('srAlert').textContent = '';
+    document.getElementById('srStatus').textContent = '';
+  }
+
   // บอกผลให้โปรแกรมอ่านจอ โดยไม่ย้ายโฟกัส
   function announce(msg, isErr) {
     const el = document.getElementById(isErr ? 'srAlert' : 'srStatus');
-    el.textContent = '';
+    clearAnnounce();
     setTimeout(() => { el.textContent = msg; }, 60);
   }
 
@@ -530,7 +564,7 @@
   const FOCUSABLE = 'a[href],button,input,select,textarea,[tabindex]';
   function rememberFocus() {
     const el = document.activeElement;
-    if (!el || !el.closest('#app,#mainNav')) return null;
+    if (!el || !el.closest('#app,#mainNav,#headerControls')) return null;
     const key = focusKey(el);
     const same = [...document.querySelectorAll(FOCUSABLE)].filter(x => focusKey(x) === key);
     const mem = { key, nth: same.indexOf(el) };
@@ -751,20 +785,20 @@
           <option value="">-- เลือก${placeName} --</option>
           ${near.length ? `<optgroup label="ชื่อใกล้เคียง">${near.map(c => option(c.id, c.name, pick.placeId)).join('')}</optgroup>` : ''}
           <optgroup label="ทั้งแขวง">${places.map(([id, text]) => option(id, text, pick.placeId)).join('')}</optgroup>
-        </select>`, { err: state.propErr[p.id] })}</div>`;
+        </select>`, { err: state.propErr[p.id] || state.propFieldErr['propPlace' + p.id] })}</div>`;
     if (payload.action === 'open') {
       html += `<div style="margin-top:6px">${field('propItemText' + p.id, `${pick.isStation ? 'อาการ' : 'รายการที่ต้องซ่อม'} ข้อเสนอ #${p.id} *`, a =>
-        `<input type="text" ${a} class="inp inp-prop-edit mini" data-id="${p.id}" data-field="item_text" value="${escapeHtml(ed.item_text ?? payload.item_text ?? '')}">`)}</div>`;
+        `<input type="text" ${a} class="inp inp-prop-edit mini" data-id="${p.id}" data-field="item_text" value="${escapeHtml(ed.item_text ?? payload.item_text ?? '')}">`, { err: state.propFieldErr['propItemText' + p.id] })}</div>`;
     } else if (pick.placeId && (pick.items.length || pick.fault)) {
       html += `<div style="margin-top:6px">${field('propItem' + p.id, `${pick.fault ? 'เรื่อง' : 'ข้อรอซ่อม'}ที่${payload.action === 'close' ? 'จะปิด' : 'มีความคืบหน้า'} ข้อเสนอ #${p.id} *`, a => `<select ${a} class="sel-repair-item mini" data-id="${p.id}" data-field="item_no">
           <option value="">-- เลือก${pick.fault ? 'เรื่อง' : 'ข้อรอซ่อม'} --</option>
           ${pick.fault ? option('fault', `เหตุขัดข้อง: ${pick.fault.symptom || 'ยังไม่ระบุ'} (โทรเลข ${pick.fault.report_telegram || 'ยังไม่มีเลข'})`, pick.itemNo) : ''}
           ${pick.items.map(i => option(i.item_no, repairItemText(i), pick.itemNo)).join('')}
-        </select>`)}</div>`;
+        </select>`, { err: state.propFieldErr['propItem' + p.id] })}</div>`;
       if (pick.itemNo === 'fault') {
         html += Object.entries(p.fault_unreadable_dates || {}).map(([f, v]) => `<div style="margin-top:6px">${field('propDate' + p.id,
           `วันที่ยกเลิกขัดข้องที่ถูก (อ่านได้ ${v}) ข้อเสนอ #${p.id} *`, a =>
-            `<input type="date" ${a} class="inp inp-prop-edit mini" data-id="${p.id}" data-field="${f}" value="${escapeHtml(ed[f] || '')}">`)}</div>`).join('');
+            `<input type="date" ${a} class="inp inp-prop-edit mini" data-id="${p.id}" data-field="${f}" value="${escapeHtml(ed[f] || '')}">`, { err: state.propFieldErr['propDate' + p.id] })}</div>`).join('');
       }
     } else if (pick.placeId) {
       html += '<div style="margin-top:6px;font-size:12px;color:var(--red)">จุดนี้ไม่มีเรื่องค้างให้เลือก ถ้าเป็นจุดอื่นให้เลือกใหม่ ถ้าไม่ใช่ให้ปัดตก</div>';
@@ -792,13 +826,15 @@
     </div>`;
   }
 
+  let recorderReturn = null; // ปุ่มที่กดก่อนถูกพามากรอกชื่อผู้บันทึก
   function currentRecorderName(errSetter) {
     if (!state.apiMode) return 'ผู้ทดลองใช้งาน (Offline)';
     const val = String(state.recorderName || '').trim();
     if (!val) {
-      const msg = 'กรุณากรอก "ชื่อผู้บันทึก" ด้านบนก่อนดำเนินการ';
-      if (errSetter) errSetter(msg);
-      say(msg, true);
+      // ข้อผิดพลาดอยู่ใต้ช่องชื่อผู้บันทึก ไม่ใช่ในเนื้อหาที่อาจอยู่นอกจอ
+      if (errSetter) errSetter('');
+      state.recorderErr = 'ยังไม่ได้กรอกชื่อผู้บันทึก กรอกแล้วกด Enter เพื่อกลับไปที่ปุ่มเดิม';
+      recorderReturn = rememberFocus();
       focusNext('#inpRecorderName');
       return null;
     }
@@ -824,16 +860,40 @@
     return Boolean(state.authenticated && state.account && state.account.role === 'khaeng' && state.account.khaeng === khaengName);
   }
 
+  // ระหว่างส่งข้อมูล ปุ่มในหน้ากดซ้ำไม่ได้ จนกว่าหน้าจะวาดผลใหม่ กันกดสองครั้งแล้วบันทึกซ้ำ
+  let writing = false;
+  function setWriting(on) {
+    writing = on;
+    const note = document.getElementById('busyNote');
+    if (note) note.hidden = !on;
+  }
+  window.addEventListener('click', e => {
+    if (!writing || !e.target.closest('#app button, #headerControls button, #mainNav button')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    announce('กำลังส่งข้อมูล รอสักครู่');
+  }, true);
+
+  // คำตอบไม่กลับมา: เซิร์ฟเวอร์อาจบันทึกไปแล้ว จึงห้ามบอกว่าไม่สำเร็จหรือชวนให้กดซ้ำทันที
+  const UNSURE_SAVED = 'ยังไม่รู้ว่าบันทึกแล้วหรือไม่ เพราะไม่ได้รับคำตอบจากเซิร์ฟเวอร์ สิ่งที่กรอกยังอยู่ในหน้านี้ ให้เปิดเว็บนี้อีกแท็บหนึ่งเพื่อดูรายการก่อน ถ้ายังไม่มีค่อยกดอีกครั้ง อย่ารีเฟรชหน้านี้ เพราะสิ่งที่กรอกจะหาย';
+
   async function apiRequest(method, url, body) {
     const opts = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' };
     if (isAdminAccount() && method !== 'GET' && body && typeof body === 'object' && !Array.isArray(body) && !('acting_khaeng' in body)) {
       body = { ...body, acting_khaeng: state.activeKhaeng };
     }
     if (body !== undefined) opts.body = JSON.stringify(body);
-    const resp = await fetch(url, opts);
+    if (method !== 'GET') setWriting(true);
+    const saving = method !== 'GET' && !url.startsWith('/api/auth/');
+    let resp;
+    try {
+      resp = await fetch(url, opts);
+    } catch (_) {
+      throw new Error(saving ? UNSURE_SAVED : 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่');
+    }
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      const err = new Error(data.error || `HTTP ${resp.status}`);
+      const err = new Error(saving && resp.status >= 500 ? UNSURE_SAVED : data.error || `เซิร์ฟเวอร์ทำงานผิดพลาด (รหัส ${resp.status}) ลองใหม่อีกครั้ง ถ้ายังไม่ได้ให้แจ้งผู้ดูแลระบบ`);
       err.status = resp.status;
       if (resp.status === 401 && state.authenticated) endSession(SESSION_EXPIRED);
       throw err;
@@ -1483,7 +1543,7 @@
         const normal = Math.max(0, total - broken - off - unknownStatus);
         const areaDiff = total - u.total;
         const mismatchNote = areaDiff !== 0 ? `พื้นที่ สส. ${u.total} (ต่าง ${areaDiff > 0 ? '+' : ''}${areaDiff}) · รอแขวงยืนยัน` : '';
-        const unknownNote = unknownStatus > 0 ? `ไม่มีข้อมูลสถานะ ${unknownStatus} แห่ง (ไม่นับในปกติ)` : '';
+        const unknownNote = unknownStatus > 0 ? `ไม่มีข้อมูลสถานะ ${unknownStatus} เครื่อง (ไม่นับในปกติ)` : '';
         const flagNote = pendingFlagsCount > 0 ? `ข้อมูลรอแขวงยืนยัน ${pendingFlagsCount} จุด` : '';
         const causeParts = [];
         if (mismatchNote) causeParts.push(mismatchNote);
@@ -1502,7 +1562,7 @@
             p.status === 'pending' && p.source_kind === 'report_151' && p.khaeng_name === u.name
           ).length;
           if (pending151Count > 0) {
-            causeParts.push(`มีข้อเสนอจาก 151.pdf ${pending151Count} แห่งรอยืนยัน`);
+            causeParts.push(`มีข้อเสนอจาก 151.pdf ${pending151Count} ข้อรอตรวจ`);
           }
         } else if (base.causeHint && u.name === 'ขอนแก่น') {
           causeParts.push(base.causeHint);
@@ -1525,7 +1585,7 @@
           off,
           longest,
           asof,
-          offNote: state.apiReady && off === 0 && pendingOffCount ? `รอยืนยัน ${pendingOffCount} แห่ง` : '',
+          offNote: state.apiReady && off === 0 && pendingOffCount ? `รอยืนยัน ${pendingOffCount} เครื่อง` : '',
           causeHint: causeParts.join(' · ')
         };
       }
@@ -1593,7 +1653,7 @@
     const actingSel = isAdmin ? `
         <label class="role-pill" style="display:inline-flex;align-items:center;gap:6px">
           <span>ทำแทนแขวง:</span>
-          <select id="selActingKhaeng" aria-label="แขวงที่บัญชีผู้ดูแลระบบกำลังทำแทน" style="font:inherit;font-size:12px;min-height:26px;border-radius:6px;background:#122640;color:#FFF">
+          <select id="selActingKhaeng" aria-label="แขวงที่บัญชีผู้ดูแลระบบกำลังทำแทน" class="hdr-inp" style="width:auto">
             ${acting ? '' : '<option value="" selected>— เลือกแขวง —</option>'}
             ${adminWritableKhaengs().map(k => `<option value="${escapeHtml(k)}" ${k === acting ? 'selected' : ''}>${escapeHtml(k)}</option>`).join('')}
           </select>
@@ -1602,12 +1662,13 @@
       <span class="role-pill">${escapeHtml(acc.display_name)} · ${isAdmin ? 'แก้ได้ทุกแขวง' : (isKhaeng ? 'แก้ไขแขวง' + escapeHtml(acc.khaeng) : 'ดูอย่างเดียว')}</span>
       ${actingSel}
       ${isKhaeng ? `
-        <label class="role-pill" style="display:inline-flex;align-items:center;gap:6px">
-          <span>ชื่อผู้บันทึก:</span>
-          <input id="inpRecorderName" type="text" value="${escapeHtml(state.recorderName)}" placeholder="ระบุชื่อ-สกุล" aria-label="ชื่อผู้บันทึก" style="font:inherit;font-size:12px;min-height:26px;padding:2px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.45);background:#122640;color:#FFF;width:155px">
-        </label>
+        <div class="role-pill" style="display:inline-flex;align-items:center;gap:6px;max-width:min(100%, 340px)">
+          <label for="inpRecorderName">ชื่อผู้บันทึก *</label>
+          <input id="inpRecorderName" class="hdr-inp" type="text" value="${escapeHtml(state.recorderName)}" placeholder="ระบุชื่อ-สกุล" aria-required="true"${state.recorderErr ? ' aria-invalid="true" aria-describedby="inpRecorderNameErr"' : ''}>
+          ${state.recorderErr ? `<span class="hdr-err" id="inpRecorderNameErr">ผิดพลาด: ${escapeHtml(state.recorderErr)}</span>` : ''}
+        </div>
       ` : ''}
-      <button type="button" class="btn btn-sm" id="btnLogout" style="background:rgba(255,255,255,0.14);color:#FFF;border:1px solid rgba(255,255,255,0.35);min-height:32px">ออกจากระบบ</button>
+      <button type="button" class="btn btn-sm" id="btnLogout" style="background:rgba(255,255,255,0.14);color:#FFF;border:1px solid rgba(255,255,255,0.75);min-height:36px">ออกจากระบบ</button>
     `;
     const selActing = document.getElementById('selActingKhaeng');
     if (selActing) {
@@ -1625,7 +1686,22 @@
     if (inpRec) {
       inpRec.oninput = e => {
         state.recorderName = e.target.value;
+        if (state.recorderErr && state.recorderName.trim()) {
+          state.recorderErr = '';
+          inpRec.removeAttribute('aria-invalid');
+          inpRec.removeAttribute('aria-describedby');
+          const errEl = document.getElementById('inpRecorderNameErr');
+          if (errEl) errEl.hidden = true;
+        }
         try { localStorage.setItem(RECORDER_KEY + acc.username, state.recorderName); } catch (_) {}
+      };
+    }
+    if (inpRec) {
+      inpRec.onkeydown = e => {
+        if (e.key !== 'Enter' || !state.recorderName.trim() || !restoreFocus(recorderReturn)) return;
+        e.preventDefault();
+        recorderReturn = null;
+        document.activeElement.scrollIntoView({ block: 'center' });
       };
     }
     const btnOut = document.getElementById('btnLogout');
@@ -1646,7 +1722,7 @@
     return `
       <section class="card" style="max-width:480px;margin:24px auto">
         <h1 style="margin:0 0 6px;font-size:24px">เข้าสู่ระบบ</h1>
-        <p style="margin:0 0 14px;font-size:13px;color:var(--muted)">กรุณาเลือกบัญชีแขวงหรือฝ่าย สส. และกรอกรหัสผ่านเพื่อเข้าใช้งานระบบฐานข้อมูลเครื่องกั้นถนน</p>
+        <p style="margin:0 0 14px;font-size:14px;color:var(--muted)">เลือกบัญชีของแขวงหรือฝ่าย สส. แล้วกรอกรหัสผ่าน · ช่องที่มีเครื่องหมาย * ต้องกรอก</p>
         ${flashBox('loginErr', state.loginErr, 'red', 'style="margin-bottom:12px"')}
         <form id="loginForm" style="display:flex;flex-direction:column;gap:12px">
           ${state.authAccounts && state.authAccounts.length
@@ -1704,7 +1780,7 @@
       </button>
     `).join('');
     document.querySelectorAll('#mainNav .nav-btn').forEach(btn => {
-      btn.onclick = () => { state.page = btn.dataset.page; render(); };
+      btn.onclick = () => { state.page = btn.dataset.page; state.gateBack = false; render(); };
     });
   }
 
@@ -1853,12 +1929,12 @@
       return { cause, counts: [...counts, list.length - counts.reduce((a, b) => a + b, 0), list.length], note };
     };
     const causeMatrix = [
-      [['โจรกรรม/ทำลายทรัพย์สิน'], lampangRegistered ? 'แขวงอื่นตาม 151.pdf: ทุ่งสง 2 (ลำปาง 4 แห่งอยู่ในคิวยืนยันแขวง)' : 'แขวงอื่นตาม 151.pdf: ลำปาง 4, ทุ่งสง 2 (ยังไม่แยกสภาพการใช้งาน)'],
-      [['อุทกภัย'], state.dataMode === 'verified151' ? 'แขวงอื่นตาม 151.pdf น.10: ฉะเชิงเทรา ก.1 กม.160+772 น้ำท่วมมอเตอร์ (1 แห่ง)' : 'เปิดโหมด 151.pdf เพื่อดูเคสฉะเชิงเทรา'],
+      [['โจรกรรม/ทำลายทรัพย์สิน'], lampangRegistered ? 'แขวงอื่นตาม 151.pdf: ทุ่งสง 2 (ลำปาง 4 เครื่องอยู่ในคิวยืนยันแขวง)' : 'แขวงอื่นตาม 151.pdf: ลำปาง 4, ทุ่งสง 2 (ยังไม่แยกสภาพการใช้งาน)'],
+      [['อุทกภัย'], state.dataMode === 'verified151' ? 'แขวงอื่นตาม 151.pdf น.10: ฉะเชิงเทรา ก.1 กม.160+772 น้ำท่วมมอเตอร์ (1 เครื่อง)' : 'เปิดโหมด 151.pdf เพื่อดูเคสฉะเชิงเทรา'],
       [['ระบบไฟฟ้า'], 'ตัวต้านทาน/แหล่งจ่ายไฟ'],
       [['ระบบควบคุม'], 'หัวนับเพลาล้อ/วงจรไฟตอน'],
       [['กลไกคาน', 'อุบัติเหตุ'], 'รองรับอาการ "รถชนคานแต่ยังใช้งานได้"'],
-      [['งานก่อสร้างภายนอก'], 'รองรับช่องผู้ก่อความเสียหาย (หน่วยงาน/เลขสัญญา)'],
+      [['งานก่อสร้างภายนอก'], 'กรอกช่องคู่กรณีได้ (หน่วยงานหรือเลขสัญญา)'],
       [['ไม่ทราบสาเหตุ'], 'แขวงยังหาสาเหตุไม่ได้']
     ].map(([causes, note]) => causeRow(causes.join(' / '), matchingIncidents.filter(x => causes.includes(x.cause)), note));
     // สาเหตุที่ว่างหรือไม่ตรงรายการ ต้องเห็นในตาราง ไม่อย่างนั้นยอดรวมจะไม่เท่ากับเหตุค้าง
@@ -1986,7 +2062,8 @@
             ${urgentIncidents.length ? ` — ${urgentIncidents.map(x => `${x.khaeng} กม.${x.km} (${x.between})`).join(', ')}` : ''}
             ${unknownGuard.length ? `<div style="font-size:13px;margin-top:2px">อีก ${unknownGuard.length} เครื่องใช้ไม่ได้แต่ยังไม่ระบุการจัดคนเฝ้า ต้องให้แขวงเติม</div>` : ''}
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btnGoKhaengFromUrgent" data-khaeng="${escapeHtml((urgentIncidents[0] || unknownGuard[0]).khaeng)}">ไปหน้าแขวง${escapeHtml((urgentIncidents[0] || unknownGuard[0]).khaeng)}</button>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">${[...new Set((urgentIncidents.length ? urgentIncidents : unknownGuard).map(x => x.khaeng))].map((k, i) =>
+            `<button type="button" class="btn btn-primary btn-sm btn-go-urgent" ${i ? '' : 'id="btnGoKhaengFromUrgent" '}data-khaeng="${escapeHtml(k)}">ไปหน้าแขวง${escapeHtml(k)}</button>`).join('')}</div>
         </div>` : ''}
 
       <section class="grid-4">
@@ -1996,7 +2073,7 @@
           <div id="kpiBrokenSub" style="font-size:12px;color:var(--muted)">${c1Sub}</div>
         </div>
         <div class="card">
-          <div style="font-size:13px;color:var(--muted)">ใช้งานไม่ได้ (แขวงที่มีทะเบียนแล้ว)</div>
+          <div style="font-size:13px;color:var(--muted)">ใช้ไม่ได้ (แขวงที่มีทะเบียนแล้ว)</div>
           <div class="kpi-num" style="color:var(--red);margin:6px 0">${downCount} <span style="font-size:16px;color:var(--muted);font-weight:500">เครื่อง</span></div>
           <div style="font-size:12px;color:var(--muted)">ใช้ได้บางส่วน ${partCount}${unclearUse ? ` · ไม่รู้สภาพ ${unclearUse}` : ''} · จัดแล้ว ${matchingIncidents.filter(x => x.guard === 'จัดแล้ว').length} · จัดไม่ได้ ${matchingIncidents.filter(x => x.guard === 'จัดไม่ได้').length} · ยังไม่ระบุ ${unknownGuard.length}</div>
         </div>
@@ -2042,7 +2119,7 @@
             </div>
             <div id="mapKeys" style="font-size:12px;color:var(--muted);margin-top:6px">คีย์บอร์ด: กด Tab มาที่แผนที่ แล้วกด + − เพื่อขยายหรือย่อ ลูกศรเพื่อเลื่อน และ 0 เพื่อกลับขนาดเดิม</div>
             ${state.mapLevel === 'th' ? `<ul class="plain" style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin-top:8px">
-              <li><span class="lg-dot" style="background:#067647" aria-hidden="true">0</span>ชำรุด 0 แห่ง</li><li><span class="lg-dot" style="background:#D92D20;border-radius:4px" aria-hidden="true">6</span>สี่เหลี่ยม: ชำรุด (มีพิกัดเจาะดูได้)</li><li><span class="lg-dot" style="background:#475467" aria-hidden="true">4</span>วงกลมเข้ม: ชำรุด (รอพิกัด)</li><li><span class="lg-dot" style="background:#667085" aria-hidden="true">?</span>ยังไม่ยืนยันข้อมูลประจำวัน (ยังไม่ส่ง)</li>
+              <li><span class="lg-dot" style="background:#067647" aria-hidden="true">0</span>ชำรุด 0 เครื่อง</li><li><span class="lg-dot" style="background:#D92D20;border-radius:4px" aria-hidden="true">6</span>สี่เหลี่ยม: ชำรุด (มีพิกัดเจาะดูได้)</li><li><span class="lg-dot" style="background:#475467" aria-hidden="true">4</span>วงกลมเข้ม: ชำรุด (รอพิกัด)</li><li><span class="lg-dot" style="background:#667085" aria-hidden="true">?</span>ยังไม่ยืนยันข้อมูลประจำวัน (ยังไม่ส่ง)</li>
             </ul>` : ''}
             ${mapLegend}
           </div>
@@ -2066,6 +2143,7 @@
             ` : `
               <h3 style="margin:0 0 6px;font-size:16px">รายละเอียดเครื่องกั้นที่เลือก</h3>
               <p id="mapMsg" style="margin:0;font-size:13px;color:var(--muted)">${escapeHtml(state.mapMsg || 'เลือกตัวเลขของแขวงบนแผนที่ (แสดงครบทั้ง 14 แขวง รวมแขวงชำรุด 0) เพื่อดูรายละเอียดหรือซูมเข้าแขวง')}</p>
+              ${state.mapMsg && state.mapUnit ? `<button type="button" class="btn btn-outline btn-sm btn-map-unit" data-unit="${escapeHtml(state.mapUnit)}" style="margin-top:8px">ไปหน้าแขวง${escapeHtml(state.mapUnit)}</button>` : ''}
             `}
           </div>
         </div>
@@ -2406,6 +2484,9 @@
       confirmBanner = `<div class="banner banner-amber"><span><strong>ยังไม่ยืนยันข้อมูลประจำวันของวันนี้ (${escapeHtml(todayShortLabel)})</strong> · หากไม่ยืนยัน หน้าภาพรวมจะนับว่า "ยังไม่ส่ง"</span>${canEdit ? `<button type="button" class="btn btn-outline btn-sm" id="btnConfirmNoNew">ยืนยัน: วันนี้ไม่มีเหตุใหม่</button>` : '<span class="pill pill-gray">ดูอย่างเดียว</span>'}</div>`;
     }
 
+    const pendingCount = (state.apiMode && isReg)
+      ? state.proposals.filter(p => p.status === 'pending' && (p.khaeng_name || 'ขอนแก่น') === u.name).length : 0;
+
     const areaMismatchBanner = (isReg && u.total !== u.areaTotal)
       ? `<div class="banner banner-amber"><span><strong>รอแขวงยืนยันจำนวนเครื่องกั้น:</strong> ทะเบียนรายเครื่องมี ${u.total} เครื่อง ต่างจากไฟล์พื้นที่รับผิดชอบ สส. (${u.areaTotal} เครื่อง · ต่าง ${u.total - u.areaTotal > 0 ? '+' : ''}${u.total - u.areaTotal})</span></div>`
       : '';
@@ -2429,15 +2510,17 @@
       </div>
 
       ${confirmBanner}
+      ${flashBox('topErr', state.topErr, 'red')}
+      ${pendingCount ? `<div class="banner banner-amber" id="queueJump"><strong>มีข้อเสนอรอตรวจ ${pendingCount} ข้อ</strong><button type="button" class="btn btn-outline btn-sm" id="btnJumpQueue">ไปที่ข้อเสนอรอตรวจ</button></div>` : ''}
       ${isReg ? autoApplyCardHtml(u.name, canEdit) : ''}
       ${areaMismatchBanner}
       ${(state.apiMode && !isReg) ? flashBox('lineFlash', state.lineFlash, 'green') + flashBox('lineErr', state.lineErr, 'red') : ''}
 
       <section class="grid-4">
-        <div class="card"><div style="font-size:13px;color:var(--muted)">ทั้งหมด</div><div class="kpi-num">${u.total}</div>${retiredList.length ? `<div style="font-size:12px;color:var(--muted)">ยกเลิกแล้วอีก ${retiredList.length} แห่ง (ไม่นับรวม)</div>` : ''}</div>
+        <div class="card"><div style="font-size:13px;color:var(--muted)">ทั้งหมด</div><div class="kpi-num">${u.total}</div>${retiredList.length ? `<div style="font-size:12px;color:var(--muted)">ยกเลิกแล้วอีก ${retiredList.length} เครื่อง (ไม่นับรวม)</div>` : ''}</div>
         <div class="card"><div style="font-size:13px;color:var(--muted)">ปกติ</div><div class="kpi-num" style="color:var(--green)">${kpiNormal}</div></div>
         <div class="card"><div style="font-size:13px;color:var(--muted)">ชำรุด</div><div class="kpi-num" style="color:var(--red)">${u.broken === null ? '—' : u.broken}</div>${isReg ? `<div style="font-size:12px;color:var(--muted)">ใช้ไม่ได้ ${down} · บางส่วน ${part}${fine ? ` · ใช้งานได้ปกติ ${fine}` : ''}${unclear ? ` · ไม่รู้สภาพ ${unclear}` : ''} · เกิน 30 วัน ${over30} · เร่งด่วน ${urgent}</div>` : ''}</div>
-        <div class="card"><div style="font-size:13px;color:var(--muted)">ไม่ได้ใช้งาน</div><div class="kpi-num">${u.off === null ? '—' : u.off}</div>${u.unknownStatus ? `<div style="font-size:12px;color:var(--amber);font-weight:600">ไม่มีข้อมูลสถานะ ${u.unknownStatus} แห่ง (รอแขวงยืนยัน · ไม่นับในปกติ)</div>` : ''}</div>
+        <div class="card"><div style="font-size:13px;color:var(--muted)">ไม่ได้ใช้งาน</div><div class="kpi-num">${u.off === null ? '—' : u.off}</div>${u.unknownStatus ? `<div style="font-size:12px;color:var(--amber);font-weight:600">ไม่มีข้อมูลสถานะ ${u.unknownStatus} เครื่อง (รอแขวงยืนยัน · ไม่นับในปกติ)</div>` : ''}</div>
       </section>
 
       <section class="grid-2">
@@ -2486,7 +2569,7 @@
                     <td>${escapeHtml(r.between)}<div style="font-size:12px;color:var(--muted)">ตอน${escapeHtml(r.ton)}</div></td>
                     <td>${r.sym ? escapeHtml(r.sym) : '<span class="muted-empty">ยังไม่ระบุ</span>'}</td>
                     <td>${escapeHtml(r.cause)} <span style="font-size:12px;color:var(--muted)">· ${escapeHtml(r.causeDetail)}</span></td>
-                    <td>${usePill(r.use)} ${isUrg ? '<span class="pill pill-red">เหตุเร่งด่วน</span>' : ''}${r.autoApplied ? ' <span class="pill pill-blue">นำเข้าอัตโนมัติจาก LINE</span>' : ''}</td>
+                    <td>${usePill(r.use)} ${isUrg ? '<span class="pill pill-red">เหตุเร่งด่วน</span>' : ''}${r.autoApplied ? ' <span class="pill pill-blue">บันทึกอัตโนมัติจาก LINE</span>' : ''}</td>
                     <td>${escapeHtml(r.guard)}</td>
                     <td>${escapeHtml(r.work)}</td>
                     <td style="white-space:nowrap">${telHtml(r.tel)}<div style="font-size:12px;color:var(--muted)">${escapeHtml(withTime(r.date, r.time))}</div>${r.dateFrom ? `<div style="font-size:12px;color:var(--muted)">(${r.dateFrom})</div>` : ''}</td>
@@ -2502,7 +2585,7 @@
 
         <section class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
-            <h2 style="margin:0;font-size:17px">ตัวอ่านข้อความรายงานประจำวันจาก LINE &amp; คิวข้อเสนอรอยืนยัน (แขวง${escapeHtml(u.name)})</h2>
+            <h2 id="queueTitle" tabindex="-1" style="margin:0;font-size:17px">อ่านข้อความรายงานประจำวันจาก LINE และข้อเสนอรอตรวจ (แขวง${escapeHtml(u.name)})</h2>
             ${isKK ? `
               <div style="display:flex;flex-wrap:wrap;gap:6px">
                 <button type="button" class="btn btn-outline btn-sm" id="btnResetLineSample">โหลด LINE 9 พ.ย. 69</button>
@@ -2540,7 +2623,7 @@
                 const otherDistrictCount = state.lineImages.filter(im => !im.deleted_at && im.triage_status === 'other_district' && im.khaeng_name && im.khaeng_name !== u.name).length;
                 const autoAppliedListHtml = autoAppliedProps.length ? `
                   <div style="border:1px solid #B2DDFF;border-radius:10px;padding:10px 12px;background:#F5FAFF;margin-bottom:10px">
-                    <div style="font-size:13px;font-weight:700;margin-bottom:6px">นำเข้าอัตโนมัติจาก LINE ล่าสุด (${autoAppliedProps.length} รายการ${autoAppliedProps.length > 15 ? ' · แสดง 15 ล่าสุด' : ''})</div>
+                    <div style="font-size:13px;font-weight:700;margin-bottom:6px">บันทึกอัตโนมัติจาก LINE ล่าสุด (${autoAppliedProps.length} รายการ${autoAppliedProps.length > 15 ? ' · แสดง 15 ล่าสุด' : ''})</div>
                     <div style="display:flex;flex-direction:column;gap:6px">
                       ${autoAppliedProps.slice(0, 15).map(p => {
                         let pl = {};
@@ -2552,13 +2635,13 @@
                         return `
                           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:#FFF;border:1px solid var(--border);border-radius:8px;font-size:12px">
                             <div style="min-width:0">
-                              <span class="pill pill-blue">นำเข้าอัตโนมัติแล้ว</span>
+                              <span class="pill pill-blue">บันทึกอัตโนมัติแล้ว</span>
                               <strong>กม.${escapeHtml(kmTxt)}</strong>${pl.match && pl.match.diff_m > 0 ? ` <span>(ที่พิมพ์ ${escapeHtml(pl.match.typed)} ห่าง ${Number(pl.match.diff_m).toFixed(2)} ม.)</span>` : ''}
                               <span style="color:var(--muted)">#${p.id} · ${escapeHtml(sumTxt)}</span>
                             </div>
                             <div style="display:flex;flex-wrap:wrap;gap:6px">
-                              ${p.gate_id ? `<button type="button" class="btn btn-outline btn-sm btn-open-gate" data-id="${p.gate_id}" data-km="${escapeHtml(kmTxt)}">เปิดดู/แก้ไขเหตุ</button>` : ''}
-                              ${canEdit ? `<button type="button" class="btn btn-outline btn-sm btn-prop-undo" data-id="${p.id}">ย้อนกลับ (Undo)<span class="sr-only"> #${p.id} กม.${escapeHtml(kmTxt)}</span></button>` : ''}
+                              ${p.gate_id ? `<button type="button" class="btn btn-outline btn-sm btn-open-gate" data-id="${p.gate_id}" data-km="${escapeHtml(kmTxt)}">ดูหน้าเครื่องกั้น</button>` : ''}
+                              ${canEdit ? `<button type="button" class="btn btn-outline btn-sm btn-prop-undo" data-id="${p.id}">ย้อนกลับ<span class="sr-only"> #${p.id} กม.${escapeHtml(kmTxt)}</span></button>` : ''}
                             </div>
                           </div>
                         `;
@@ -2572,7 +2655,7 @@
                   ${otherDistrictCount ? `<div class="banner banner-blue" style="margin-bottom:8px"><div>มีรูปรายงานของแขวงอื่นแยกไว้ ${otherDistrictCount} รูป (ไม่ปนเข้าคิวแขวงนี้)</div></div>` : ''}
                   ${autoAppliedListHtml}
                   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
-                    <div style="font-size:13px;font-weight:700">ข้อยกเว้นที่รอคนตรวจ: ${pendingProps.length} · นำเข้าอัตโนมัติ: ${autoAppliedProps.length} · ดำเนินการแล้ว: ${reviewedProps.length}</div>
+                    <div style="font-size:13px;font-weight:700">ข้อเสนอรอตรวจ: ${pendingProps.length} · บันทึกอัตโนมัติ: ${autoAppliedProps.length} · ดำเนินการแล้ว: ${reviewedProps.length}</div>
                     ${lastRead ? `<div id="lastReportRead" style="flex-basis:100%;font-size:13px">รายงานประจำวันล่าสุด${lastRead.report_date ? ' (' + escapeHtml(lastRead.report_date) + ')' : ''}: ${readCountsText(lastRead)}${skippedLinesHtml(lastRead)}</div>` : ''}
                     ${(canEdit && batchCandidates.length) ? `
                       <div style="display:flex;flex-wrap:wrap;gap:6px">
@@ -2585,7 +2668,7 @@
                   </div>
                   ${!orderedProps.length ? `
                     <div style="border:1px dashed #667085;border-radius:10px;padding:24px;min-height:200px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted)">
-                      ${autoAppliedProps.length ? 'ไม่มีข้อยกเว้นที่รอคนตรวจ — รายการที่ความมั่นใจสูงระบบนำเข้าอัตโนมัติให้แล้ว' : `ยังไม่มีข้อเสนอ — กด "อ่านข้อความและสร้างข้อเสนอ" เพื่อสกัด กม./อาการ/สาเหตุ/โทรเลข และจับคู่กับทะเบียน ${u.total} เครื่องของแขวง${escapeHtml(u.name)} (เกณฑ์ ≤ 50 ม.)`}
+                      ${autoAppliedProps.length ? 'ไม่มีข้อเสนอรอตรวจ รายการที่ระบบมั่นใจบันทึกอัตโนมัติให้แล้ว' : `ยังไม่มีข้อเสนอ — กด "อ่านข้อความและสร้างข้อเสนอ" เพื่ออ่าน กม./อาการ/สาเหตุ/โทรเลข และจับคู่กับทะเบียน ${u.total} เครื่องของแขวง${escapeHtml(u.name)} (เกณฑ์ ≤ 50 ม.)`}
                     </div>
                   ` : `
                     <div style="display:flex;flex-direction:column;gap:10px">
@@ -2618,7 +2701,7 @@
 
                         const kmLabel = payload.km || p.raw_km || (payload.gate_type ? 'ชนิด ' + payload.gate_type : '—');
                         const placeLabel = isRepair && payload.point_kind === 'station'
-                          ? 'สถานี ' + (payload.station_name || payload.station_text || 'ยังไม่ระบุ') : 'กม.' + kmLabel;
+                          ? 'สถานี ' + (payload.station_name || payload.station_text || 'ยังไม่ระบุ') : (/^ชนิด/.test(kmLabel) ? '' : 'กม.') + kmLabel;
                         let detailHtml = '—';
                         if (isRepair) {
                           detailHtml = repairDetailHtml(payload);
@@ -2637,9 +2720,9 @@
                           detailHtml = `${escapeHtml(sumV)} · ${escapeHtml(workV)}`;
                         } else if (p.proposal_kind === 'registry_change') {
                           const changesTxt = payload.changes
-                            ? Object.entries(payload.changes).map(([k, v]) => `${k}: ${v}`).join(', ')
-                            : (payload.field ? `${payload.field}: ${payload.old_value ?? '—'} → ${payload.new_value ?? '—'}` : '');
-                          detailHtml = `${escapeHtml(payload.reason || '—')}${changesTxt ? ` (${escapeHtml(changesTxt)})` : ''}`;
+                            ? Object.entries(payload.changes).map(([k, v]) => `${fieldName(k)}: ${v}`).join(', ')
+                            : (payload.field ? `${fieldName(payload.field)}: ${payload.old_value ?? '—'} → ${payload.new_value ?? '—'}` : '');
+                          detailHtml = `${escapeHtml(readableFields(payload.reason || '—'))}${changesTxt ? ` (${escapeHtml(changesTxt)})` : ''}`;
                         }
 
                         const matchHtml = p.status === 'pending' ? matchInfoHtml(p, payload) : '';
@@ -2702,7 +2785,7 @@
                         }
 
                         let statusBadge = '<span class="pill pill-amber">รอยืนยัน</span>';
-                        if (p.status === 'auto_applied') statusBadge = '<span class="pill pill-blue">นำเข้าอัตโนมัติแล้ว</span>';
+                        if (p.status === 'auto_applied') statusBadge = '<span class="pill pill-blue">บันทึกอัตโนมัติแล้ว</span>';
                         else if (p.status === 'confirmed') statusBadge = '<span class="pill pill-green">ยืนยันแล้ว</span>';
                         else if (p.status === 'dismissed') statusBadge = '<span class="pill pill-gray">ปัดตก</span>';
                         else if (p.status === 'withdrawn') statusBadge = '<span class="pill pill-gray">ถอนแล้ว</span>';
@@ -2722,7 +2805,7 @@
                         }
 
                         const batchChk = (canEdit && p.status === 'pending')
-                          ? `<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer"><input type="checkbox" class="chk-prop-batch" data-id="${p.id}" ${state.propBatchSel[p.id] ? 'checked' : ''} aria-label="เลือกข้อเสนอ #${p.id} เพื่อดำเนินการพร้อมกัน"></label>`
+                          ? `<label style="display:inline-flex;align-items:center;gap:4px;min-height:32px;padding-right:6px;font-size:13px;cursor:pointer"><input type="checkbox" class="chk-prop-batch" data-id="${p.id}" ${state.propBatchSel[p.id] ? 'checked' : ''} aria-label="เลือกข้อเสนอ #${p.id} เพื่อทำพร้อมกันหลายข้อ">เลือก</label>`
                           : '';
                         const imgPreviewHtml = renderProposalImagePreview(p);
                         return `
@@ -2757,7 +2840,7 @@
                 `;
               })() : (!state.lineDiffs ? `
                 <div style="border:1px dashed #667085;border-radius:10px;padding:24px;min-height:240px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted)">
-                  กด "อ่านข้อความและเทียบกับเว็บ" เพื่อสกัด กม./อาการ/สาเหตุ/โทรเลข และจับคู่กับทะเบียน ${u.total} เครื่องของแขวง${escapeHtml(u.name)} (เกณฑ์ ≤ 50 ม.)
+                  กด "อ่านข้อความและเทียบกับเว็บ" เพื่ออ่าน กม./อาการ/สาเหตุ/โทรเลข และจับคู่กับทะเบียน ${u.total} เครื่องของแขวง${escapeHtml(u.name)} (เกณฑ์ ≤ 50 ม.)
                 </div>
               ` : `
                 <div style="font-size:13px;font-weight:700;margin-bottom:8px">สรุปการอ่านวันที่ ${escapeHtml(state.lineParsed.reportDate || '—')} · พบ ${state.lineParsed.items.length} เครื่อง</div>
@@ -2799,11 +2882,11 @@
         ${(state.apiReady && canEdit) ? `
           <section class="card">
             <h2 style="margin:0 0 6px;font-size:17px">นำเข้าคำตอบจากแบบสอบถามของแขวง${escapeHtml(u.name)}</h2>
-            <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">วางข้อความคำตอบที่คัดลอกมาจากหน้าแบบสอบถาม หรือ JSON รายการคำตอบ — ระบบจะสร้างข้อเสนอปรับทะเบียนเข้าคิวรอยืนยันด้านบน (คำถามภาพรวม Q1–Q3 ที่ไม่ผูก กม. จะไม่สร้างข้อเสนอรายเครื่อง)</p>
+            <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">วางข้อความคำตอบที่คัดลอกมาจากหน้าแบบสอบถาม ระบบจะสร้างข้อเสนอปรับทะเบียนเข้าคิวรอยืนยันด้านบน (คำถามภาพรวม Q1–Q3 ที่ไม่ผูก กม. จะไม่สร้างข้อเสนอรายเครื่อง)</p>
             <div class="grid-2" style="margin-bottom:8px">
               ${field('inpAnswerSource', 'ชื่อแหล่งที่มา', a => `<input class="inp" ${a} value="${escapeHtml(state.answerImportLabel)}">`)}
             </div>
-            ${field('txtAnswerImport', 'ข้อความคำตอบหรือ JSON จากแบบสอบถาม', a => `<textarea ${a} rows="5" placeholder="วางคำตอบจากแบบสอบถาม เช่น === ข้อ Q4 === ... หรือ JSON">${escapeHtml(state.answerImportText)}</textarea>`)}
+            ${field('txtAnswerImport', 'ข้อความคำตอบจากแบบสอบถาม', a => `<textarea ${a} rows="5" placeholder="วางคำตอบที่คัดลอกมาจากแบบสอบถาม เช่น === ข้อ Q4 === ...">${escapeHtml(state.answerImportText)}</textarea>`, { err: state.answerErr })}
             <div style="margin-top:8px"><button type="button" class="btn btn-primary" id="btnImportAnswers">นำเข้าคำตอบเป็นข้อเสนอ</button></div>
           </section>
         ` : ''}
@@ -2812,8 +2895,8 @@
         ${retiredList.length ? `
           <section class="card">
             <details>
-              <summary style="cursor:pointer;font-weight:700;font-size:16px">เครื่องกั้นที่ยกเลิกแล้วในแขวง${escapeHtml(u.name)} (${retiredList.length} แห่ง — ไม่นับในยอดรวม)</summary>
-              <p style="margin:8px 0;font-size:13px;color:var(--muted)">เครื่องกั้นเหล่านี้ถูกทำเครื่องหมายว่ายกเลิกแล้ว หากมีแห่งใดที่ใช้งานจริง สามารถกดดูรายละเอียดหรือเสนอเปิดกลับได้ที่หน้าเครื่องกั้น</p>
+              <summary style="cursor:pointer;font-weight:700;font-size:16px">เครื่องกั้นที่ยกเลิกแล้วในแขวง${escapeHtml(u.name)} (${retiredList.length} เครื่อง — ไม่นับในยอดรวม)</summary>
+              <p style="margin:8px 0;font-size:13px;color:var(--muted)">เครื่องกั้นเหล่านี้ถูกทำเครื่องหมายว่ายกเลิกแล้ว ถ้าเครื่องไหนยังใช้งานจริง สามารถกดดูรายละเอียดหรือเสนอเปิดกลับได้ที่หน้าเครื่องกั้น</p>
               ${scrollOpen('เครื่องกั้นที่ยกเลิกแล้ว')}
                 <thead><tr><th scope="col">กม.</th><th scope="col">ระหว่างสถานี / ตอน</th><th scope="col">ชนิด</th><th scope="col">หมายเหตุ</th><th scope="col">ดู / เสนอเปิดกลับ</th></tr></thead>
                 <tbody>
@@ -2848,11 +2931,11 @@
     };
     return `
       <section class="card" id="gateAliases">
-        <h2 style="margin:0 0 6px;font-size:17px">คำที่แขวง${escapeHtml(khaeng)}ใช้เรียกเครื่องกั้น (${rows.length} คำ)</h2>
+        <h2 style="margin:0 0 6px;font-size:17px">คำที่จำไว้ของแขวง${escapeHtml(khaeng)} (${rows.length} คำ)</h2>
         <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">ระบบจำเมื่อคนเลือกเครื่องให้ข้อความ LINE ใช้เติมเครื่องให้เฉพาะในแขวงนี้ และรอคนยืนยันทุกครั้ง</p>
         ${flashBox('aliasFlash', state.aliasFlash, 'green', 'style="margin-bottom:8px"')}
         ${flashBox('aliasErr', state.aliasErr, 'red', 'style="margin-bottom:8px"')}
-        ${rows.length ? `${scrollOpen('คำที่แขวงใช้เรียกเครื่องกั้น')}
+        ${rows.length ? `${scrollOpen('คำที่จำไว้')}
           <thead><tr><th scope="col">คำที่พิมพ์</th><th scope="col">เครื่องกั้น</th><th scope="col">ยืนยันโดย</th><th scope="col">เมื่อ</th>${canEdit ? '<th scope="col">แก้ไข</th>' : ''}</tr></thead>
           <tbody>${rows.map(a => {
             const ed = state.aliasEdit && state.aliasEdit.id === a.id ? state.aliasEdit : null;
@@ -3038,13 +3121,15 @@
             ${gateStatusLabel}
             ${gate.confirmed_at ? '' : '<span class="pill pill-amber">รอแขวงยืนยัน</span>'}
             ${(openInc && !hasTel(openInc.tel)) ? '<span class="pill pill-amber">รอโทรเลข</span>' : ''}
-            ${(openInc && openInc.autoApplied) ? '<span class="pill pill-blue">นำเข้าอัตโนมัติจาก LINE</span>' : ''}
+            ${(openInc && openInc.autoApplied) ? '<span class="pill pill-blue">บันทึกอัตโนมัติจาก LINE</span>' : ''}
             <span style="font-size:14px;color:var(--muted)">${escapeHtml(gate.between)} · แขวง${escapeHtml(gate.khaeng)} · ตอน${escapeHtml(gate.ton)}</span>
           </div>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px">
+          ${state.gateBack ? `<button type="button" class="btn btn-outline" id="btnGateBack">กลับหน้าแขวง${escapeHtml(state.activeKhaeng)}</button>` : ''}
           ${(canEdit && state.apiReady && !isRetired) ? `<button type="button" class="btn btn-outline" id="btnToggleGateEdit">${state.gateEditOpen ? 'ปิดฟอร์มแก้ไขข้อมูล' : 'แก้ไขข้อมูลเครื่องกั้นนี้'}</button>` : ''}
-          ${(canEdit && !isRetired) ? `<button type="button" class="btn btn-primary" id="btnGateToReport" data-id="${gate.id || ''}" data-km="${escapeHtml(gate.km)}">แจ้งเหตุขัดข้องเครื่องนี้</button>` : ''}
+          ${(canEdit && openInc) ? `<button type="button" class="btn btn-primary" id="btnGateToClose" data-id="${openInc.id}">อัปเดต / ปิดงานเหตุที่ค้างอยู่</button>` : ''}
+          ${(canEdit && !isRetired && !openInc) ? `<button type="button" class="btn btn-primary" id="btnGateToReport" data-id="${gate.id || ''}" data-km="${escapeHtml(gate.km)}">แจ้งเหตุขัดข้องเครื่องนี้</button>` : ''}
         </div>
       </div>
 
@@ -3069,11 +3154,11 @@
       ${isRetired ? `
         <div class="banner banner-amber" style="flex-direction:column;align-items:stretch">
           <div>
-            <strong>เครื่องกั้นนี้มีสถานะ "ยกเลิกแล้ว"</strong> (ไม่นับรวมในยอดทั้งหมด 1,247 เครื่อง และไม่สามารถแจ้งเหตุขัดข้องได้โดยตรง)
+            <strong>เครื่องกั้นนี้มีสถานะ "ยกเลิกแล้ว"</strong> (ไม่นับในยอดเครื่องกั้นทั้งหมด และแจ้งเหตุขัดข้องไม่ได้จนกว่าจะเสนอเปิดกลับ)
           </div>
           ${(canEdit && state.apiReady) ? `
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:8px">
-              <div style="flex:1 1 220px">${field('inpReactivateReason', 'เหตุผลที่เสนอเปิดกลับใช้งาน *', a => `<input class="inp mini" ${a} value="${escapeHtml(state.reactivateReason)}" placeholder="เช่น ยังใช้งานจริงอยู่">`)}</div>
+              <div style="flex:1 1 220px">${field('inpReactivateReason', 'เหตุผลที่เสนอเปิดกลับใช้งาน *', a => `<input class="inp mini" ${a} value="${escapeHtml(state.reactivateReason)}" placeholder="เช่น ยังใช้งานจริงอยู่">`, { err: state.gateReasonErr.inpReactivateReason })}</div>
               <div>${field('selReactivateStatus', 'สถานะที่ต้องการเปิดกลับ', a => `<select class="mini" ${a}><option value="ปกติ" ${state.reactivateStatus === 'ปกติ' ? 'selected' : ''}>ปกติ</option><option value="ไม่ได้ใช้งาน" ${state.reactivateStatus === 'ไม่ได้ใช้งาน' ? 'selected' : ''}>ไม่ได้ใช้งาน</option></select>`)}</div>
               <button type="button" class="btn btn-primary btn-sm" id="btnProposeReactivate" data-id="${gate.id}">ส่งข้อเสนอเปิดกลับ</button>
             </div>
@@ -3106,7 +3191,7 @@
       ${(state.gateEditOpen && canEdit && state.apiReady && !isRetired) ? `
         <section class="card" style="border:2px solid var(--navy)">
           <h2 style="margin:0 0 6px;font-size:17px">แก้ไขข้อมูลประจำตัวเครื่องกั้น (บันทึกประวัติลงทะเบียนทันที)</h2>
-          <p style="margin:0 0 10px;font-size:12px;color:var(--muted)">เลข กม. (${escapeHtml(gate.km)}) และแขวง (${escapeHtml(gate.khaeng)}) ไม่สามารถแก้ไขหรือลบจากหน้านี้ได้ — หาก กม. ผิดหรือต้องยกเลิกเครื่อง กรุณาแจ้งผู้ดูแลระบบส่วนกลาง (กาน)</p>
+          <p style="margin:0 0 10px;font-size:12px;color:var(--muted)">เลข กม. (${escapeHtml(gate.km)}) และแขวง (${escapeHtml(gate.khaeng)}) ไม่สามารถแก้ไขหรือลบจากหน้านี้ได้ — หาก กม. ผิดหรือต้องยกเลิกเครื่อง ให้แจ้งผู้ดูแลระบบ</p>
           <div class="grid-3">
             ${field('geTon', 'ตอนนายตรวจสาย', a => `<input class="inp mini inp-gate-edit" ${a} data-field="ton" value="${escapeHtml(state.gateEditForm.ton ?? gate.ton)}">`)}
             ${field('geBetween', 'ระหว่างสถานี', a => `<input class="inp mini inp-gate-edit" ${a} data-field="between_stations" value="${escapeHtml(state.gateEditForm.between_stations ?? gate.between)}">`)}
@@ -3125,7 +3210,7 @@
             ${field('geNote', 'หมายเหตุ', a => `<input class="inp mini inp-gate-edit" ${a} data-field="note" value="${escapeHtml(state.gateEditForm.note ?? gate.note)}">`)}
           </div>
           <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
-            <div style="flex:1 1 260px">${field('inpGateEditReason', 'เหตุผลการแก้ไข *', a => `<input class="inp" ${a} value="${escapeHtml(state.gateEditReason)}" placeholder="เช่น แขวงแจ้งแก้ไขยี่ห้อ/สถานะ">`)}</div>
+            <div style="flex:1 1 260px">${field('inpGateEditReason', 'เหตุผลการแก้ไข *', a => `<input class="inp" ${a} value="${escapeHtml(state.gateEditReason)}" placeholder="เช่น แขวงแจ้งแก้ไขยี่ห้อ/สถานะ">`, { err: state.gateReasonErr.inpGateEditReason })}</div>
             <button type="button" class="btn btn-primary" id="btnSaveGateEdit" data-id="${gate.id}">บันทึกการแก้ไขทะเบียน</button>
           </div>
         </section>
@@ -3133,10 +3218,10 @@
 
       <div class="grid-2">
         <section class="card">
-          <h2 style="margin:0 0 12px;font-size:17px">ข้อมูลประจำตัวเครื่องกั้น (จากทะเบียนจริง)</h2>
+          <h2 style="margin:0 0 12px;font-size:17px">ข้อมูลประจำตัวเครื่องกั้น (จากทะเบียน)</h2>
           <dl style="margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:8px 16px;font-size:14px;overflow-wrap:anywhere">
             <div><dt style="font-size:12px;color:var(--muted)">รหัสเครื่องกั้น</dt><dd style="margin:0"><strong>${valueOrEmpty(gate.gate_code)}</strong></dd></div>
-            <div><dt style="font-size:12px;color:var(--muted)">PointID ของแอปแขวง</dt><dd style="margin:0">${valueOrEmpty(gate.point_id)}</dd></div>
+            <div><dt style="font-size:12px;color:var(--muted)">รหัสจุดของแอปแขวง (PointID)</dt><dd style="margin:0">${valueOrEmpty(gate.point_id)}</dd></div>
             <div><dt style="font-size:12px;color:var(--muted)">กม.${pendingBadgeFor(gate, 'km')}</dt><dd style="margin:0">${escapeHtml(gate.km)}</dd></div>
             <div><dt style="font-size:12px;color:var(--muted)">ระหว่างสถานี${pendingBadgeFor(gate, 'between_stations')}</dt><dd style="margin:0">${valueOrEmpty(gate.between)}</dd></div>
             <div><dt style="font-size:12px;color:var(--muted)">สาย</dt><dd style="margin:0">${valueOrEmpty(gate.line)}</dd></div>
@@ -3168,7 +3253,7 @@
         </section>
 
         <section class="card">
-          <h2 style="margin:0 0 12px;font-size:17px">ไทม์ไลน์ประวัติเหตุขัดข้อง (${history.length})</h2>
+          <h2 style="margin:0 0 12px;font-size:17px">ประวัติเหตุขัดข้อง (${history.length})</h2>
           ${history.length ? `<ol class="plain">${history.map(h => `
             <li style="border-left:2px solid var(--navy);padding:0 0 14px 16px;margin-left:6px;position:relative">
               <div style="font-weight:700">${escapeHtml(h.date)} <span class="pill pill-gray" style="white-space:normal">แจ้ง ${escapeHtml(h.open)} · ยกเลิก ${escapeHtml(h.close)} · ${escapeHtml(h.dur)}</span></div>
@@ -3189,7 +3274,7 @@
             <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
               <h3 style="font-size:13px;margin:0">ประวัติปรับทะเบียน (${regHist.length})</h3>
               <ul style="margin:6px 0 0;padding-left:18px;font-size:13px">
-                ${regHist.map(rh => `<li>${rh.field_name === 'confirmed_at' ? 'การยืนยันเครื่องกั้น' : escapeHtml(rh.field_name)}: ${escapeHtml(rh.old_value)} → ${escapeHtml(rh.new_value)} (ยืนยันโดย ${escapeHtml(rh.confirmed_by)} · ${escapeHtml(rh.source_date || '')}${rh.reason ? ' · ' + escapeHtml(rh.reason) : ''})</li>`).join('')}
+                ${regHist.map(rh => `<li>${escapeHtml(fieldName(rh.field_name))}: ${escapeHtml(rh.old_value)} → ${escapeHtml(rh.new_value)} (ยืนยันโดย ${escapeHtml(rh.confirmed_by)} · ${escapeHtml(rh.source_date || '')}${rh.reason ? ' · ' + escapeHtml(rh.reason) : ''})</li>`).join('')}
               </ul>
             </div>` : ''}
         </section>
@@ -3217,6 +3302,7 @@
         <p class="hint" style="margin:4px 0 0">ช่องที่มีเครื่องหมาย * ต้องกรอก</p>
       </div>
       ${flashBox('repFlash', state.repFlash, 'green')}
+      ${state.repFlash && state.repDoneId ? `<div><button type="button" class="btn btn-outline btn-sm" id="btnRepToClose" data-id="${state.repDoneId}">ไปดูเหตุที่เพิ่งเปิดในงานค้าง</button></div>` : ''}
       ${flashBox('repErr', state.repErr, 'red')}
 
       <section class="card" style="display:flex;flex-direction:column;gap:14px">
@@ -3263,7 +3349,7 @@
           ${field('selRepWork', 'สถานะงานซ่อม *', a => `<select ${a}>${pick(state.repWork, ['รอดำเนินการ', 'กำลังดำเนินการ', 'รออะไหล่'])}</select>`, { err: errs.selRepWork })}
         </div>
         ${state.repCause === 'โจรกรรม/ทำลายทรัพย์สิน' ? `<label class="lab">เลขที่แจ้งความ (ไม่บังคับ · กรอกหรือแก้ภายหลังได้)<input class="inp" id="inpRepPoliceNo" value="${escapeHtml(state.repPoliceNo)}" placeholder="เช่น ประจำวันข้อ 4 สภ.น้ำพอง"></label>` : ''}
-        ${state.repCause === 'งานก่อสร้างภายนอก' ? `<label class="lab">ผู้ก่อความเสียหาย (ไม่บังคับ · หน่วยงานหรือเลขสัญญา)<input class="inp" id="inpRepDamageParty" value="${escapeHtml(state.repDamageParty)}" placeholder="เช่น ผู้รับเหมาขยายถนน / เลขสัญญา"></label>` : ''}
+        ${state.repCause === 'งานก่อสร้างภายนอก' ? `<label class="lab">คู่กรณี (ไม่บังคับ · หน่วยงานหรือเลขสัญญา)<input class="inp" id="inpRepDamageParty" value="${escapeHtml(state.repDamageParty)}" placeholder="เช่น ผู้รับเหมาขยายถนน / เลขสัญญา"></label>` : ''}
         ${field('inpRepDetail', 'รายละเอียดสาเหตุ *', a => `<textarea ${a} rows="2">${escapeHtml(state.repDetail)}</textarea>`, { err: errs.inpRepDetail })}
         <div style="display:flex;justify-content:flex-end;gap:10px">
           <button type="button" class="btn btn-primary" id="btnSaveNewIncident" ${openExisting ? 'disabled style="opacity:0.5;cursor:not-allowed"' : ''}>บันทึกเปิดเหตุขัดข้อง</button>
@@ -3280,10 +3366,14 @@
   }
 
   // ===== PAGE 5: CLOSE =====
-  function renderClose() {
+  // งานค้างที่บัญชีนี้จัดการได้
+  function closeRows() {
     const myKhaeng = (state.apiMode && state.account && state.account.khaeng) ? state.account.khaeng : null;
-    const rows = state.incidents
-      .filter(r => !myKhaeng || r.khaeng === myKhaeng)
+    return state.incidents.filter(r => !myKhaeng || r.khaeng === myKhaeng);
+  }
+
+  function renderClose() {
+    const rows = closeRows()
       .sort((a, b) => b.lastDays - a.lastDays);
     const cur = rows.find(r => r.id === state.closeSelId) || rows[0] || null;
     if (cur) selectFault(cur.id);
@@ -3345,7 +3435,7 @@
             <section class="card" style="display:flex;flex-direction:column;gap:12px">
               <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
                 <h3 style="margin:0;font-size:17px">1. บันทึกความคืบหน้า (งานยังไม่เสร็จ)</h3>
-                <button type="button" class="btn btn-outline btn-sm" id="btnPresetProcurement">ตั้งค่า: ส่งเรื่องจัดซื้อจัดจ้าง</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnPresetProcurement">กรอกให้: ส่งเรื่องจัดซื้อจัดจ้าง</button>
               </div>
               ${chipGroup('grpClWork', 'สถานะงานซ่อม', ['รอดำเนินการ','กำลังดำเนินการ','รออะไหล่','แก้ไขแล้ว'], curWork, 'cl-work')}
               ${curWork === 'แก้ไขแล้ว' ? '<div class="hint" id="clWorkNote" style="color:var(--amber)">สถานะ "แก้ไขแล้ว" เหตุยังค้างอยู่จนกว่าจะปิดงานในหัวข้อ 2</div>' : ''}
@@ -3356,7 +3446,7 @@
                 <label class="lab">โทรเลขที่เกี่ยวข้อง (ถ้ามี)<input class="inp" id="inpCloseTel2" value="${escapeHtml(state.closeTel2)}" placeholder="เช่น สง.14"></label>
               </div>
               ${cur.cause === 'โจรกรรม/ทำลายทรัพย์สิน' ? `<label class="lab">เลขที่แจ้งความ<input class="inp" id="inpClosePoliceNo" value="${escapeHtml(state.closePoliceNo || cur.policeReportNo || '')}" placeholder="เลขรับแจ้งความจากสถานีตำรวจ"></label>` : ''}
-              ${cur.cause === 'งานก่อสร้างภายนอก' ? `<label class="lab">ผู้ก่อความเสียหาย<input class="inp" id="inpCloseDamageParty" value="${escapeHtml(state.closeDamageParty || cur.damageParty || '')}" placeholder="หน่วยงานหรือเลขสัญญาผู้รับเหมา"></label>` : ''}
+              ${cur.cause === 'งานก่อสร้างภายนอก' ? `<label class="lab">คู่กรณี<input class="inp" id="inpCloseDamageParty" value="${escapeHtml(state.closeDamageParty || cur.damageParty || '')}" placeholder="หน่วยงานหรือเลขสัญญาผู้รับเหมา"></label>` : ''}
               <button type="button" class="btn btn-outline" id="btnSaveProgress" style="align-self:flex-start">บันทึกความคืบหน้า</button>
             </section>
 
@@ -3601,20 +3691,19 @@
         say(sayFilter);
         render();
       };
-      const ugBtn = document.getElementById('btnGoKhaengFromUrgent');
-      if (ugBtn) ugBtn.onclick = () => { state.activeKhaeng = ugBtn.dataset.khaeng || 'ขอนแก่น'; state.page = 'khaeng'; render(); };
+      document.querySelectorAll('.btn-go-urgent').forEach(ugBtn => { ugBtn.onclick = () => { state.activeKhaeng = ugBtn.dataset.khaeng || 'ขอนแก่น'; state.page = 'khaeng'; render(); }; });
 
       document.querySelectorAll('.cluster-btn').forEach(b => b.onclick = () => {
         const name = b.dataset.unit;
         if (name === 'ขอนแก่น') { say(sayMap); focusNext('#mapStage'); state.mapLevel = 'kk'; state.mapSel = -1; state.mapMsg = ''; state.zoomScale = 1; state.zoomX = 0; state.zoomY = 0; }
         else if (hasRegistry(name) && state.apiReady) { state.activeKhaeng = name; state.page = 'khaeng'; }
-        else { state.mapMsg = `แขวง${name}: มีข้อมูลจำนวนเครื่องกั้นรายตอนแล้ว แต่ยังไม่มีพิกัด GPS รายจุดในระบบ จึงเปิดดูใน "หน้าแขวง" แทน`; say(state.mapMsg); }
+        else { state.mapMsg = `แขวง${name} ยังไม่มีพิกัดของเครื่องกั้นแต่ละเครื่อง ดูจำนวนรายตอนได้ที่หน้าแขวง`; state.mapUnit = name; say(state.mapMsg); }
         render();
       });
       document.querySelectorAll('.pin-btn').forEach(b => b.onclick = () => {
         state.mapLevel = 'gate'; state.mapSel = Number(b.dataset.idx); state.zoomScale = 1; state.zoomX = 0; state.zoomY = 0; say(sayMap); render();
       });
-      document.querySelectorAll('.btn-link-unit').forEach(b => b.onclick = () => {
+      document.querySelectorAll('.btn-link-unit, .btn-map-unit').forEach(b => b.onclick = () => {
         state.activeKhaeng = b.dataset.unit; state.page = 'khaeng'; render();
       });
       const goGateBtn = document.getElementById('btnOpenGateFromMap');
@@ -3678,21 +3767,26 @@
       const btnKhaengRep = document.getElementById('btnKhaengToReport');
       if (btnKhaengRep) btnKhaengRep.onclick = () => { state.page = 'report'; render(); };
 
+      const btnJump = document.getElementById('btnJumpQueue');
+      if (btnJump) btnJump.onclick = () => {
+        const to = document.querySelector('.btn-prop-confirm') ? document.getElementById('propCard' + document.querySelector('.btn-prop-confirm').dataset.id) : document.getElementById('queueTitle');
+        if (focusEl(to)) to.scrollIntoView({ block: 'start' });
+      };
       const btnInitConf = document.getElementById('btnInitialConfirm');
       if (btnInitConf) {
         btnInitConf.onclick = async () => {
-          const recorderName = currentRecorderName(msg => { state.lineErr = msg; state.lineFlash = ''; });
+          const recorderName = currentRecorderName(msg => { state.topErr = msg; state.lineFlash = ''; });
           if (!recorderName) { render(); return; }
           if (!confirm(`ยืนยันรายการเหตุค้างชุดแรกของแขวง${state.activeKhaeng} เพื่อเริ่มใช้งานจริงใช่ไหม`)) return;
-          state.lineErr = state.lineFlash = '';
+          state.topErr = state.lineErr = state.lineFlash = '';
           try {
             await apiRequest('POST', '/api/initial-confirmations', { recorder_name: recorderName });
             await loadFromApi();
             state.lineFlash = `ยืนยันเหตุค้างชุดแรกของแขวง${state.activeKhaeng} เรียบร้อยแล้ว`;
           } catch (err) {
-            state.lineErr = err.message || 'ไม่สามารถยืนยันเหตุค้างชุดแรกได้';
+            state.topErr = err.message || 'ไม่สามารถยืนยันเหตุค้างชุดแรกได้';
           }
-          focusNext('#dailyConfirm', '#lineErr', '#lineFlash');
+          focusNext('#topErr', '#dailyConfirm', '#lineFlash');
           render();
         };
       }
@@ -3700,22 +3794,22 @@
       const btnAuto = document.getElementById('btnAutoApply');
       if (btnAuto) {
         btnAuto.onclick = async () => {
-          const recorderName = currentRecorderName(msg => { state.lineErr = msg; state.lineFlash = ''; });
+          const recorderName = currentRecorderName(msg => { state.topErr = msg; state.lineFlash = ''; });
           if (!recorderName) { render(); return; }
           const enabled = Boolean(btnAuto.dataset.enabled);
           if (!confirm(enabled
             ? 'เปิดบันทึกอัตโนมัติใช่ไหม ข้อความใหม่ที่ระบบมั่นใจจะบันทึกเลย ส่วนที่รอตรวจอยู่ยังต้องมีคนตรวจ'
             : 'ปิดบันทึกอัตโนมัติใช่ไหม ทุกข้อความจาก LINE จะรอให้คนแขวงตรวจก่อน')) return;
-          state.lineErr = state.lineFlash = '';
+          state.topErr = state.lineErr = state.lineFlash = '';
           try {
             await apiRequest('POST', '/api/khaeng-settings/auto-apply', { enabled, khaeng: state.activeKhaeng, recorder_name: recorderName });
             await loadFromApi();
             state.lineFlash = `${enabled ? 'เปิด' : 'ปิด'}บันทึกอัตโนมัติของแขวง${state.activeKhaeng}แล้ว`;
           } catch (err) {
-            state.lineErr = err.message || 'ตั้งค่าบันทึกอัตโนมัติไม่สำเร็จ';
+            state.topErr = err.message || 'ตั้งค่าบันทึกอัตโนมัติไม่สำเร็จ';
           }
           sayLine();
-          focusNext('#autoApplyCard');
+          focusNext('#topErr', '#autoApplyCard');
           render();
         };
       }
@@ -3723,9 +3817,10 @@
       const btnNoNew = document.getElementById('btnConfirmNoNew');
       if (btnNoNew) {
         btnNoNew.onclick = async () => {
-          const recorderName = currentRecorderName(msg => { state.lineErr = msg; state.lineFlash = ''; });
+          const recorderName = currentRecorderName(msg => { state.topErr = msg; state.lineFlash = ''; });
           if (!recorderName) { render(); return; }
           if (!confirm('ยืนยันข้อมูลประจำวันว่า "วันนี้ไม่มีเหตุใหม่" ใช่ไหม')) return;
+          state.topErr = '';
           if (state.apiMode) {
             try {
               await apiRequest('POST', '/api/daily-confirmations', {
@@ -3737,7 +3832,8 @@
               });
               await loadFromApi();
             } catch (err) {
-              state.lineErr = err.message || 'บันทึกการยืนยันไม่สำเร็จ';
+              state.topErr = err.message || 'บันทึกการยืนยันไม่สำเร็จ';
+              focusNext('#topErr');
               render();
               return;
             }
@@ -3751,12 +3847,13 @@
       document.querySelectorAll('.btn-open-gate, .btn-open-retired-gate').forEach(b => b.onclick = () => {
         state.selectedGateId = b.dataset.id ? Number(b.dataset.id) : null;
         state.selectedGateKm = b.dataset.km;
+        state.gateBack = true;
         state.gateEditOpen = false;
         state.gateEditFlash = state.gateEditErr = '';
         state.page = 'gate';
         render();
       });
-      document.querySelectorAll('.btn-go-close').forEach(b => b.onclick = () => { selectFault(Number(b.dataset.id)); state.page = 'close'; render(); });
+      document.querySelectorAll('.btn-go-close').forEach(b => b.onclick = () => { selectFault(Number(b.dataset.id)); state.page = 'close'; focusNext('#closeTitle'); render(); });
 
       const sayLine = () => { if (state.lineErr) say(state.lineErr, true); else if (state.lineFlash) say(state.lineFlash); };
       const ta = document.getElementById('lineTextarea');
@@ -3777,7 +3874,7 @@
               });
               await loadFromApi();
               const cnt = Array.isArray(res.created_proposals) ? res.created_proposals.length : 0;
-              state.lineFlash = `อ่านข้อความรายงานประจำวัน${res.report_date ? ' (' + res.report_date + ')' : ''}: ${readCountsText(res)} · สร้างข้อเสนอใหม่ ${cnt} ข้อเสนอลงฐานข้อมูลแล้ว กรุณาตรวจและกดยืนยัน`;
+              state.lineFlash = `อ่านข้อความรายงานประจำวัน${res.report_date ? ' (' + res.report_date + ')' : ''}: ${readCountsText(res)} · ${cnt ? `มีข้อเสนอใหม่ ${cnt} ข้อ ตรวจแล้วกดยืนยันทีละข้อ` : 'ไม่มีข้อเสนอใหม่ ถ้าในข้อความมีเหตุขัดข้อง ให้ตรวจว่าวางข้อความครบ หรือแจ้งที่หน้า "แจ้งเหตุขัดข้อง"'}`;
             } catch (err) {
               state.lineErr = err.message || 'ไม่สามารถอ่านรายงานประจำวันได้';
             }
@@ -3878,13 +3975,14 @@
           }
           const needPlace = ['propPlace', 'propItem', 'propItemText', 'propDate'].map(x => document.getElementById(x + p.id)).find(el => el && !el.value.trim());
           if (needPlace) {
-            state.lineErr = `ข้อเสนอ #${p.id}: เลือกหรือกรอกช่องที่มีเครื่องหมาย * ก่อนกดยืนยัน`;
-            state.lineFlash = '';
-            sayLine();
+            state.lineErr = state.lineFlash = '';
+            state.propFieldErr = { [needPlace.id]: 'ยังว่างอยู่ เลือกหรือกรอกช่องนี้ก่อนกดยืนยัน' };
+            say(`ข้อเสนอ #${p.id}: ยังว่างอยู่ เลือกหรือกรอกช่องนี้ก่อนกดยืนยัน`, true);
             focusNext('#' + needPlace.id);
             render();
             return;
           }
+          state.propFieldErr = {};
           const next = nextPending(p.id);
           const edits = proposalEdits(p);
           const body = { action: 'confirm', reviewed_by: recorderName, recorder_name: recorderName };
@@ -4005,7 +4103,7 @@
           const recorderName = currentRecorderName(msg => { state.lineErr = msg; state.lineFlash = ''; });
           if (!recorderName) { render(); return; }
           const pid = Number(b.dataset.id);
-          if (!confirm(`ย้อนกลับรายการนำเข้าอัตโนมัติ #${pid} ใช่ไหม ระบบจะคืนสถานะเหตุขัดข้อง/เครื่องกั้นกลับเป็นก่อนนำเข้า`)) return;
+          if (!confirm(`ย้อนกลับรายการที่ระบบบันทึกอัตโนมัติ #${pid} ใช่ไหม เหตุขัดข้องและเครื่องกั้นจะกลับเป็นเหมือนก่อนบันทึก และรายการนี้จะกลับมารอตรวจ`)) return;
           state.lineErr = state.lineFlash = '';
           try {
             await apiRequest('POST', `/api/proposals/${pid}/undo`, {
@@ -4013,7 +4111,7 @@
               after_status: 'pending'
             });
             await loadFromApi();
-            state.lineFlash = `ย้อนกลับข้อเสนอ #${pid} เรียบร้อยแล้ว (ย้ายกลับมาในคิวข้อยกเว้นรอตรวจ)`;
+            state.lineFlash = `ย้อนกลับข้อเสนอ #${pid} เรียบร้อยแล้ว (กลับมาอยู่ในข้อเสนอรอตรวจ)`;
           } catch (err) {
             state.lineErr = `ข้อเสนอ #${pid}: ` + (err.message || 'ไม่สามารถย้อนกลับได้');
           }
@@ -4036,7 +4134,7 @@
       const inpAnsSrc = document.getElementById('inpAnswerSource');
       if (inpAnsSrc) inpAnsSrc.oninput = e => { state.answerImportLabel = e.target.value; };
       const txtAns = document.getElementById('txtAnswerImport');
-      if (txtAns) txtAns.oninput = e => { state.answerImportText = e.target.value; };
+      if (txtAns) txtAns.oninput = e => { state.answerImportText = e.target.value; state.answerErr = ''; };
       const btnImpAns = document.getElementById('btnImportAnswers');
       if (btnImpAns) {
         btnImpAns.onclick = async () => {
@@ -4044,11 +4142,14 @@
           if (!recorderName) { render(); return; }
           const raw = String(state.answerImportText || '').trim();
           if (!raw) {
-            state.lineErr = 'กรุณาวางข้อความคำตอบหรือ JSON ก่อนนำเข้า';
-            state.lineFlash = '';
+            state.lineErr = state.lineFlash = '';
+            state.answerErr = 'ยังไม่มีข้อความคำตอบ วางคำตอบที่คัดลอกมาก่อนกดนำเข้า';
+            say(state.answerErr, true);
+            focusNext('#txtAnswerImport');
             render();
             return;
           }
+          state.answerErr = '';
           const body = { recorder_name: recorderName, source_label: (state.answerImportLabel || 'คำตอบของแขวง').trim() };
           if (raw.startsWith('[') || raw.startsWith('{')) {
             try {
@@ -4245,6 +4346,8 @@
           }
           state.gateEditOpen = false;
           state.gateEditFlash = state.gateEditErr = '';
+          state.gateReasonErr = {};
+          say(() => 'กำลังแสดง ' + textOf('#app h1') + ' ' + textOf('#gateStatusLine'));
           render();
         };
       }
@@ -4270,10 +4373,20 @@
         state.gateEditOpen = false;
         state.gateEditForm = {};
         state.gateEditReason = '';
+        state.gateReasonErr = {};
         state.gateEditFlash = state.gateEditErr = '';
         say(() => textOf('#app h1') + ' ' + textOf('#gateStatusLine'));
         render();
       };
+      const btnGateBack = document.getElementById('btnGateBack');
+      if (btnGateBack) btnGateBack.onclick = () => {
+        state.gateBack = false;
+        state.page = 'khaeng';
+        focusNext(`.btn-open-gate[data-id="${Number(state.selectedGateId)}"]`);
+        render();
+      };
+      const btnGateClose = document.getElementById('btnGateToClose');
+      if (btnGateClose) btnGateClose.onclick = () => { selectFault(Number(btnGateClose.dataset.id)); state.page = 'close'; focusNext('#closeTitle'); render(); };
       const btnGateRep = document.getElementById('btnGateToReport');
       if (btnGateRep) btnGateRep.onclick = () => {
         const before = repPicked();
@@ -4294,6 +4407,7 @@
         state.gateEditOpen = !state.gateEditOpen;
         state.gateEditForm = {};
         state.gateEditReason = '';
+        state.gateReasonErr = {};
         state.gateEditFlash = state.gateEditErr = '';
         render();
       };
@@ -4309,10 +4423,12 @@
         btnSaveGe.onclick = async () => {
           const recorderName = currentRecorderName(msg => { state.gateEditErr = msg; state.gateEditFlash = ''; });
           if (!recorderName) { render(); return; }
+          state.gateReasonErr = {};
           const reason = String(state.gateEditReason || '').trim();
           if (!reason) {
-            state.gateEditErr = 'กรุณากรอกเหตุผลการแก้ไขทะเบียนก่อนบันทึก';
-            state.gateEditFlash = '';
+            state.gateEditErr = state.gateEditFlash = '';
+            state.gateReasonErr = { inpGateEditReason: 'ยังไม่ได้กรอกเหตุผลการแก้ไข กรอกก่อนกดบันทึก' };
+            say(state.gateReasonErr.inpGateEditReason, true);
             focusNext('#inpGateEditReason');
             render();
             return;
@@ -4336,8 +4452,9 @@
             }
           });
           if (!Object.keys(changes).length) {
-            state.gateEditErr = 'ยังไม่มีช่องที่เปลี่ยนแปลง';
+            state.gateEditErr = 'ยังไม่ได้แก้ช่องไหน จึงยังไม่บันทึก แก้ช่องที่ต้องการแล้วกดบันทึกอีกครั้ง';
             state.gateEditFlash = '';
+            focusNext('#gateEditErr');
             render();
             return;
           }
@@ -4382,10 +4499,12 @@
         btnReact.onclick = async () => {
           const recorderName = currentRecorderName(msg => { state.gateEditErr = msg; state.gateEditFlash = ''; });
           if (!recorderName) { render(); return; }
+          state.gateReasonErr = {};
           const reason = String(state.reactivateReason || '').trim();
           if (!reason) {
-            state.gateEditErr = 'กรุณากรอกเหตุผลที่เสนอเปิดกลับ';
-            state.gateEditFlash = '';
+            state.gateEditErr = state.gateEditFlash = '';
+            state.gateReasonErr = { inpReactivateReason: 'ยังไม่ได้กรอกเหตุผลที่เสนอเปิดกลับ กรอกก่อนกดส่ง' };
+            say(state.gateReasonErr.inpReactivateReason, true);
             focusNext('#inpReactivateReason');
             render();
             return;
@@ -4431,7 +4550,7 @@
         render();
       };
       const goEx = document.getElementById('btnGoCloseExisting');
-      if (goEx) goEx.onclick = () => { selectFault(Number(goEx.dataset.id)); state.page = 'close'; render(); };
+      if (goEx) goEx.onclick = () => { selectFault(Number(goEx.dataset.id)); state.page = 'close'; focusNext('#closeTitle'); render(); };
       document.querySelectorAll('.rep-sym').forEach(b => b.onclick = () => { state.repSym = b.dataset.val; delete state.repErrs.grpRepSym; if (state.repSym === 'อื่นๆ') say('มีช่องระบุอาการเพิ่มถัดจากปุ่มอาการ'); render(); });
       document.querySelectorAll('.rep-use').forEach(b => b.onclick = () => { state.repUse = b.dataset.val; delete state.repErrs.grpRepUse; render(); });
       document.querySelectorAll('.rep-guard').forEach(b => b.onclick = () => { state.repGuard = b.dataset.val; delete state.repErrs.grpRepGuard; render(); });
@@ -4452,7 +4571,7 @@
         say(state.repNoTel ? 'บันทึกได้โดยยังไม่มีเลขโทรเลข' : 'ต้องกรอกเลขที่โทรเลขแจ้งขัดข้อง');
         render();
       };
-      document.getElementById('selRepCause').onchange = e => { state.repCause = e.target.value; if (state.repCause === 'โจรกรรม/ทำลายทรัพย์สิน') say('มีช่องเลขที่แจ้งความเพิ่ม'); if (state.repCause === 'งานก่อสร้างภายนอก') say('มีช่องผู้ก่อความเสียหายเพิ่ม'); render(); };
+      document.getElementById('selRepCause').onchange = e => { state.repCause = e.target.value; if (state.repCause === 'โจรกรรม/ทำลายทรัพย์สิน') say('มีช่องเลขที่แจ้งความเพิ่ม'); if (state.repCause === 'งานก่อสร้างภายนอก') say('มีช่องคู่กรณีเพิ่ม'); render(); };
       document.getElementById('selRepWork').onchange = e => { state.repWork = e.target.value; };
       const inpPol = document.getElementById('inpRepPoliceNo');
       if (inpPol) inpPol.oninput = e => { state.repPoliceNo = e.target.value; };
@@ -4514,7 +4633,8 @@
             });
             await loadFromApi();
             Object.assign(state, blankReportForm());
-            state.repFlash = `เปิดเหตุขัดข้อง กม.${g.km} ลงฐานข้อมูลแล้ว · เพิ่มเข้าเมนู "งานค้าง"`;
+            state.repDoneId = (state.incidents.find(i => i.gateId === g.id) || {}).id || null;
+            state.repFlash = `เปิดเหตุขัดข้อง กม.${g.km} แล้ว · เพิ่มเข้าเมนู "งานค้าง"`;
           } catch (err) {
             state.repFlash = '';
             state.repErr = err.message;
@@ -4541,6 +4661,9 @@
       };
     }
 
+    const btnRepDone = document.getElementById('btnRepToClose');
+    if (btnRepDone) btnRepDone.onclick = () => { selectFault(Number(btnRepDone.dataset.id)); state.repFlash = ''; state.page = 'close'; focusNext('#closeTitle'); render(); };
+
     if (state.page === 'close') {
       document.querySelectorAll('.btn-pick-close').forEach(b => b.onclick = () => {
         selectFault(Number(b.dataset.id));
@@ -4548,8 +4671,11 @@
         state.closeErrs = {};
         say(() => 'เลือก ' + textOf('#closeTitle') + ' แบบฟอร์มอยู่ถัดจากรายการ');
         render();
+        // จอแคบฟอร์มอยู่ใต้รายการทั้งหมด พาไปที่ฟอร์ม ไม่อย่างนั้นกดแล้วเหมือนไม่มีอะไรเกิดขึ้น
+        const title = document.getElementById('closeTitle');
+        if (window.innerWidth < 940 && focusEl(title)) title.scrollIntoView({ block: 'start' });
       });
-      const cur = state.incidents.find(r => r.id === state.closeSelId);
+      const cur = closeRows().find(r => r.id === state.closeSelId);
       if (!cur) return;
       document.querySelectorAll('.cl-work').forEach(b => b.onclick = () => { state.closeWork = b.dataset.val; if (state.closeWork === 'แก้ไขแล้ว') say(() => textOf('#clWorkNote')); render(); });
       document.querySelectorAll('.cl-use').forEach(b => b.onclick = () => { state.closeUse = b.dataset.val; render(); });
@@ -4627,7 +4753,7 @@
               recorder_name: recorderName
             });
             await loadFromApi();
-            state.closeFlash = `บันทึกความคืบหน้า กม.${cur.km} ลงฐานข้อมูลแล้ว`;
+            state.closeFlash = `บันทึกความคืบหน้า กม.${cur.km} แล้ว`;
             state.closeErr = '';
             if (state.closeSelId === cur.id) Object.assign(state, blankProgressForm());
           } catch (err) {
@@ -4684,7 +4810,7 @@
             });
             await loadFromApi();
             state.closeErr = '';
-            state.closeFlash = `ปิดงาน กม.${cur.km} ลงฐานข้อมูลแล้ว · ย้ายไปประวัติเครื่องกั้น หายจากงานค้าง และนับเป็นปกติในรายงานรายสัปดาห์`;
+            state.closeFlash = `ปิดงาน กม.${cur.km} แล้ว · ย้ายไปประวัติเครื่องกั้น หายจากงานค้าง และนับเป็นปกติในรายงานรายสัปดาห์`;
           } catch (err) {
             state.closeErr = err.message;
             state.closeFlash = '';
@@ -4748,6 +4874,8 @@
     const pageChanged = lastPage !== '' && lastPage !== pageKey;
     const firstRender = lastPage === '';
     lastPage = pageKey;
+    setWriting(false);
+    if (pageChanged) { state.topErr = state.answerErr = ''; state.propFieldErr = {}; clearAnnounce(); }
     renderNav();
     const app = document.getElementById('app');
     let html = '';
@@ -4768,7 +4896,9 @@
       ? ('เชื่อมต่อฐานข้อมูลไม่ได้ · ' + SITE_NAME)
       : (isAuthGate
           ? ('เข้าสู่ระบบ · ' + SITE_NAME)
-          : (PAGE_NAMES[state.page] + (state.page === 'khaeng' ? ' ' + state.activeKhaeng : '') + (state.page === 'gate' ? ' กม.' + state.selectedGateKm : '') + ' · ' + SITE_NAME));
+          : (PAGE_NAMES[state.page] + (state.page === 'khaeng' ? ' ' + state.activeKhaeng : '') + (state.page === 'gate' ? ' ' + textOf('#app h1').replace(/^เครื่องกั้น /, '') : '') + ' · ' + SITE_NAME));
+
+    syncHistory(!isDbError && !isAuthGate, pageChanged);
 
     // วาดหน้าใหม่แล้วโฟกัสต้องไม่หายไปต้นหน้า
     const wanted = pendingFocus;
@@ -4778,13 +4908,16 @@
     let landed = null;
     if (pageChanged) {
       window.scrollTo(0, 0);
-      if (hadFocus && focusEl(app.querySelector('h1'))) landed = 'h1';
+      // ปุ่มกลับระบุจุดเดิมไว้ ให้กลับไปที่จุดนั้น ไม่เริ่มจากหัวข้อหน้า
+      const back = (wanted || []).map(sel => document.querySelector(sel)).find(Boolean);
+      if (back && focusEl(back)) { landed = wanted[0]; back.scrollIntoView({ block: 'center' }); }
+      else if (hadFocus && focusEl(app.querySelector('h1'))) landed = 'h1';
     } else {
       for (const sel of wanted || []) {
         if (focusEl(document.querySelector(sel))) { landed = sel; break; }
       }
       if (!landed && mem && !restoreFocus(mem)) {
-        const alt = document.querySelector('#loginErr,#lineErr,#lineFlash,#gateEditErr,#gateEditFlash,#repErr,#repFlash,#closeErr,#closeFlash') || app.querySelector('h1');
+        const alt = document.querySelector('#loginErr,#topErr,#lineErr,#lineFlash,#gateEditErr,#gateEditFlash,#repErr,#repFlash,#closeErr,#closeFlash') || app.querySelector('h1');
         if (focusEl(alt)) landed = '#' + alt.id;
       }
     }
@@ -4793,6 +4926,36 @@
       announce(typeof toSay.msg === 'function' ? toSay.msg() : toSay.msg, toSay.isErr);
     }
   }
+
+  // ปุ่มย้อนกลับของเบราว์เซอร์พากลับหน้าก่อนในเว็บนี้ และรีเฟรชแล้วอยู่หน้าเดิม
+  // เก็บแค่ชื่อหน้าและเลขที่เลือก ไม่ใส่ใน URL
+  const hist = window.history;
+  let fromHistory = false;
+  if (hist) hist.scrollRestoration = 'manual';
+  function applyHistory(h) {
+    if (!h || !document.querySelector(`#mainNav [data-page="${h.page}"]`)) return false;
+    state.page = h.page;
+    if (h.khaeng) state.activeKhaeng = h.khaeng;
+    // เครื่องและเหตุที่เลือก ใช้เฉพาะเมื่อกลับไปหน้าของมัน ไม่อย่างนั้นฟอร์มที่กรอกค้างจะหายหรือไปโผล่ผิดเครื่อง
+    if (h.page === 'gate' && h.gateKm && (h.gateId !== state.selectedGateId || h.gateKm !== state.selectedGateKm)) {
+      Object.assign(state, { selectedGateId: h.gateId, selectedGateKm: h.gateKm, gateEditOpen: false, gateEditForm: {}, gateEditReason: '', gateReasonErr: {}, gateEditFlash: '', gateEditErr: '' });
+    }
+    if (h.page === 'close' && closeRows().some(r => r.id === h.fault)) selectFault(h.fault);
+    return true;
+  }
+  function syncHistory(inside, pageChanged) {
+    if (!hist || !hist.pushState) return;
+    if (!inside) { hist.replaceState(null, ''); return; }
+    const now = { page: state.page, khaeng: state.activeKhaeng, gateId: state.selectedGateId, gateKm: state.selectedGateKm, fault: state.closeSelId };
+    if (pageChanged && hist.state && !fromHistory) hist.pushState(now, '');
+    else hist.replaceState(now, '');
+    fromHistory = false;
+  }
+  window.addEventListener('popstate', e => {
+    if (!state.apiReady || !state.authenticated || writing || !applyHistory(e.state)) return;
+    fromHistory = true;
+    render();
+  });
 
   // กลับมาที่แท็บนี้: ถ้าหมดเวลาเข้าใช้ หรืออีกแท็บเข้าเป็นบัญชีอื่น ต้องไม่เหลือข้อมูลของคนก่อน
   window.addEventListener('visibilitychange', async () => {
@@ -4804,7 +4967,11 @@
   });
 
   if (state.apiMode) {
-    loadFromApi().finally(render);
+    loadFromApi().finally(() => {
+      // รีเฟรชหน้า: เมนูต้องวาดก่อน จึงรู้ว่าบัญชีนี้เปิดหน้าเดิมได้
+      if (hist && hist.state && state.authenticated && state.apiReady) { renderNav(); applyHistory(hist.state); }
+      render();
+    });
   } else {
     render();
   }

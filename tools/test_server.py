@@ -1384,7 +1384,7 @@ function runScenario(sc) {
         self.assertIn("1,247 เครื่อง", hq_res["mainHtml"])
         for k_name in ("ขอนแก่น", "ลำชี", "นครสวรรค์", "ลำปาง", "แก่งคอย"):
             self.assertIn(k_name, hq_res["mainHtml"])
-        self.assertIn("มีข้อเสนอจาก 151.pdf 4 แห่งรอยืนยัน", hq_res["mainHtml"])
+        self.assertIn("มีข้อเสนอจาก 151.pdf 4 ข้อรอตรวจ", hq_res["mainHtml"])
         self.assertIn("180", hq_res["mainHtml"])
         self.assertIn("124", hq_res["mainHtml"])
         self.assertIn("96", hq_res["mainHtml"])

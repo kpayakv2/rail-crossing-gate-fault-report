@@ -22,7 +22,7 @@ Preconditions:
 - Signed in as `khonkaen` (edit) or `hq` (view only, no edit buttons).
 
 - **Find a gate.** Click nav `3. เครื่องกั้น`. `form_input` `#selGateKhaeng` = `ขอนแก่น`. `form_input` textbox `ค้นหาในทะเบียน ...` (`#inpGateSearch`) = [`537+279`](<../../../../data/source/ข้อมูลเครื่องกั้นถนน-สสญ.ขอ.xlsx>). `#gateCount` shows the matches. Pick an option in `#selGateKm`. The H1 reads `เครื่องกั้น <ชนิด> กม.<กม.> (ขอนแก่น)`.
-- **To report.** Click `#btnGateToReport`. The report tab opens with this gate picked (see report-fault.md).
+- **To report.** Click `#btnGateToReport` (only on a gate without an open fault; otherwise `#btnGateToClose` opens that fault in งานค้าง). The report tab opens with this gate picked (see report-fault.md).
 - **Edit.** Click `#btnToggleGateEdit`. Change one field, such as the `[data-field="caretaker"]` input. Click `#btnSaveGateEdit`. Prove it with `verify_gate.py db "SELECT * FROM registry_history WHERE gate_id=<id> ORDER BY id DESC LIMIT 3" --save gate-edit-history` and a reload of the page.
 - **Confirm.** Sign in as the gate's khaeng, type the recorder name, click `#btnConfirmGate`. `#gateConfirm` shows who and when; `#gateSource` shows file, sheet, and row. The button is hidden while the gate has open questions, for `hq`, and once confirmed. Prove it with `verify_gate.py db "SELECT gate_code, confirmed_by, confirmed_at FROM gate WHERE confirmed_at IS NOT NULL"`.
 
