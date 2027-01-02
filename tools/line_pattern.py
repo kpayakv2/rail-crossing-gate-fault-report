@@ -606,7 +606,9 @@ def find_item(report: dict[str, Any], ctx: dict[str, Any]) -> tuple[int | None, 
             return None, [], f"#{chosen} เป็น {item.get('equipment')} แต่พิมพ์มาเป็น {label}"
         return int(chosen), [], ""
     if not items:
-        return None, [], f"ไม่มีข้อรอซ่อมค้าง{'ของ ' + label if label else ''}ที่จุดนี้"
+        typed = report.get("fields", {}).get("item_text")
+        about = f"ของ {label}" if label else f' "{typed}" ' if typed else ""
+        return None, [], f"ไม่มีข้อรอซ่อมค้าง{about}ที่จุดนี้"
     if asset:
         same_kind = [it for it in items if split_label(it.get("equipment"))[0] == kind]
         exact = [it for it in same_kind if split_label(it.get("equipment"))[1] == ref]
@@ -630,7 +632,26 @@ def find_item(report: dict[str, Any], ctx: dict[str, Any]) -> tuple[int | None, 
         return None, [], f'ไม่พบข้อรอซ่อม "{about}" ที่ค้างอยู่ (ที่ค้างคือ {_items_text(items)})'
     if len(items) == 1 and not ctx.get("has_open_fault"):
         return int(items[0]["ref"]), [], ""
-    return None, items, f"เครื่องนี้มีหลายเรื่องค้างอยู่ ไม่รู้ว่าเรื่องไหน: {_items_text(items)}"
+    return None, items, f"เครื่องนี้มีหลายเรื่องค้างอยู่ ไม่รู้ว่าเรื่องไหน: {open_matters_text(ctx)}"
+
+
+def _names_the_fault(text: str | None, ctx: dict[str, Any]) -> bool:
+    """ข้อความที่พิมพ์คืออาการของเหตุขัดข้องที่เปิดอยู่ และไม่ใกล้เคียงข้อรอซ่อมข้อไหน"""
+    symptom = (ctx.get("open_fault") or {}).get("symptom")
+    if not text_key(text) or not symptom or symptom in ("ยังไม่ระบุ", "อื่นๆ"):
+        return False
+    items = ctx.get("open_repair_items") or []
+    if any(maybe_same_text(it.get("text"), text) for it in items):
+        return False
+    # ฐานเก็บอาการเป็นคำมาตรฐาน เทียบผ่านคำมาตรฐานได้เฉพาะเมื่อเหตุเป็นเรื่องเดียวที่ค้าง
+    return text_key(text) == text_key(symptom) or not items and plr._normalize_symptom(text) == symptom
+
+
+def open_matters_text(ctx: dict[str, Any]) -> str:
+    """ทุกเรื่องที่ค้างของเครื่องกั้นนี้ ทั้งเหตุขัดข้องและข้อรอซ่อม"""
+    fault = ctx.get("open_fault") or {}
+    parts = [f"เหตุขัดข้อง ({fault.get('symptom') or 'ยังไม่ระบุ'})"] if ctx.get("has_open_fault") else []
+    return ", ".join([*parts, *filter(None, [_items_text(ctx.get("open_repair_items") or [])])])
 
 
 def close_target(report: dict[str, Any], ctx: dict[str, Any]) -> str | int | None:
@@ -638,6 +659,9 @@ def close_target(report: dict[str, Any], ctx: dict[str, Any]) -> str | int | Non
     if report.get("close_target") == "fault":
         return "fault"
     typed = report.get("item_ref") is not None or report.get("close_target") is not None
+    fields = report.get("fields", {})
+    if not typed and ctx.get("has_open_fault") and _names_the_fault(fields.get("item_text") or fields.get("symptom"), ctx):
+        return "fault"
     if not typed and not report.get("fields", {}).get("item_text"):
         has_fault = bool(ctx.get("has_open_fault"))
         if has_fault and (report.get("fields", {}).get("telegram") or not ctx.get("open_repair_items")):
@@ -742,7 +766,9 @@ def next_question(report: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]
         return {"key": "km", "prompt": f"กม.{report.get('raw_km')}: {why} พิมพ์ กม. ใหม่", "options": [], "free_text": True}
     if report.get("kind") == "close" and close_target(report, ctx) is None:
         maybe = find_item(report, ctx)[1]
-        if not maybe:
+        if not maybe and ctx.get("has_open_fault") and report.get("item_ref") is None:
+            maybe = ctx.get("open_repair_items") or []
+        elif not maybe:
             return None  # ไม่มีข้อที่ตรงให้เลือก ให้คนแขวงตรวจ
         opts = []
         if ctx.get("has_open_fault"):

@@ -443,18 +443,22 @@ function repairCell(p) {
   let html = `<select data-edit="${key}" data-prop="${p.id}" onchange="fillRepairItems(${p.id})" aria-label="จุดของข้อเสนอ P${p.id}">${opt("", isStation ? "-- เลือกสถานี --" : "-- เลือกเครื่องกั้น --")}${places.map(([v, t]) => opt(v, t, v === d[key])).join("")}</select>`;
   html += d.action === "open"
     ? `<input data-edit="item_text" data-prop="${p.id}" aria-label="อาการหรือรายการของข้อเสนอ P${p.id}" placeholder="อาการหรือรายการ" value="${esc(d.item_text || "")}">`
-    : `<select data-edit="item_no" data-prop="${p.id}" data-kind="${esc(d.point_kind)}" aria-label="ข้อรอซ่อมของข้อเสนอ P${p.id}">${repairItemOptions(d.point_kind, d[key], d.item_no)}</select>`;
+    : `<select data-edit="item_no" data-prop="${p.id}" data-kind="${esc(d.point_kind)}" data-fault="${d.as_fault ? 1 : ""}" aria-label="เรื่องของข้อเสนอ P${p.id}">${repairItemOptions(d.point_kind, d[key], d.item_no, d.as_fault)}</select>`;
+  html += Object.entries(p.fault_unreadable_dates || {}).map(([f, v]) =>
+    `<label>ถ้าเลือกเหตุขัดข้อง: วันที่ยกเลิกที่ถูก (อ่านได้ ${esc(v)}) <input type="date" data-edit="${f}" data-prop="${p.id}"></label>`).join("");
   return head + html;
 }
-function repairItemOptions(kind, place, itemNo) {
+function repairItemOptions(kind, place, itemNo, mayBeFault) {
+  const fault = mayBeFault && protoFaults.find(f => f.gate_id === place && f.cancel_telegram == null);
   const items = protoOpenItems.filter(i => i.point_kind === kind && (kind === "station" ? i.station_ref : i.gate_id) === place);
-  return `<option value="">${items.length ? "-- เลือกข้อรอซ่อม --" : "จุดนี้ไม่มีข้อค้าง"}</option>` + items.map(i =>
+  return `<option value="">${fault ? "-- เลือกเรื่อง --" : items.length ? "-- เลือกข้อรอซ่อม --" : "จุดนี้ไม่มีข้อค้าง"}</option>`
+    + (fault ? `<option value="fault">เหตุขัดข้อง: ${esc(fault.symptom || "ยังไม่ระบุ")}</option>` : "") + items.map(i =>
     `<option value="${i.item_no}" ${i.item_no === itemNo ? "selected" : ""}>#${i.item_no} ${esc(i.equipment || "")} ${esc(i.item_text)}</option>`).join("");
 }
 function fillRepairItems(id) {
   const place = document.querySelector(`[data-prop="${id}"][data-edit$="_ref"], [data-prop="${id}"][data-edit="gate_id"]`);
   const item = document.querySelector(`[data-prop="${id}"][data-edit="item_no"]`);
-  if (item) item.innerHTML = repairItemOptions(item.dataset.kind, Number(place.value), null);
+  if (item) item.innerHTML = repairItemOptions(item.dataset.kind, Number(place.value), null, item.dataset.fault);
 }
 
 async function setAutoApply(enabled) {
@@ -528,6 +532,7 @@ async function syncBasket() {
 let protoGates = [];
 let protoStations = [];
 let protoOpenItems = [];
+let protoFaults = [];
 function renderProposals(list) {
   const rows = (list || []).map(p => {
     const kind = { open_fault: "เปิดเหตุขัดข้อง", fault_progress: "ความคืบหน้า", registry_change: "ปรับทะเบียน", repair_item: "ข้อรอซ่อม" }[p.proposal_kind] || p.proposal_kind;
@@ -564,6 +569,7 @@ function renderState(st) {
   protoGates = st.gates || [];
   protoStations = st.stations || [];
   protoOpenItems = st.open_repair_items || [];
+  protoFaults = st.faults || [];
   const auto = document.getElementById("autoApply");
   auto.checked = !!st.auto_apply_enabled;
   renderProposals(st.proposals);

@@ -210,6 +210,144 @@ class TestCloseTheRightItemByButton(RepairCase):
         self.assertEqual(self.items(), [(1, "closed"), (2, "open")])
 
 
+class TestFaultAndRepairItemOnOneGate(RepairCase):
+    """เครื่องที่มีเหตุขัดข้องเปิดอยู่: ไม่แน่ใจว่าเรื่องไหน คนตรวจต้องเห็นและเลือกได้ทั้งเหตุและข้อรอซ่อม"""
+
+    FAULT = f"แจ้งเสีย {GATE}\nอาการ คานหัก\nสาเหตุ รถชน\nสภาพ ใช้ไม่ได้\nสถานะ รออะไหล่"
+    ITEM = f"แจ้งซ่อม {GATE}\nรายการ ไฟวาบดวงซ้ายไม่ติด"
+    DONE = f"แจ้งใช้ได้ {GATE}"
+
+    def fault(self) -> dict:
+        [f] = self.q("SELECT * FROM fault ORDER BY id DESC LIMIT 1")
+        return dict(f)
+
+    def assertBothOpen(self) -> None:
+        self.assertIsNone(self.fault()["cancel_telegram"])
+        self.assertEqual(self.items("repair_item"), [(1, "open")])
+
+    def test_reason_names_every_open_matter(self) -> None:
+        self.send(self.FAULT)
+        self.send(self.ITEM)
+        self.send(self.DONE)
+        self.assertBothOpen()
+        self.assertQueued("เหตุขัดข้อง", self.fault()["symptom"], "#1 ไฟวาบดวงซ้ายไม่ติด")
+
+    def test_person_closes_the_fault_from_the_queue(self) -> None:
+        self.send(self.FAULT)
+        self.send(self.ITEM)
+        self.send(f"{self.DONE}\nการซ่อม เปลี่ยนคาน")
+        p = self.assertQueued("เหตุขัดข้อง")
+        with self.assertRaises(srv._ApiError):
+            self.review(p["id"])
+        self.assertBothOpen()
+        self.review(p["id"], item_no="fault")
+        f = self.fault()
+        self.assertEqual((f["cancel_telegram"], f["repair_status"], f["repair_detail"]), ("ไม่มีข้อมูล", "แก้ไขแล้ว", "เปลี่ยนคาน"))
+        self.assertEqual(self.items("repair_item"), [(1, "open")])
+        last = self.basket()[-1]
+        self.assertEqual((last["action"], last["fault_id"], last["repair_item_id"]), ("close", f["id"], None))
+        row = self.q("SELECT * FROM proposal WHERE id = ?", (p["id"],))[0]
+        self.assertEqual((row["status"], row["proposal_kind"], row["fault_id"]), ("confirmed", "fault_progress", f["id"]))
+
+    def test_person_closes_the_item_from_the_queue(self) -> None:
+        self.send(self.FAULT)
+        self.send(self.ITEM)
+        self.send(self.DONE)
+        self.review(self.queue()[0]["id"], item_no="1")
+        self.assertEqual(self.items("repair_item"), [(1, "closed")])
+        self.assertIsNone(self.fault()["cancel_telegram"])
+
+    def test_symptom_of_the_fault_closes_the_fault_only(self) -> None:
+        self.send(self.FAULT)
+        self.send(self.ITEM)
+        self.send(f"{self.DONE}\nอาการ คานหัก")
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(self.fault()["repair_status"], "แก้ไขแล้ว")
+        self.assertEqual(self.items("repair_item"), [(1, "open")])
+
+    def test_symptom_that_fits_an_item_too_is_not_guessed(self) -> None:
+        self.send(self.FAULT)
+        self.send(f"แจ้งซ่อม {GATE}\nรายการ คานหักสำรอง")
+        self.send(f"{self.DONE}\nอาการ คานหัก")
+        self.assertBothOpen()
+        self.assertQueued("เหตุขัดข้อง", "คานหักสำรอง")
+
+    def test_only_a_fault_and_the_text_is_the_fault(self) -> None:
+        self.send(self.FAULT)
+        self.send(f"{self.DONE}\nรายการ คานหัก")
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(self.fault()["repair_status"], "แก้ไขแล้ว")
+
+    def test_only_a_fault_and_another_text(self) -> None:
+        self.send(self.FAULT)
+        self.send(f"{self.DONE}\nรายการ ป้ายเตือนเอียง\nโทรเลข อย.12 ลว.14 ธ.ค.69")
+        self.assertIsNone(self.fault()["cancel_telegram"])
+        p = self.assertQueued("เหตุขัดข้อง", "ป้ายเตือนเอียง")
+        self.review(p["id"], item_no="fault", cancelled_at="2026-12-19")
+        self.assertEqual(self.fault()["cancel_telegram"], "อย.12")
+
+    def test_typed_number_that_is_not_open_still_offers_the_fault(self) -> None:
+        self.send(self.FAULT)
+        self.send(f"{self.DONE} #7")
+        p = self.assertQueued("#7", "เหตุขัดข้อง")
+        self.review(p["id"], item_no="fault")
+        self.assertEqual(self.fault()["repair_status"], "แก้ไขแล้ว")
+
+    def test_switch_off_then_person_picks_the_fault(self) -> None:
+        self.send(self.FAULT)
+        self.send(self.ITEM)
+        self.switch(False)
+        self.send(f"{self.DONE} #1")
+        self.review(self.queue()[0]["id"], item_no="fault")
+        self.assertEqual(self.fault()["repair_status"], "แก้ไขแล้ว")
+        self.assertEqual(self.items("repair_item"), [(1, "open")])
+
+    def test_fault_cannot_be_picked_where_there_is_none(self) -> None:
+        self.send(f"แจ้งซ่อมเสร็จ {GATE}")
+        p = self.assertQueued()
+        with self.assertRaises(srv._ApiError) as err:
+            self.review(p["id"], item_no="fault")
+        self.assertIn("ไม่มีเหตุขัดข้องเปิดอยู่", err.exception.message)
+        self.assertEqual(len(self.queue()), 1)
+
+    def test_station_matter_cannot_close_a_fault(self) -> None:
+        self.send(self.FAULT)
+        self.send(station("แจ้งใช้ได้", "ประแจ 21"))
+        with self.assertRaises(srv._ApiError):
+            self.review(self.queue()[0]["id"], item_no="fault", gate_id=self.fault()["gate_id"])
+        self.assertIsNone(self.fault()["cancel_telegram"])
+
+    def test_impossible_date_must_be_picked_first(self) -> None:
+        self.send(self.FAULT)
+        self.send(f"{self.DONE}\nรายการ ป้ายเตือนเอียง\nโทรเลข อย.12 ลว.31 พ.ย.69")
+        p = self.assertQueued()
+        with self.assertRaises(srv._ApiError) as err:
+            self.review(p["id"], item_no="fault")
+        self.assertIn("เลือกวันที่", err.exception.message)
+        self.assertIsNone(self.fault()["cancel_telegram"])
+        self.review(p["id"], item_no="fault", cancelled_at="2026-12-19")
+        self.assertTrue(str(self.fault()["cancelled_at"]).startswith("2026-12-19"))
+
+
+class TestFaultAndRepairItemByButton(RepairCase):
+    can_ask = True
+
+    def test_both_are_offered_and_silence_goes_to_the_queue(self) -> None:
+        self.can_ask = False
+        self.send(TestFaultAndRepairItemOnOneGate.FAULT)
+        self.send(TestFaultAndRepairItemOnOneGate.ITEM)
+        self.can_ask = True
+        reply = self.send(f"แจ้งใช้ได้ {GATE}\nรายการ ป้ายเตือนเอียง")
+        labels = [i["action"]["label"] for i in reply[0]["quickReply"]["items"]]
+        self.assertEqual(labels[0], "เหตุขัดข้อง")
+        self.assertTrue(labels[1].startswith("#1"))
+        conn = self.ctx.connect()
+        with conn:
+            srv.expire_line_asks(conn, "2026-12-19T08:00:00+07:00")
+        conn.close()
+        self.assertQueued("เหตุขัดข้อง", "#1")
+
+
 class TestNothingToClose(RepairCase):
     """เกณฑ์ 3: แจ้งใช้ได้ที่ไม่มีข้อรอซ่อมค้างของจุดนั้น เข้าคิว"""
 

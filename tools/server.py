@@ -207,6 +207,12 @@ def _unreadable_dates(proposal_kind: str | None, payload: dict[str, Any]) -> dic
     }
 
 
+def _fault_choice_bad_dates(proposal_kind: str | None, payload: Any) -> dict[str, str]:
+    """ช่องวันที่ที่คนตรวจต้องเลือกใหม่ ถ้าเลือกให้ข้อเสนอข้อรอซ่อมปิดเหตุขัดข้องแทน"""
+    as_fault = payload.get("as_fault") if proposal_kind == "repair_item" and isinstance(payload, dict) else None
+    return _unreadable_dates("fault_progress", as_fault) if as_fault else {}
+
+
 def compute_repeat_faults(faults: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
     """คำนวณสถานะ 'เสียซ้ำ' (เหตุขัดข้อง >= 2 ครั้งในช่วง 30 วันติดกัน นับตามวันแจ้งขัดข้อง)"""
     by_gate: dict[int, list[dt.date]] = {}
@@ -1833,6 +1839,7 @@ def build_bootstrap_payload(conn: sqlite3.Connection, account: dict[str, Any] | 
             p["unreadable_dates"] = _unreadable_dates(
                 p["proposal_kind"], _safe_json_loads(p["proposed_payload_json"]) or {}
             )
+            p["fault_unreadable_dates"] = _fault_choice_bad_dates(p["proposal_kind"], _safe_json_loads(p["proposed_payload_json"]))
     registry_history = rows_to_dicts(conn.execute("SELECT * FROM registry_history ORDER BY id DESC").fetchall())
     gate_events = rows_to_dicts(conn.execute(
         "SELECT id, gate_id, event_kind, event_date, date_from, detail, cancel_telegram, proposal_id, recorded_by, recorded_at"
@@ -2662,6 +2669,8 @@ def _apply_proposal_review(
         )
         return dict(conn.execute("SELECT * FROM proposal WHERE id = ?", (proposal_id,)).fetchone())
 
+    if prop["proposal_kind"] == "repair_item" and edits.get("item_no") == "fault":
+        prop, edits = _repair_item_to_fault_close(conn, prop, edits, session_khaeng)
     payload = json.loads(prop["proposed_payload_json"])
     pkind = prop["proposal_kind"]
     msg_row = (
@@ -3716,7 +3725,7 @@ def _is_repair_matter(report: dict[str, Any], ctx: dict[str, Any]) -> bool:
 
 
 def _repair_matter(
-    report: dict[str, Any], ctx: dict[str, Any], line_message_id: int, received_at: str | None
+    conn: sqlite3.Connection, report: dict[str, Any], ctx: dict[str, Any], line_message_id: int, received_at: str | None
 ) -> dict[str, Any]:
     """สิ่งที่อ่านได้จากข้อความของข้อรอซ่อม เก็บเป็นเนื้อข้อเสนอได้ทั้งก้อน"""
     fields, asset, kind = report.get("fields", {}), report.get("asset"), report.get("kind")
@@ -3740,7 +3749,47 @@ def _repair_matter(
         "reported_at": received_at or now_iso(),
         "raw_text": report.get("raw_text") or "",
         "note": f"ข้อความ LINE #{line_message_id}: {report.get('raw_text') or ''}",
+        "as_fault": _as_fault_close(conn, report, ctx, received_at),
     }
+
+
+def _as_fault_close(
+    conn: sqlite3.Connection, report: dict[str, Any], ctx: dict[str, Any], received_at: str | None
+) -> dict[str, Any] | None:
+    """เนื้อข้อความแจ้งใช้ได้ของเครื่องกั้นในแบบปิดเหตุขัดข้อง ไว้ใช้เมื่อคนตรวจบอกว่าเป็นเรื่องของเหตุ"""
+    if report.get("asset") or report.get("kind") != "close" or not ctx.get("match"):
+        return None
+    payload = _pattern_report_to_proposal(conn, report, ctx, received_at)["proposed_payload"]
+    return {k: v for k, v in payload.items() if k not in ("update_without_gate", "review_reason")}
+
+
+def _repair_item_to_fault_close(
+    conn: sqlite3.Connection, prop: sqlite3.Row, edits: dict[str, Any], khaeng: str
+) -> tuple[sqlite3.Row, dict[str, Any]]:
+    """คนตรวจเลือกว่าเป็นเรื่องของเหตุขัดข้อง: เปลี่ยนข้อเสนอเป็นปิดเหตุ แล้วใช้ทางยืนยันเดียวกับข้อเสนอปิดเหตุอื่น"""
+    payload = json.loads(prop["proposed_payload_json"])
+    if not payload.get("as_fault"):
+        raise _ApiError(HTTPStatus.BAD_REQUEST, "ข้อเสนอนี้ใช้ปิดเหตุขัดข้องไม่ได้")
+    try:
+        gate_id = int(edits.get("gate_id") or payload.get("gate_id") or 0)
+    except (TypeError, ValueError):
+        raise _ApiError(HTTPStatus.BAD_REQUEST, "gate_id ต้องเป็นตัวเลข") from None
+    if not gate_id:
+        raise _ApiError(HTTPStatus.BAD_REQUEST, "เลือกเครื่องกั้นก่อนยืนยัน")
+    fault = conn.execute(
+        """SELECT f.id FROM fault f JOIN gate g ON g.id = f.gate_id
+           WHERE f.gate_id = ? AND g.khaeng = ? AND f.cancel_telegram IS NULL""",
+        (gate_id, khaeng),
+    ).fetchone()
+    if not fault:
+        raise _ApiError(HTTPStatus.BAD_REQUEST, "เครื่องกั้นนี้ไม่มีเหตุขัดข้องเปิดอยู่ เลือกเรื่องอื่นหรือปัดตก")
+    as_fault = {**payload["as_fault"], "review_reason": payload.get("review_reason")}
+    conn.execute(
+        "UPDATE proposal SET proposal_kind = 'fault_progress', fault_id = ?, gate_id = ?, proposed_payload_json = ? WHERE id = ?",
+        (fault["id"], gate_id, json.dumps(as_fault, ensure_ascii=False), prop["id"]),
+    )
+    rest = {k: v for k, v in edits.items() if k not in ("item_no", "item_text", "gate_id", "station_ref", "fault_id")}
+    return conn.execute("SELECT * FROM proposal WHERE id = ?", (prop["id"],)).fetchone(), rest
 
 
 def _repair_hold_reasons(
@@ -3775,6 +3824,9 @@ def _repair_hold_reasons(
         why += _not_really_fixed(report)
     if place and matter["item_no"] is None:
         why.append(lp.find_item(report, ctx)[2])
+        all_open = lp.open_matters_text(ctx)
+        if matter["action"] == "close" and ctx.get("has_open_fault") and all_open not in why[-1]:
+            why.append(f"เรื่องที่ค้างของเครื่องนี้: {all_open}")
     if matter["action"] == "progress" and not any(report.get("fields", {}).get(k) for k in lp.PROGRESS_ANY):
         why.append("ไม่ได้บอกว่ามีอะไรเปลี่ยน")
     return why
@@ -3975,7 +4027,7 @@ def _finalize_repair_report(
     auto_apply: bool,
 ) -> dict[str, Any]:
     """ข้อรอซ่อมและอุปกรณ์สถานี: มั่นใจแล้วบันทึกเลย นอกนั้นเข้าคิวให้คนแขวงตรวจพร้อมเหตุผล"""
-    matter = _repair_matter(report, ctx, line_message_id, received_at)
+    matter = _repair_matter(conn, report, ctx, line_message_id, received_at)
     reasons = _repair_hold_reasons(conn, report, ctx, matter)
     if not auto_apply and not reasons:
         reasons = ["ระบบไม่ได้บันทึกเอง ให้คนแขวงยืนยัน"]
@@ -4349,6 +4401,7 @@ def _build_proto_state(proto_ctx: AppContext) -> dict[str, Any]:
                     p["payload"] = json.loads(p.pop("proposed_payload_json") or "{}")
                 except ValueError:
                     p["payload"] = {}
+                p["fault_unreadable_dates"] = _fault_choice_bad_dates(p["proposal_kind"], p["payload"])
             stations = _stations(conn)
             open_repair_items = _all_open_repair_items(conn)
             auto_apply_enabled = _is_auto_apply_enabled(conn, "อยุธยา")

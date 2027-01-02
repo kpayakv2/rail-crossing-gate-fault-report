@@ -311,6 +311,7 @@
     khaengSettings: {},
     stations: [],
     openRepairItems: [],
+    openFaultByGate: {},
     selectedCandidates: {},
     propEdits: {},
     propGate: {},
@@ -712,8 +713,11 @@
     const placeId = Number(ed[placeKey] ?? payload[placeKey]) || null;
     const items = state.openRepairItems.filter(i => i.point_kind === payload.point_kind && i[placeKey] === placeId);
     const readNo = placeId === (payload[placeKey] || null) ? payload.item_no : null;
+    // แจ้งใช้ได้ของเครื่องกั้นอาจเป็นเรื่องของเหตุขัดข้องที่เปิดอยู่ ให้เลือกได้ด้วย
+    const fault = payload.as_fault ? state.openFaultByGate[placeId] || null : null;
     const itemNo = Number(ed.item_no ?? readNo) || null;
-    return { isStation, placeKey, placeId, items, itemNo: items.some(i => i.item_no === itemNo) ? itemNo : null };
+    const picked = ed.item_no === 'fault' && fault ? 'fault' : items.some(i => i.item_no === itemNo) ? itemNo : null;
+    return { isStation, placeKey, placeId, items, fault, itemNo: picked };
   }
 
   const REPAIR_ACTION = { open: 'เปิดข้อรอซ่อม', close: 'ปิดข้อรอซ่อม', progress: 'ความคืบหน้าข้อรอซ่อม' };
@@ -751,13 +755,19 @@
     if (payload.action === 'open') {
       html += `<div style="margin-top:6px">${field('propItemText' + p.id, `${pick.isStation ? 'อาการ' : 'รายการที่ต้องซ่อม'} ข้อเสนอ #${p.id} *`, a =>
         `<input type="text" ${a} class="inp inp-prop-edit mini" data-id="${p.id}" data-field="item_text" value="${escapeHtml(ed.item_text ?? payload.item_text ?? '')}">`)}</div>`;
-    } else if (pick.placeId && pick.items.length) {
-      html += `<div style="margin-top:6px">${field('propItem' + p.id, `ข้อรอซ่อมที่${payload.action === 'close' ? 'จะปิด' : 'มีความคืบหน้า'} ข้อเสนอ #${p.id} *`, a => `<select ${a} class="inp-prop-edit mini" data-id="${p.id}" data-field="item_no">
-          <option value="">-- เลือกข้อรอซ่อม --</option>
+    } else if (pick.placeId && (pick.items.length || pick.fault)) {
+      html += `<div style="margin-top:6px">${field('propItem' + p.id, `${pick.fault ? 'เรื่อง' : 'ข้อรอซ่อม'}ที่${payload.action === 'close' ? 'จะปิด' : 'มีความคืบหน้า'} ข้อเสนอ #${p.id} *`, a => `<select ${a} class="sel-repair-item mini" data-id="${p.id}" data-field="item_no">
+          <option value="">-- เลือก${pick.fault ? 'เรื่อง' : 'ข้อรอซ่อม'} --</option>
+          ${pick.fault ? option('fault', `เหตุขัดข้อง: ${pick.fault.symptom || 'ยังไม่ระบุ'} (โทรเลข ${pick.fault.report_telegram || 'ยังไม่มีเลข'})`, pick.itemNo) : ''}
           ${pick.items.map(i => option(i.item_no, repairItemText(i), pick.itemNo)).join('')}
         </select>`)}</div>`;
+      if (pick.itemNo === 'fault') {
+        html += Object.entries(p.fault_unreadable_dates || {}).map(([f, v]) => `<div style="margin-top:6px">${field('propDate' + p.id,
+          `วันที่ยกเลิกขัดข้องที่ถูก (อ่านได้ ${v}) ข้อเสนอ #${p.id} *`, a =>
+            `<input type="date" ${a} class="inp inp-prop-edit mini" data-id="${p.id}" data-field="${f}" value="${escapeHtml(ed[f] || '')}">`)}</div>`).join('');
+      }
     } else if (pick.placeId) {
-      html += '<div style="margin-top:6px;font-size:12px;color:var(--red)">จุดนี้ไม่มีข้อรอซ่อมค้าง ถ้าเป็นจุดอื่นให้เลือกใหม่ ถ้าไม่ใช่ให้ปัดตก</div>';
+      html += '<div style="margin-top:6px;font-size:12px;color:var(--red)">จุดนี้ไม่มีเรื่องค้างให้เลือก ถ้าเป็นจุดอื่นให้เลือกใหม่ ถ้าไม่ใช่ให้ปัดตก</div>';
     }
     return html;
   }
@@ -766,7 +776,7 @@
   function repairCannotConfirm(p, payload, khaengName) {
     const pick = repairPick(p, payload);
     if (pick.isStation && !state.stations.some(st => st.khaeng === khaengName)) return true;
-    return payload.action !== 'open' && Boolean(pick.placeId) && !pick.items.length;
+    return payload.action !== 'open' && Boolean(pick.placeId) && !pick.items.length && !pick.fault;
   }
 
   function autoApplyCardHtml(khaengName, canEdit) {
@@ -1046,6 +1056,7 @@
     state.khaengSettings = kSettings;
     state.stations = boot.stations || [];
     state.openRepairItems = boot.open_repair_items || [];
+    state.openFaultByGate = Object.fromEntries((boot.faults || []).filter(f => f.cancel_telegram == null).map(f => [f.gate_id, f]));
 
     const myKhaeng = (state.account && state.account.khaeng) || state.activeKhaeng || 'ขอนแก่น';
     const confs = state.dailyConfirmations.filter(c => c.khaeng === myKhaeng && c.confirm_date === state.serverToday);
@@ -2593,7 +2604,7 @@
                         let kindBadge = '<span class="pill pill-gray">ข้อเสนอ</span>';
                         if (isRetiredProposal) kindBadge = '<span class="pill pill-red">กม. ยกเลิกแล้วในทะเบียน</span>';
                         else if (isUnreadLine) kindBadge = '<span class="pill pill-amber">บรรทัดที่ต้องให้คนตรวจ</span>';
-                        else if (isRepair) kindBadge = `<span class="pill pill-amber">${REPAIR_ACTION[payload.action] || 'ข้อรอซ่อม'}</span>`;
+                        else if (isRepair) kindBadge = `<span class="pill pill-amber">${p.status === 'pending' && repairPick(p, payload).fault ? 'แจ้งใช้ได้ · เลือกเรื่องที่จะปิด' : REPAIR_ACTION[payload.action] || 'ข้อรอซ่อม'}</span>`;
                         else if (p.proposal_kind === 'open_fault' && !p.gate_id) kindBadge = '<span class="pill pill-amber">กม. ไม่ตรงทะเบียน</span>';
                         else if (p.proposal_kind === 'open_fault' && payload.is_closed_today) kindBadge = '<span class="pill pill-green">แก้ไขแล้ววันนี้ (บันทึกประวัติ)</span>';
                         else if (p.proposal_kind === 'open_fault') kindBadge = '<span class="pill pill-red">เสนอเปิดเหตุใหม่</span>';
@@ -3800,6 +3811,12 @@
         };
       }
       document.querySelectorAll('.sel-cand').forEach(s => s.onchange = () => { state.selectedCandidates[s.dataset.key] = s.value; });
+      document.querySelectorAll('.sel-repair-item').forEach(s => s.onchange = () => {
+        const ed = state.propEdits[s.dataset.id] = state.propEdits[s.dataset.id] || {};
+        ed.item_no = s.value;
+        focusNext('#' + s.id);
+        render();
+      });
       document.querySelectorAll('.sel-repair-place').forEach(s => s.onchange = () => {
         const ed = state.propEdits[s.dataset.id] = state.propEdits[s.dataset.id] || {};
         ed[s.dataset.field] = s.value;
@@ -3859,7 +3876,7 @@
             render();
             return;
           }
-          const needPlace = ['propPlace', 'propItem', 'propItemText'].map(x => document.getElementById(x + p.id)).find(el => el && !el.value.trim());
+          const needPlace = ['propPlace', 'propItem', 'propItemText', 'propDate'].map(x => document.getElementById(x + p.id)).find(el => el && !el.value.trim());
           if (needPlace) {
             state.lineErr = `ข้อเสนอ #${p.id}: เลือกหรือกรอกช่องที่มีเครื่องหมาย * ก่อนกดยืนยัน`;
             state.lineFlash = '';

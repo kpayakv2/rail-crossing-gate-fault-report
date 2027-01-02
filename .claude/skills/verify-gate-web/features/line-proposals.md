@@ -15,7 +15,7 @@ Tab `2. หน้าแขวง` lets a khaeng user paste a LINE daily report, 
 - `prop-match` shows typed กม. next to registry กม., distance, match method, and why a person must check (`.prop-match`). `#propGate<id>` picks or changes the gate; `#propRemember<id>` is the term to remember.
 - `gate-alias` lists remembered terms in `#gateAliases` (who confirmed, when). The owning khaeng edits (`.btn-alias-edit`, `#btnAliasSave`) and deletes (`.btn-alias-delete`); `hq` only views.
 - `auto-apply` shows and toggles the per-khaeng automatic recording in `#autoApplyCard` with `#btnAutoApply` (recorder name required; `hq` only views).
-- `prop-repair` cards (`repair_item`) open, close, or update a ข้อรอซ่อม. `#propPlace<id>` picks the gate or station, `#propItem<id>` the open item, `#propItemText<id>` the text. With no open item to close, only dismiss is offered. The paste box reads daily reports only, so repair messages must come through the LINE event handler or `/proto`.
+- `prop-repair` cards (`repair_item`) open, close, or update a ข้อรอซ่อม. `#propPlace<id>` picks the gate or station, `#propItem<id>` the open item (or `fault`, the gate's open เหตุขัดข้อง, when closing), `#propItemText<id>` the text. With no open item to close, only dismiss is offered. The paste box reads daily reports only, so repair messages must come through the LINE event handler or `/proto`.
 - `daily-confirm` confirms no new reports today with `#btnConfirmNoNew`. `initial-confirm` confirms the first batch with `#btnInitialConfirm`.
 
 ## How to get to it (user POV)
