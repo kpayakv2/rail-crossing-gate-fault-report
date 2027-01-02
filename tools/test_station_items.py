@@ -82,7 +82,9 @@ class TestEquipmentParse(unittest.TestCase):
         self.assertEqual(lp.missing_fields(r), [])
 
 
-class TestStationItemsFlow(unittest.TestCase):
+class StationCase(unittest.TestCase):
+    """ฐานทดสอบอยุธยา (มีทะเบียนสถานี) กับตัวช่วยส่งข้อความ กดปุ่ม และยกเลิกข้อความ"""
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         tmp = pathlib.Path(self._tmp.name)
@@ -126,6 +128,8 @@ class TestStationItemsFlow(unittest.TestCase):
     def basket(self) -> list[dict]:
         return self.q("SELECT * FROM app_basket ORDER BY id")
 
+
+class TestStationItemsFlow(StationCase):
     def test_open_then_close_switch_reaches_basket_as_station_rows(self) -> None:
         reply = self.send(OPEN_SWITCH)
         self.assertIn("บ้านม้า", reply[0]["text"])

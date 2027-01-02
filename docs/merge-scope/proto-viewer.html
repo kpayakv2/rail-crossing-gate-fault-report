@@ -267,7 +267,8 @@
   <section class="panel">
     <div class="panel-head">
       <span>2.5 ข้อเสนอรอคนแขวงตรวจ (proposal)</span>
-      <span class="muted">แจ้งเสียที่ไม่มีโทรเลขจะมารอที่นี่ · ยืนยันแล้วจึงเปิดเหตุขัดข้องและเข้าตะกร้า</span>
+      <span class="muted">เรื่องที่ระบบไม่แน่ใจจะมารอที่นี่ · ยืนยันแล้วจึงบันทึกและเข้าตะกร้า</span>
+      <label><input type="checkbox" id="autoApply" onchange="setAutoApply(this.checked)"> บันทึกอัตโนมัติ</label>
     </div>
     <div class="panel-body table-scroll">
       <table id="proposalTable">
@@ -426,7 +427,52 @@ async function resetProto() {
   if (res.state) renderState(res.state);
 }
 
+/* ข้อรอซ่อมที่รอตรวจ: เลือกจุด ข้อที่ค้าง หรือแก้ข้อความก่อนยืนยัน */
+function repairCell(p) {
+  const d = p.payload || {};
+  const isStation = d.point_kind === "station";
+  const what = { open: "เปิดข้อ", close: "ปิดข้อ", progress: "ความคืบหน้า" }[d.action] || "";
+  const head = `<div class="muted">${esc(what)} ${esc(d.equipment || "")} ${esc(d.item_text || "")}</div>`;
+  if (p.status !== "pending") return head;
+  const key = isStation ? "station_ref" : "gate_id";
+  const near = (d.station_candidates || []).map(c => c.id);
+  const places = isStation
+    ? [...protoStations].sort((a, b) => near.includes(b.id) - near.includes(a.id)).map(s => [s.id, (near.includes(s.id) ? "• " : "") + s.name])
+    : protoGates.map(g => [g.id, `${g.km} ${g.between_stations}`]);
+  const opt = (v, t, on) => `<option value="${esc(v)}" ${on ? "selected" : ""}>${esc(t)}</option>`;
+  let html = `<select data-edit="${key}" data-prop="${p.id}" onchange="fillRepairItems(${p.id})" aria-label="จุดของข้อเสนอ P${p.id}">${opt("", isStation ? "-- เลือกสถานี --" : "-- เลือกเครื่องกั้น --")}${places.map(([v, t]) => opt(v, t, v === d[key])).join("")}</select>`;
+  html += d.action === "open"
+    ? `<input data-edit="item_text" data-prop="${p.id}" aria-label="อาการหรือรายการของข้อเสนอ P${p.id}" placeholder="อาการหรือรายการ" value="${esc(d.item_text || "")}">`
+    : `<select data-edit="item_no" data-prop="${p.id}" data-kind="${esc(d.point_kind)}" data-fault="${d.as_fault ? 1 : ""}" aria-label="เรื่องของข้อเสนอ P${p.id}">${repairItemOptions(d.point_kind, d[key], d.item_no, d.as_fault)}</select>`;
+  html += Object.entries(p.fault_unreadable_dates || {}).map(([f, v]) =>
+    `<label>ถ้าเลือกเหตุขัดข้อง: วันที่ยกเลิกที่ถูก (อ่านได้ ${esc(v)}) <input type="date" data-edit="${f}" data-prop="${p.id}"></label>`).join("");
+  return head + html;
+}
+function repairItemOptions(kind, place, itemNo, mayBeFault) {
+  const fault = mayBeFault && protoFaults.find(f => f.gate_id === place && f.cancel_telegram == null);
+  const items = protoOpenItems.filter(i => i.point_kind === kind && (kind === "station" ? i.station_ref : i.gate_id) === place);
+  return `<option value="">${fault ? "-- เลือกเรื่อง --" : items.length ? "-- เลือกข้อรอซ่อม --" : "จุดนี้ไม่มีข้อค้าง"}</option>`
+    + (fault ? `<option value="fault">เหตุขัดข้อง: ${esc(fault.symptom || "ยังไม่ระบุ")}</option>` : "") + items.map(i =>
+    `<option value="${i.item_no}" ${i.item_no === itemNo ? "selected" : ""}>#${i.item_no} ${esc(i.equipment || "")} ${esc(i.item_text)}</option>`).join("");
+}
+function fillRepairItems(id) {
+  const place = document.querySelector(`[data-prop="${id}"][data-edit$="_ref"], [data-prop="${id}"][data-edit="gate_id"]`);
+  const item = document.querySelector(`[data-prop="${id}"][data-edit="item_no"]`);
+  if (item) item.innerHTML = repairItemOptions(item.dataset.kind, Number(place.value), null, item.dataset.fault);
+}
+
+async function setAutoApply(enabled) {
+  const r = await fetch("/api/proto/auto-apply", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }),
+  });
+  const res = await r.json().catch(() => ({}));
+  if (!r.ok) alert(res.error || `ตั้งค่าไม่สำเร็จ (HTTP ${r.status})`);
+  if (res.state) renderState(res.state);
+}
+
 function pickedEdits(id) {
+  const repair = [...document.querySelectorAll(`[data-prop="${id}"][data-edit]`)].filter(el => el.value.trim());
+  if (repair.length) return Object.fromEntries(repair.map(el => [el.dataset.edit, el.value.trim()]));
   const sel = document.getElementById(`propGate${id}`);
   const word = document.getElementById(`propRemember${id}`);
   return { ...(sel && sel.value ? { gate_id: Number(sel.value) } : {}), ...(word ? { remember_term: word.value.trim() } : {}) };
@@ -484,11 +530,14 @@ async function syncBasket() {
 }
 
 let protoGates = [];
+let protoStations = [];
+let protoOpenItems = [];
+let protoFaults = [];
 function renderProposals(list) {
   const rows = (list || []).map(p => {
-    const kind = { open_fault: "เปิดเหตุขัดข้อง", fault_progress: "ความคืบหน้า", registry_change: "ปรับทะเบียน" }[p.proposal_kind] || p.proposal_kind;
+    const kind = { open_fault: "เปิดเหตุขัดข้อง", fault_progress: "ความคืบหน้า", registry_change: "ปรับทะเบียน", repair_item: "ข้อรอซ่อม" }[p.proposal_kind] || p.proposal_kind;
     const fields = Object.entries(p.payload || {})
-      .filter(([k, v]) => !k.startsWith("source") && (typeof v === "string" || typeof v === "number") && String(v).trim() !== "")
+      .filter(([k, v]) => !k.startsWith("source") && !(p.proposal_kind === "repair_item" && !["review_reason", "station_text", "reported_at"].includes(k)) && (typeof v === "string" || typeof v === "number") && String(v).trim() !== "")
       .slice(0, 8)
       .map(([k, v]) => `<div><span class="muted">${esc(k)}</span> ${esc(v)}</div>`).join("");
     const done = p.status !== "pending";
@@ -497,7 +546,7 @@ function renderProposals(list) {
     return `<tr>
       <td><b>P${p.id}</b></td>
       <td><div class="prop-text">${esc(p.raw_text || "—")}</div></td>
-      <td>${esc(kind)}<br><span class="muted">${esc(p.point_id || ("กม." + (p.raw_km || "?")))} ${p.km_match_status ? "· " + esc(p.km_match_status) : ""}</span>${matchCell(p)}</td>
+      <td>${esc(kind)}<br><span class="muted">${esc(p.point_id || (p.raw_km ? "กม." + p.raw_km : (p.payload || {}).station_name || (p.payload || {}).station_text || "กม.?"))} ${p.km_match_status ? "· " + esc(p.km_match_status) : ""}</span>${p.proposal_kind === "repair_item" ? repairCell(p) : matchCell(p)}</td>
       <td>${fields || "—"}</td>
       <td><span class="tag ${cls}">${esc(statusTxt)}${p.auto_applied ? " (อัตโนมัติ)" : ""}</span></td>
       <td>${done ? `<span class="muted">${esc(p.reviewed_by || "")}</span>` : `<div class="prop-actions">
@@ -518,6 +567,11 @@ function renderState(st) {
     ? `เชื่อมต่อ Google Sheet Webhook แล้ว · ยังไม่ขึ้นชีต ${unsynced} แถว`
     : "ยังไม่เชื่อม Google Sheet Webhook (ดูข้อมูลคิวในตารางนี้ได้ทันที)";
   protoGates = st.gates || [];
+  protoStations = st.stations || [];
+  protoOpenItems = st.open_repair_items || [];
+  protoFaults = st.faults || [];
+  const auto = document.getElementById("autoApply");
+  auto.checked = !!st.auto_apply_enabled;
   renderProposals(st.proposals);
 
   document.getElementById("kpiGrid").innerHTML = `

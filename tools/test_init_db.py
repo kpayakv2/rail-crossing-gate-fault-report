@@ -66,6 +66,7 @@ class TestInitDb(unittest.TestCase):
             "app_basket",
             "station",
             "station_item",
+            "repair_repeat",
             "gate_alias",
             "gate_event",
         }
