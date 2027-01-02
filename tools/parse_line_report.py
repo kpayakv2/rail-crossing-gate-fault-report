@@ -795,9 +795,15 @@ def _item_proposal(
     if open_date_known and web_iso and line_iso and web_iso != line_iso and not _date_mismatch_known(existing, web_iso, line_iso):
         diffs.append(f"วันที่ไม่ตรง (เว็บ {iso_to_thai_short(web_iso)} / LINE {fault_date})")
     person_values = existing.get("person_values") or {}  # ค่าที่คนแขวงตั้งไว้ล่าสุด
+    told_values = existing.get("told_values") or {}
     kept: list[str] = []
+
+    def person_wins(key: str, value: str) -> bool:
+        """ไม่มีโทรเลข หรือย้ำค่าที่ LINE เคยบอกก่อนคนแขวงแก้ ไม่ใช่ข่าวใหม่ที่จะเปลี่ยนค่าของคนได้เอง"""
+        return person_values.get(key) == existing.get(key) and (no_telegram or value in told_values.get(key, ()))
+
     web_work = existing.get("repair_status") or existing.get("work") or ""
-    if work_status not in ("—", "", web_work) and web_work and person_values.get("repair_status") == web_work:
+    if work_status not in ("—", "", web_work) and web_work and person_wins("repair_status", work_status):
         kept.append(f"สถานะงานซ่อม {web_work}")
     if work_status not in ("—", "") and web_work and work_status != web_work:
         diffs.append(f"สถานะใหม่ ({web_work} → {work_status})")
@@ -828,10 +834,10 @@ def _item_proposal(
         stated[key] = value
         if existing.get(key) and value != existing[key]:
             diffs.append(f"{label} ({existing[key]} → {value})")
-            if person_values.get(key) == existing[key]:
+            if person_wins(key, value):
                 kept.append(existing[key])
-    if kept and no_telegram and not is_closed_today:
-        reasons.append(f"คนแขวงตั้งไว้เป็น {', '.join(kept)} ข้อความนี้ไม่มีโทรเลข จึงไม่เปลี่ยนให้เอง")
+    if kept and not is_closed_today:
+        reasons.append(f"คนแขวงตั้งไว้เป็น {', '.join(kept)} จึงไม่เปลี่ยนให้เอง")
     if not is_closed_today and existing.get("symptom"):
         known = " ".join(str(x) for x in (
             existing["symptom"], existing.get("symptom_detail"), existing.get("cause"), *existing.get("seen_texts", ())
@@ -848,6 +854,9 @@ def _item_proposal(
         diffs.append(f"สาเหตุ {typed.get('cause') or cause}")
     elif typed.get("cause") and typed["cause"] != web_cause and (cause == "ไม่ทราบสาเหตุ" or cause != web_cause):
         diffs.append(f"สาเหตุที่พิมพ์: {typed['cause']}")
+    elif cause not in ("ไม่ทราบสาเหตุ", web_cause) and not is_closed_today and not typed.get("cause"):
+        if cause not in map(extract_cause, existing.get("seen_texts", ())):  # สาเหตุบนเว็บไม่เปลี่ยนเอง จดไว้ครั้งเดียว
+            diffs.append(f"ข้อความบอกสาเหตุต่างไป ({web_cause} → {cause})")
     if typed.get("spare_parts") and typed["spare_parts"] != existing.get("spare_parts"):
         diffs.append(f"อะไหล่: {typed['spare_parts']}")
     for key, label in (("repair_detail", "การซ่อม"), ("note", "หมายเหตุ")):
@@ -1014,6 +1023,26 @@ def _attach_details(proposal: dict[str, Any], details: list[str], open_faults: l
     payload["note"] = f"เทียบรายงาน LINE: {payload['diff_summary']}"
 
 
+def _tells_gate_status(item: dict[str, Any]) -> bool:
+    """รายการบอกสถานะเครื่องกั้นจริง ไม่ใช่รายการงานอื่นที่มีแค่ กม. เช่น ทาสี ตัดหญ้า"""
+    return bool(
+        item["is_closed_today"] or not item.get("broken_doubt") or is_telegram_number(item["telegram"])
+        or item["work_status"] != "—" or item["usability"]
+    )
+
+
+def ocr_was_read(ocr_data: dict[str, Any]) -> bool:
+    """รูปรายงานอ่านได้จริง: มีรายการที่บอก กม. หรือยอดของชนิดใดชนิดหนึ่ง โครงว่างไม่นับ"""
+    def rows(value: Any) -> list[dict[str, Any]]:
+        return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+    items = [it for k in ("open_fault_items", "resolved_items", "out_of_service_items") for it in rows(ocr_data.get(k))]
+    counts = [t for s in rows(ocr_data.get("by_scope")) for t in (s, *rows(s.get("by_type")))]
+    return any(str(it.get("km") or "").strip() for it in items) or any(
+        re.search(r"\d", to_arabic(str(v))) for t in counts for k, v in t.items() if k not in ("scope", "gate_type", "by_type") and v is not None
+    )
+
+
 def generate_proposals_from_daily_report(
     text: str,
     gates: list[dict[str, Any]],
@@ -1076,7 +1105,7 @@ def generate_proposals_from_daily_report(
             _attach_details(proposals[-1], it["details"], open_faults)
 
     # ข้อเสนอปรับทะเบียน (1): รายการ "ไม่ได้ใช้งาน"
-    was_read = bool(parsed["items"] or parsed["out_of_service"]) or drl.says_gate_totals_or_normal(to_arabic(text))
+    was_read = bool(parsed["out_of_service"]) or any(map(_tells_gate_status, parsed["items"])) or drl.says_gate_totals_or_normal(to_arabic(text))
     for oos in parsed["out_of_service"]:
         km_res = gm.match_gate(oos["raw_km"], gates, retired_gates=retired_gates, aliases=aliases, text=oos["note"])
         mg, rg = km_res["matched_gate"], km_res["retired_gate"]
@@ -1252,7 +1281,8 @@ def generate_proposals_from_ocr_payload(
         said = " ".join(x for x in (raw_sym, raw_cause, raw_work, raw_use, note) if x)
         if fixed and tgr.says_waiting(said):
             reasons.append(BOTH_WAITING_AND_FIXED)
-        raw_line = " · ".join(x for x in (raw_km, raw_sym, raw_cause, tel if tel != "—" else "", note) if x)
+        # รวมค่าทุกช่องที่รูปบอก ไม่อย่างนั้นรูปวันถัดไปที่เปลี่ยนแค่คนเฝ้าหรือสถานะจะดูเหมือนข้อความเดิม
+        raw_line = " · ".join(x for x in (raw_km, raw_sym, raw_cause, tel if tel != "—" else "", raw_work, raw_use, raw_guard, note) if x)
         proposals.append(
             _build_item_proposal(
                 raw_km,
