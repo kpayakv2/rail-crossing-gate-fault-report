@@ -872,9 +872,9 @@ def _add_known_facts(conn: sqlite3.Connection, open_faults: list[dict[str, Any]]
             "SELECT proposed_payload_json FROM proposal WHERE (fault_id = ? OR id = ?) AND status IN ('confirmed', 'auto_applied', 'dismissed')",
             (f["id"], f["source_proposal_id"]),
         ).fetchall()
-        f["seen_texts"] = [r["note"] for r in notes if r["note"]] + [
-            str((_safe_json_loads(r["proposed_payload_json"]) or {}).get("raw_text") or "") for r in reviewed
-        ]
+        payloads = [_safe_json_loads(r["proposed_payload_json"]) or {} for r in reviewed]
+        f["seen_texts"] = [r["note"] for r in notes if r["note"]] + [str(p.get("raw_text") or "") for p in payloads]
+        f["told_values"] = {k: {p.get(k) for p in payloads} for k in ("repair_status", "usability", "watchkeeper_status")}
         person = conn.execute(
             "SELECT repair_status, usability, watchkeeper_status FROM fault_progress"
             " WHERE fault_id = ? AND IFNULL(account_username, '') <> 'system' ORDER BY id DESC LIMIT 1",
@@ -1271,7 +1271,7 @@ def _generate_and_store_ocr_proposals(
             report_date=generated.get("report_date"),
             received_at=received_at,
             line_message_id=line_message_id,
-            was_read=any(ocr_obj.get(k) for k in ("open_fault_items", "resolved_items", "out_of_service_items", "by_scope")),
+            was_read=plr.ocr_was_read(ocr_obj),
         )
     return {"generated": generated, "created_proposals": created, "auto_applied_count": auto_applied_count}
 

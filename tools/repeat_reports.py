@@ -21,10 +21,7 @@ SAME_TEXT_DAYS = 30
 # โทรเลขเลขเดียวกันแต่วันที่ห่างเกินนี้ เป็นเลขที่วนกลับมาใช้ใหม่ ไม่ใช่ฉบับเดิม
 SAME_NUMBER_DAYS = 180
 
-_FACT_KEYS = (
-    "is_closed_today", "symptom", "cause", "report_telegram", "related_telegram", "reported_at", "reported_at_line",
-    "repair_status", "usability", "watchkeeper_status", "cancel_telegram", "spare_parts",
-)
+_UNKNOWN = (None, "", "—", "ยังไม่ระบุ", "ไม่ทราบสาเหตุ", "ไม่มีข้อมูล")
 
 
 def _days_apart(a: str | None, b: str | None) -> int | None:
@@ -45,6 +42,10 @@ def _json(raw: str | None) -> dict[str, Any]:
 def _why(p: dict[str, Any], reason: str) -> None:
     payload = p["proposed_payload"]
     payload["review_reason"] = " · ".join(x for x in (payload.get("review_reason"), reason) if x)
+
+
+def _kinds(payload: dict[str, Any]) -> set[str]:
+    return set(drl.symptom_kinds(f"{payload.get('raw_text') or ''} {payload.get('symptom') or ''}"))
 
 
 def _told_date(payload: dict[str, Any]) -> str | None:
@@ -90,9 +91,10 @@ class _History:
         skip_faults: set[int] = set()
         skip_proposals: set[int] = set()
         for r in conn.execute(
-            "SELECT id, line_message_id, proposal_kind, gate_id, fault_id, raw_km, status, reviewed_at, proposed_payload_json"
-            " FROM proposal WHERE khaeng_name = ? AND proposal_kind IN ('open_fault', 'fault_progress')"
-            " AND status IN ('confirmed', 'auto_applied', 'dismissed') ORDER BY reviewed_at, id",
+            "SELECT p.id, p.line_message_id, p.proposal_kind, p.gate_id, p.fault_id, p.raw_km, p.status, p.reviewed_at, p.proposed_payload_json,"
+            " m.received_at FROM proposal p LEFT JOIN line_message m ON m.id = p.line_message_id"
+            " WHERE p.khaeng_name = ? AND p.proposal_kind IN ('open_fault', 'fault_progress')"
+            " AND p.status IN ('confirmed', 'auto_applied', 'dismissed') ORDER BY p.reviewed_at, p.id",
             (khaeng,),
         ):
             d = dict(r)
@@ -105,6 +107,7 @@ class _History:
             if d["payload"].get("unread_line"):
                 continue
             d["text"] = drl.line_key(str(d["payload"].get("raw_text") or ""))
+            d["told_on"] = d["payload"].get("told_on") or (d["received_at"] or "")[:10]  # ข้อเสนอเก่าไม่ได้จดวันของข่าวไว้
             self.decided.append(d)
         for r in conn.execute("SELECT f.* FROM fault f JOIN gate g ON g.id = f.gate_id WHERE g.khaeng = ?", (khaeng,)):
             if r["id"] not in skip_faults and r["source_proposal_id"] not in skip_proposals:
@@ -112,6 +115,13 @@ class _History:
         for r in conn.execute("SELECT fault_id, related_telegram FROM fault_progress WHERE related_telegram IS NOT NULL"):
             if r["fault_id"] in self.faults:
                 self.faults[r["fault_id"]]["telegrams"].append(r["related_telegram"])
+        self.usable_on: dict[int, str] = {}  # วันล่าสุดที่แจ้งว่าใช้ได้แล้วโดยไม่มีเหตุเปิด
+        for r in conn.execute(
+            "SELECT e.gate_id, MAX(e.event_date) AS day FROM gate_event e JOIN gate g ON g.id = e.gate_id"
+            " WHERE g.khaeng = ? AND e.line_message_id IS NOT ? GROUP BY e.gate_id",
+            (khaeng, exclude_message_id if exclude_message_id is not None else -1),
+        ):
+            self.usable_on[r["gate_id"]] = r["day"] or ""
 
     def closed_fault(self, gate_id: int, facts: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
         """เหตุที่ปิดแล้วซึ่งข้อความพูดถึง และแน่ใจหรือไม่ (โทรเลขตรงแต่วันที่ไม่ตรง = ไม่แน่ใจ)"""
@@ -139,6 +149,20 @@ class _History:
                  if f["gate_id"] == gate_id and f["cancel_telegram"] is not None]
         ended = [e for e in ended if e[0]]
         return (max(ended)[2], max(ended)[0]) if ended else None
+
+    def closed_without_number(self, gate_id: int, tel_day: str) -> dict[str, Any] | None:
+        """เหตุที่ปิดไปโดยยังไม่มีเลขโทรเลขแจ้ง ซึ่งโทรเลขที่ลงวันที่นี้อาจเป็นของเหตุนั้น"""
+        for f in reversed(list(self.faults.values())):
+            if f["gate_id"] != gate_id or f["cancel_telegram"] is None or is_telegram_number(f["report_telegram"]):
+                continue
+            gap = _days_apart(tel_day, f["reported_at"])
+            if gap is not None and gap <= SAME_TEXT_DAYS and tel_day <= (plr.date_to_iso(f["cancelled_at"]) or ""):
+                return f
+        return None
+
+    def last_news(self, p: dict[str, Any]) -> str:
+        """วันของข่าวล่าสุดที่บันทึกกับเหตุนี้แล้ว"""
+        return max((d["told_on"] for d in self.decided if d["status"] != "dismissed" and self._about(d, p)), default="")
 
     def accepted_text(self, p: dict[str, Any], *, closed: bool) -> bool:
         """ข้อความเดียวกันของเครื่องนี้ เคยใช้เปิด (หรือปิด) เหตุอื่นไปแล้ว"""
@@ -174,12 +198,40 @@ class _History:
                 return d
         return None
 
-    def refused_same_facts(self, p: dict[str, Any]) -> bool:
-        mine = [p["proposed_payload"].get(k) for k in _FACT_KEYS]
+    def refused_same_facts(self, p: dict[str, Any], seen_on: str) -> bool:
+        """ครั้งล่าสุดที่คนตัดสินเรื่องนี้คือปัดตก และข่าวนี้ไม่บอกอะไรเพิ่ม แม้เขียนต่างไปหรือมาคนละช่องทาง"""
+        for d in reversed(self.decided):
+            if d["proposal_kind"] == p["proposal_kind"] and self._about(d, p) and not self._adds_news(d, p, seen_on):
+                return bool(d["status"] == "dismissed")
+        return False
+
+    def _adds_news(self, d: dict[str, Any], p: dict[str, Any], seen_on: str) -> bool:
+        """ข่าวนี้มีสิ่งที่แยกจากเรื่องที่ตัดสินไปแล้ว: โทรเลข วันที่ที่บอกเอง หรืออาการใหม่ (ความคืบหน้านับค่าที่เปลี่ยนด้วย)"""
+        old, new, facts = d["payload"], p["proposed_payload"], p["_facts"]
+        if bool(old.get("is_closed_today")) != facts["closed"]:
+            return True
+        numbered = is_telegram_number(facts["telegram"])
+        if numbered and not same_telegram(facts["telegram"], old.get("report_telegram") or old.get("related_telegram")):
+            return True
+        if facts["date"] and _days_apart(facts["date"], old.get("reported_at") or old.get("reported_at_line")):
+            return True
+        if is_telegram_number(facts["cancel"]) and not same_telegram(facts["cancel"], old.get("cancel_telegram")):
+            return True
+        if facts["closed"] and new.get("cancelled_at_from") == "message" and _days_apart(facts["cancel_date"], old.get("cancelled_at")):
+            return True
+        progress = p["proposal_kind"] == "fault_progress"
+        if (progress or not numbered) and (_days_apart(d["told_on"], seen_on) or 0) > SAME_TEXT_DAYS:
+            return True
+        if _kinds(new) - _kinds(old):
+            return True
+        if not progress or facts["closed"]:
+            return False
+        now = self.faults.get(p["fault_id"], {})
+        if new.get("repair_status") not in (old.get("repair_status"), now.get("repair_status")):
+            return True
         return any(
-            d["status"] == "dismissed" and d["proposal_kind"] == p["proposal_kind"] and self._about(d, p)
-            and [d["payload"].get(k) for k in _FACT_KEYS] == mine
-            for d in self.decided
+            new.get(k) not in (*_UNKNOWN, old.get(k))
+            for k in ("usability", "watchkeeper_status", "cause", "spare_parts", "repair_detail", "note_text")
         )
 
 
@@ -208,6 +260,28 @@ def _after_closing(h: _History, p: dict[str, Any], seen_on: str) -> str:
     return ""
 
 
+def _maybe_late_telegram(h: _History, p: dict[str, Any], seen_on: str) -> None:
+    """โทรเลขที่เพิ่งมาหลังปิดเหตุซึ่งไม่มีเลข อาจเป็นของเหตุเดิม ต้องไม่เปิดเป็นเหตุที่สองเอง"""
+    tel = p["_facts"]["telegram"]
+    if not is_telegram_number(tel):
+        return
+    past = h.closed_without_number(p["gate_id"], plr.date_to_iso(p["_facts"]["date"]) or seen_on)
+    if past:
+        _why(p, f"{_closed_label(past)} {tel} อาจเป็นโทรเลขของเหตุเดิม ถ้าใช่ให้ปัดตก")
+
+
+def _hold_older_news(h: _History, p: dict[str, Any], seen_on: str) -> None:
+    """รายงานที่มาช้าและเก่ากว่าข่าวล่าสุดของเหตุ ไม่ปิดเหตุและไม่เปลี่ยนค่าเอง (โทรเลขหรืออาการใหม่ยังเติมได้)"""
+    news = h.last_news(p)
+    if seen_on >= news:
+        return
+    if not p["_facts"]["closed"]:
+        bare = p["_rebuild"](keep_open=True, work_status="—", usability="", watchkeeper_status="", extra_payload=None)
+        if all(bare["proposed_payload"].get(k) == p["proposed_payload"].get(k) for k in ("repair_status", "usability", "watchkeeper_status")):
+            return
+    _why(p, f"ข่าวของวันที่ {plr.iso_to_thai_short(seen_on)} เก่ากว่าข่าวล่าสุดของเหตุนี้ ({plr.iso_to_thai_short(news)})")
+
+
 def _repeat_reason(h: _History, p: dict[str, Any], seen_on: str, *, may_drop: bool) -> str:
     """เหตุผลที่รายการนี้เป็นเรื่องเดิมทั้งหมด ไม่ต้องสร้างข้อเสนอ ("" = ยังต้องสร้าง) เรื่องที่ไม่ชัดจดเหตุผลให้คนตรวจ"""
     facts, gate_id = p["_facts"], p["gate_id"]
@@ -220,7 +294,7 @@ def _repeat_reason(h: _History, p: dict[str, Any], seen_on: str, *, may_drop: bo
             return "คนแขวงปัดตกหรือย้อนกลับรายการนี้ไปแล้ว"
         # ไม่มีโทรเลข แยกไม่ออกว่าเป็นเรื่องเดิมหรือเสียใหม่ การปัดตกครั้งก่อนต้องไม่บังเหตุใหม่
         _why(p, "คนแขวงเคยปัดตกข้อความเดียวกันนี้ ไม่มีโทรเลขให้แยกว่าเป็นเหตุใหม่หรือไม่")
-    elif not refused and h.refused_same_facts(p):
+    elif refused and not may_drop or not refused and h.refused_same_facts(p, seen_on):
         _why(p, "คนแขวงเคยปัดตกหรือย้อนกลับรายการที่มีข้อมูลเดียวกันนี้")
 
     if not gate_id:
@@ -239,7 +313,15 @@ def _repeat_reason(h: _History, p: dict[str, Any], seen_on: str, *, may_drop: bo
         _why(p, f"โทรเลขเลขเดียวกับเหตุที่ปิดแล้ว ({past['report_telegram']}) แต่วันที่ไม่ตรงกัน")
         return ""
     if not facts["closed"]:
-        return "" if opened or is_telegram_number(facts["telegram"]) else _after_closing(h, p, seen_on)
+        if opened:
+            return ""
+        usable = h.usable_on.get(gate_id, "")
+        if seen_on < usable:
+            _why(p, f"เครื่องนี้แจ้งว่าใช้ได้แล้วเมื่อ {plr.iso_to_thai_short(usable)} หลังวันของข่าวนี้")
+        if is_telegram_number(facts["telegram"]):
+            _maybe_late_telegram(h, p, seen_on)
+            return ""
+        return _after_closing(h, p, seen_on)
 
     if opened:
         if not has_number and h.accepted_text(p, closed=True):
@@ -250,6 +332,7 @@ def _repeat_reason(h: _History, p: dict[str, Any], seen_on: str, *, may_drop: bo
         if cancel_iso and open_iso and cancel_iso < open_iso:
             _why(p, "วันที่ยกเลิกอยู่ก่อนวันที่แจ้งของเหตุที่เปิดค้างอยู่")
         return ""
+    _maybe_late_telegram(h, p, seen_on)
     handled = h.last_with_text(p, refused=False)
     history = p["proposed_payload"].get("history_only")
     if handled and may_drop:
@@ -277,6 +360,14 @@ def _without_old_news(h: _History, p: dict[str, Any]) -> dict[str, Any] | None:
         keep_open=True, work_status="—", usability="", watchkeeper_status="", cause="ไม่ทราบสาเหตุ", typed=None, extra_payload=None
     )
     return bare if "วันที่ไม่ตรง" in bare["proposed_payload"].get("diff_summary", "") else None
+
+
+def _without_repeated_details(h: _History, p: dict[str, Any]) -> dict[str, Any]:
+    """ข้อความที่คนพิมพ์ซ้ำทั้งข้อความ: สาเหตุ อะไหล่ และหมายเหตุเดิมไม่ใช่ความคืบหน้าใหม่ แต่ค่าที่ต่างจากเว็บยังนับ"""
+    if not h.last_with_text(p, refused=False):
+        return p
+    bare = p["_rebuild"](keep_open=True, typed=None)
+    return p if bare["proposed_payload"]["has_change"] else bare
 
 
 def _separate_new_faults(h: _History, kept: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -341,5 +432,13 @@ def sort_out(
             if fresh is None:
                 continue
             p = fresh
+        elif p["fault_id"] and not p["_facts"]["closed"]:
+            p = _without_repeated_details(h, p)
+        if p["fault_id"] and not why:
+            _hold_older_news(h, p, seen_on)
         kept.append(p)
-    return _separate_new_faults(h, kept), repeated
+    out = _separate_new_faults(h, kept)
+    for p in out:
+        if p.get("_facts"):
+            p["proposed_payload"]["told_on"] = seen_on
+    return out, repeated

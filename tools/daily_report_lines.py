@@ -253,6 +253,7 @@ def symptom_kinds(text: str) -> list[str]:
 _BROKEN_RE = re.compile(_SYMPTOM_RE.pattern + r"|ชำรุด|เสีย(?![มวง])|ขัดข้อง|ใช้(?:งาน|การ)?\s*ไม่ได้|งดใช้")
 _NOT_BROKEN_RE = re.compile(r"ไม่(?:ได้)?\s*(?:ชำรุด|เสีย|ขัดข้อง)")
 _ASKING_RE = re.compile(r"หรือไม่|หรือ(?:เปล่า|ยัง)|รึ(?:เปล่า|ยัง)|ไหม(?!้)|มั้ย|มั๊ย|[?？]|ไม่แน่ใจ")
+_TELLS_TO_DO_RE = re.compile(r"ขอให้|^(?!.*แล้ว).*(?:ตรวจ|ดูแล|แก้ไข|ซ่อม|ทำ)\S*ให้")  # สั่งให้ทำ ไม่ใช่รายงานว่าปกติ
 _GUESS_RE = re.compile(r"(?:น่าจะ|คาดว่า|อาจ(?!ารย์)|สงสัย|ถ้า|หาก|กรณี|ป้องกัน|ซ้อม).*|เคย(?:ถูก|มี)?\S*", re.DOTALL)
 
 _USABLE_RE = re.compile(r"ใช้(?:งาน|การ)?ได้(?!บางส่วน|\s*บางส่วน)|ปกติ")
@@ -700,7 +701,7 @@ def says_gate_totals_or_normal(text: str) -> bool:
     lines = [_BULLET_RE.sub("", ln.strip()) for ln in text.splitlines()]
     return any(
         _TYPE_RE.search(ln) and (_COUNT_RE.search(ln) or _status(ln)) or "เครื่องกั้น" in ln and _status(ln) == NORMAL
-        for ln in lines
+        for ln in lines if not _ASKING_RE.search(ln) and not _TELLS_TO_DO_RE.search(ln)
     )
 
 
@@ -710,12 +711,18 @@ def is_roster(text: str) -> bool:
     return bool(re.search(r"เวร|ประชุม|อบรม|ลงเวลา|ใบลา|เมนู", head))
 
 
+def is_work_plan(text: str) -> bool:
+    """แผนงานของวัน บอกงานที่จะทำ ไม่ใช่สถานะเครื่องกั้นของวันนั้น"""
+    head = next((ln for ln in text.splitlines() if ln.strip()), "")
+    return bool(re.search(r"แผน(?:งาน|การ|ปฏิบัติ)", head))
+
+
 def looks_like_report(text: str) -> bool:
     """ข้อความที่มี "ประจำวันที่" เป็นรายงานเครื่องกั้นจริงหรือไม่ ดูจากเนื้อหาที่บอกสถานะเครื่องกั้น"""
     lines = [_BULLET_RE.sub("", ln.strip()) for ln in text.splitlines()]
     if any(_TYPE_RE.search(ln) and (_COUNT_RE.search(ln) or _status(ln)) for ln in lines):
         return True
-    if is_roster(text):
+    if is_roster(text) or is_work_plan(text):
         return False
     if any(re.search(r"(?:รายงาน|แจ้ง|สถานะ|สภาพ).*เครื่องกั้น", ln) or ("เครื่องกั้น" in ln and _status(ln)) for ln in lines):
         return True
